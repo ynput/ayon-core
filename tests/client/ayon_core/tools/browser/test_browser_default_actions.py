@@ -125,7 +125,7 @@ def model(monkeypatch: pytest.MonkeyPatch) -> LoaderActionsModel:
             "version": {"id": "v1", "taskId": "t1"},
         },
         "v2": {
-            "product": {"productType": "model"},
+            "product": {"productBaseType": "model", "productType": "model"},
             "version": {"id": "v2", "taskId": None},
         },
     }

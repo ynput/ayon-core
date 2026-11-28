@@ -314,10 +314,7 @@ class LoaderActionsModel:
                 "host_names": host_name,
                 "task_types": task_type,
                 "task_names": task_name,
-                "product_base_types": (
-                    product_entity.get("productBaseType")
-                    or product_entity["productType"]
-                ),
+                "product_base_types": product_entity["productBaseType"],
             }
             profile = filter_profiles(
                 profiles, filter_data, logger=self._log
