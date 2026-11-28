@@ -91,6 +91,7 @@ class DuplicateWorkfileAction(WorkfileSimpleActionPlugin):
                     anatomy=selection.get_project_anatomy(),
                     project_settings=selection.get_project_settings(),
                     rootless_path=values.rootless_path,
+                    custom_data=values.custom_data,
                 ),
             )
         except Exception:
