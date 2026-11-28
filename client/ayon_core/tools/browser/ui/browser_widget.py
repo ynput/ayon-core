@@ -281,13 +281,21 @@ class BrowserWidget(AYContainer):
 
         That is the current row, or the selected row when the view has
         no current version row (e.g. selection was not made by a click).
+        Group headers that stand for versions of more products, e.g. a
+        Product header of same-named products in multiple folders, have
+        no single version to act on.
         """
-        version_id = self._get_row_version_id(
-            self._get_index_row(view.currentIndex())
-        )
-        if version_id:
-            return version_id
-        version_ids = self._get_selected_version_ids()
+        row_dict = self._get_index_row(view.currentIndex())
+        if not self._is_versions_group_row(row_dict):
+            version_id = self._get_row_version_id(row_dict)
+            if version_id:
+                return version_id
+        version_ids = {
+            self._get_row_version_id(row_dict)
+            for row_dict in self._get_selected_rows()
+            if not self._is_versions_group_row(row_dict)
+        }
+        version_ids.discard(None)
         if len(version_ids) == 1:
             return version_ids.pop()
         return None
