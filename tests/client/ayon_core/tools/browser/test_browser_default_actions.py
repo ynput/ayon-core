@@ -217,6 +217,32 @@ def test_more_specific_profile_is_used(model: LoaderActionsModel) -> None:
 
 
 @pytest.mark.parametrize(
+    "host_name, expected_names",
+    [
+        ("", ["Copy file path"]),
+        ("maya", ["Open file"]),
+    ],
+)
+def test_profile_for_no_host(
+    model: LoaderActionsModel,
+    host_name: str,
+    expected_names: list[str],
+) -> None:
+    """Profile with an empty host name targets tray, with no host."""
+    tray_profile = dict(
+        DEFAULT_PROFILE,
+        host_names=[""],
+        spacebar_actions=["Copy file path"],
+    )
+    model._controller.profiles = [DEFAULT_PROFILE, tray_profile]
+    model._controller.host_name = host_name
+
+    action = model.get_default_action("demo", "v1", "spacebar")
+    assert action is not None
+    assert action.names == expected_names
+
+
+@pytest.mark.parametrize(
     "names, expected_label",
     [
         (["Open file / exr", "Open file", "Copy file path"], "exr"),
