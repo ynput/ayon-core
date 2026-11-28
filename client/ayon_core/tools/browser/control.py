@@ -244,22 +244,8 @@ class BrowserController(AbstractBrowserController):
         version_id: str,
         trigger: DefaultActionTrigger,
     ) -> bool:
-        settings = self._settings_model.get_settings(project_name)
-        profiles = (
-            settings["core"]["tools"]["browser"]["default_action_profiles"]
-        )
-        if not profiles:
-            self.log.debug(
-                "No Browser default action profiles in settings of"
-                " project '%s'.",
-                project_name,
-            )
-            return False
-        host_name = ""
-        if self._host is not None:
-            host_name = self._host.name
         return self._loader_actions_model.trigger_default_action(
-            project_name, version_id, trigger, profiles, host_name
+            project_name, version_id, trigger
         )
 
     def trigger_action_item(
@@ -311,6 +297,14 @@ class BrowserController(AbstractBrowserController):
             "folder_id": folder_id,
             "task_name": context.get("task_name"),
         }
+
+    def get_host_name(self) -> str:
+        if self._host is None:
+            return ""
+        return self._host.name
+
+    def get_project_settings(self, project_name: str) -> dict[str, Any]:
+        return self._settings_model.get_settings(project_name)
 
     def is_standard_projects_filter_enabled(self):
         return self._host is not None

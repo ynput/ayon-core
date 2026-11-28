@@ -102,10 +102,19 @@ RENDER_PROFILE = {
 
 
 class FakeController:
-    """Collect events emitted by the model."""
+    """Provide settings and host to the model and collect its events."""
 
     def __init__(self) -> None:
         self.events: list[tuple[str, dict[str, Any]]] = []
+        self.profiles: list[dict[str, Any]] = [DEFAULT_PROFILE]
+        self.host_name = ""
+
+    def get_host_name(self) -> str:
+        return self.host_name
+
+    def get_project_settings(self, project_name: str) -> dict[str, Any]:
+        browser_settings = {"default_action_profiles": self.profiles}
+        return {"core": {"tools": {"browser": browser_settings}}}
 
     def emit_event(
         self,
@@ -167,41 +176,42 @@ def model(monkeypatch: pytest.MonkeyPatch) -> LoaderActionsModel:
 def test_default_profile_spacebar_opens_file(
     model: LoaderActionsModel,
 ) -> None:
-    profiles = [DEFAULT_PROFILE]
-
-    action = model.get_default_action(
-        "demo", "v1", "spacebar", profiles, None
-    )
+    action = model.get_default_action("demo", "v1", "spacebar")
     assert action is not None
     assert action.names == ["Open file"]
     assert action.item is not None
     assert action.item.full_label == "Open file / exr"
 
     # Double click is not set in the default profile
-    assert model.get_default_action(
-        "demo", "v1", "double_click", profiles, None
-    ) is None
+    assert model.get_default_action("demo", "v1", "double_click") is None
+
+
+def test_no_profiles_in_settings(model: LoaderActionsModel) -> None:
+    model._controller.profiles = []
+    assert model.get_default_action("demo", "v1", "spacebar") is None
 
 
 def test_more_specific_profile_is_used(model: LoaderActionsModel) -> None:
-    profiles = [DEFAULT_PROFILE, RENDER_PROFILE]
+    controller = model._controller
+    controller.profiles = [DEFAULT_PROFILE, RENDER_PROFILE]
+    controller.host_name = "maya"
 
-    action = model.get_default_action(
-        "demo", "v1", "double_click", profiles, "maya"
-    )
+    action = model.get_default_action("demo", "v1", "double_click")
     assert action is not None
     # The action is set but no available action item has that name
     assert action.names == ["Load model"]
     assert action.item is None
-    assert model.get_default_action(
-        "demo", "v1", "spacebar", profiles, "maya"
-    ) is None
+    assert model.get_default_action("demo", "v1", "spacebar") is None
 
-    # Other host and other product base type use the default profile
-    for version_id, host_name in (("v1", "nuke"), ("v2", "maya")):
-        action = model.get_default_action(
-            "demo", version_id, "spacebar", profiles, host_name
-        )
+    # Other host, no host (tray) and other product base type use
+    #   the default profile
+    for version_id, host_name in (
+        ("v1", "nuke"),
+        ("v1", ""),
+        ("v2", "maya"),
+    ):
+        controller.host_name = host_name
+        action = model.get_default_action("demo", version_id, "spacebar")
         assert action is not None
         assert action.names == ["Open file"]
 
@@ -220,34 +230,30 @@ def test_actions_order_of_preference(
     names: list[str],
     expected_label: str | None,
 ) -> None:
-    profile = dict(DEFAULT_PROFILE, spacebar_actions=names)
-    action = model.get_default_action(
-        "demo", "v1", "spacebar", [profile], None
-    )
+    model._controller.profiles = [
+        dict(DEFAULT_PROFILE, spacebar_actions=names)
+    ]
+    action = model.get_default_action("demo", "v1", "spacebar")
     assert action is not None
     label = None if action.item is None else action.item.label
     assert label == expected_label
 
 
 def test_task_filters(model: LoaderActionsModel) -> None:
-    profile = dict(
-        DEFAULT_PROFILE, task_types=["Lighting"], task_names=["lighting"]
-    )
-    assert model.get_default_action(
-        "demo", "v1", "spacebar", [profile], None
-    ) is not None
+    model._controller.profiles = [
+        dict(
+            DEFAULT_PROFILE, task_types=["Lighting"], task_names=["lighting"]
+        )
+    ]
+    assert model.get_default_action("demo", "v1", "spacebar") is not None
     # Version without a task does not match a task specific profile
-    assert model.get_default_action(
-        "demo", "v2", "spacebar", [profile], None
-    ) is None
+    assert model.get_default_action("demo", "v2", "spacebar") is None
 
 
 def test_unknown_version_has_no_default_action(
     model: LoaderActionsModel,
 ) -> None:
-    assert model.get_default_action(
-        "demo", "missing", "spacebar", [DEFAULT_PROFILE], None
-    ) is None
+    assert model.get_default_action("demo", "missing", "spacebar") is None
 
 
 def test_trigger_default_action_emits_event_and_triggers(
@@ -260,15 +266,11 @@ def test_trigger_default_action_emits_event_and_triggers(
     events = model._controller.events
 
     # No action set for the trigger, the UI handles it on its own
-    assert not model.trigger_default_action(
-        "demo", "v1", "double_click", [DEFAULT_PROFILE], None
-    )
+    assert not model.trigger_default_action("demo", "v1", "double_click")
     assert not events
     assert not triggered
 
-    assert model.trigger_default_action(
-        "demo", "v1", "spacebar", [DEFAULT_PROFILE], None
-    )
+    assert model.trigger_default_action("demo", "v1", "spacebar")
     assert events == [(
         "default_action.triggered",
         {
@@ -292,11 +294,11 @@ def test_trigger_unavailable_default_action_only_emits_event(
     monkeypatch.setattr(
         model, "trigger_action_item", lambda **kwargs: triggered.append(kwargs)
     )
-    profile = dict(DEFAULT_PROFILE, spacebar_actions=["Missing action"])
+    model._controller.profiles = [
+        dict(DEFAULT_PROFILE, spacebar_actions=["Missing action"])
+    ]
 
-    assert model.trigger_default_action(
-        "demo", "v1", "spacebar", [profile], None
-    )
+    assert model.trigger_default_action("demo", "v1", "spacebar")
     topic, data = model._controller.events[-1]
     assert topic == "default_action.triggered"
     assert data["action_names"] == ["Missing action"]

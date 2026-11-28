@@ -272,24 +272,35 @@ class LoaderActionsModel:
         project_name: str,
         version_id: str,
         trigger: DefaultActionTrigger,
-        profiles: list[dict[str, Any]],
-        host_name: str | None,
     ) -> DefaultAction | None:
         """Find the action to run on a double click or space bar.
+
+        The action is defined by profiles in
+        'ayon+settings://core/tools/browser/default_action_profiles'.
 
         Args:
             project_name (str): Project name.
             version_id (str): Version id.
             trigger (DefaultActionTrigger): What the user did.
-            profiles (list[dict[str, Any]]): Default action profiles
-                from settings.
-            host_name (str | None): Name of the host the tool runs in.
 
         Returns:
             DefaultAction | None: None if no action is set for
                 the trigger.
 
         """
+        browser_settings = (
+            self._controller.get_project_settings(project_name)
+            ["core"]["tools"]["browser"]
+        )
+        profiles = browser_settings["default_action_profiles"]
+        if not profiles:
+            self._log.debug(
+                "Default action (%s): no profiles in settings of"
+                " project '%s'.",
+                trigger, project_name,
+            )
+            return None
+
         with self._lock:
             version_contexts, _ = self._contexts_for_versions(
                 project_name, {version_id}
@@ -311,7 +322,7 @@ class LoaderActionsModel:
 
             product_entity = context["product"]
             filter_data = {
-                "host_names": host_name,
+                "host_names": self._controller.get_host_name(),
                 "task_types": task_type,
                 "task_names": task_name,
                 "product_base_types": product_entity["productBaseType"],
@@ -367,8 +378,6 @@ class LoaderActionsModel:
         project_name: str,
         version_id: str,
         trigger: DefaultActionTrigger,
-        profiles: list[dict[str, Any]],
-        host_name: str | None,
     ) -> bool:
         """Trigger the action set for a double click or space bar.
 
@@ -379,16 +388,13 @@ class LoaderActionsModel:
             project_name (str): Project name.
             version_id (str): Version id.
             trigger (DefaultActionTrigger): What the user did.
-            profiles (list[dict[str, Any]]): Default action profiles
-                from settings.
-            host_name (str | None): Name of the host the tool runs in.
 
         Returns:
             bool: False if no action is set for the trigger.
 
         """
         default_action = self.get_default_action(
-            project_name, version_id, trigger, profiles, host_name
+            project_name, version_id, trigger
         )
         if default_action is None:
             return False

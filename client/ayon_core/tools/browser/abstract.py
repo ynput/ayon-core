@@ -292,6 +292,30 @@ class AbstractBrowserController(ABC):
         pass
 
     @abstractmethod
+    def get_host_name(self) -> str:
+        """Name of the host the tool runs in.
+
+        Returns:
+            str: Host name, empty string if the tool does not run in
+                a host, e.g. in tray.
+
+        """
+        pass
+
+    @abstractmethod
+    def get_project_settings(self, project_name: str) -> dict[str, Any]:
+        """Project settings.
+
+        Args:
+            project_name (str): Project name.
+
+        Returns:
+            dict[str, Any]: Project settings.
+
+        """
+        pass
+
+    @abstractmethod
     def get_project_items(
         self, sender: str | None = None
     ) -> list[ProjectItem]:
