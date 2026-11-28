@@ -642,12 +642,14 @@ def copy_workfile_to_context(
     host = registered_host()
     project_name = host.get_current_project_name()
 
+    if prepared_data is None:
+        prepared_data = CopyWorkfileOptionalData()
+
+    if prepared_data.project_entity is None:
+        prepared_data.project_entity = ayon_api.get_project(project_name)
+
     anatomy = prepared_data.anatomy
     if anatomy is None:
-        if prepared_data.project_entity is None:
-            prepared_data.project_entity = ayon_api.get_project(
-                project_name
-            )
         anatomy = Anatomy(
             project_name, project_entity=prepared_data.project_entity
         )
@@ -659,14 +661,12 @@ def copy_workfile_to_context(
         prepared_data.project_settings = project_settings
 
     if version is None:
-        list_prepared_data = None
-        if prepared_data is not None:
-            list_prepared_data = ListWorkfilesOptionalData(
-                project_entity=prepared_data.project_entity,
-                anatomy=prepared_data.anatomy,
-                project_settings=prepared_data.project_settings,
-                workfile_entities=prepared_data.workfile_entities,
-            )
+        list_prepared_data = ListWorkfilesOptionalData(
+            project_entity=prepared_data.project_entity,
+            anatomy=prepared_data.anatomy,
+            project_settings=prepared_data.project_settings,
+            workfile_entities=prepared_data.workfile_entities,
+        )
 
         workfiles = host.list_workfiles(
             project_name,
