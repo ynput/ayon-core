@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import tempfile
+import io
 from typing import TYPE_CHECKING, Callable
 
 import ayon_api
@@ -11,7 +11,7 @@ from ayon_core.ui.components.task_queue import AsyncTask, get_task_queue
 from ayon_core.ui.image_cache import ImageCache
 from qtpy import QtCore, QtGui, QtWidgets, shiboken
 
-from ayon_core.lib import Logger, log_timing
+from ayon_core.lib import Logger, log_span
 
 if TYPE_CHECKING:
     from ._browser_model import VisibilityAwarePaginatedTableModel
@@ -49,24 +49,24 @@ def _browser_card_mapper(row_data: dict) -> dict:
 
 
 def _thumbnail_loader(key: str) -> str:
-    """Fetch a version thumbnail from AYON and persist it to a temp file.
+    """Fetch a version thumbnail from AYON into the image cache.
 
     Args:
         key: Cache key in the form
           ``"<project_name>/<version_id>/<thumbnail_id>"``.
 
     Returns:
-        Absolute path to the saved image file, or empty string when the
+        Absolute path to the cached image file, or empty string when the
         version has no thumbnail.
     """
-    with log_timing(f"Fetching thumbnail for key {key}"):
+    with log_span("thumbnail.fetch", key=key):
         if not key:
             log.debug("  |_ No thumbnail key provided; skipping fetch")
             return ""
 
         ic = ImageCache.get_instance()
 
-        def _fetch() -> str:
+        def _fetch() -> str | io.BytesIO:
             log.debug("  |_ Cache miss; fetching from ayon API: %r", key)
             project_name, version_id, thumbnail_id = key.split("/", 2)
             content = ayon_api.get_version_thumbnail(
@@ -79,9 +79,9 @@ def _thumbnail_loader(key: str) -> str:
                 if content.content_type and "jpeg" in content.content_type
                 else ".png"
             )
-            with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as fh:
-                fh.write(content.content)
-                return fh.name
+            stream = io.BytesIO(content.content)
+            stream.name = f"thumbnail{ext}"
+            return stream
 
         try:
             return ic.get(key, _fetch)
@@ -199,9 +199,7 @@ class LazyThumbnailWidget(AYEntityThumbnail):
                 ic.get_path(self._thumb_key) if self._thumb_key else None
             )
             if cached_path:
-                with log_timing(
-                    "Thumbnail sync-load for key %r" % self._thumb_key
-                ):
+                with log_span("thumbnail.set_cached", key=self._thumb_key):
                     self.set_thumbnail(cached_path)
             else:
                 w = self

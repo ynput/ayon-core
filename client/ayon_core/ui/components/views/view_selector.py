@@ -13,7 +13,6 @@ It owns the wiring between :class:`ViewManager` (persistence),
 
 from __future__ import annotations
 
-import logging
 from typing import Callable
 
 import ayon_api
@@ -28,6 +27,8 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
+from ayon_core.lib import Logger
+
 from ..buttons import AYButton, AYButtonMenu
 from ..container import AYClickableRow, AYContainer
 from ..frame import HoverReveal, RowHoverTracker
@@ -40,7 +41,7 @@ from .view_bindings import ViewBindings
 from .view_editor import AYViewEditor
 from .view_manager import ViewManager, DEFAULT_VIEW_LABEL
 
-log = logging.getLogger(__name__)
+log = Logger.get_logger(__name__)
 
 # Default access level granted to the current user in standalone demos.
 # Real consumer apps should pass the user's actual project access level
@@ -366,10 +367,16 @@ class AYViewSelector(AYButtonMenu):
         # Natural content height, capped — lets the scroll area shrink
         # to fit a short list instead of always reserving max height.
         scroll_content.adjustSize()
-        content_height = scroll_content.sizeHint().height()
+        content_size = scroll_content.sizeHint()
         scroll_area.setFixedHeight(
-            min(content_height, _VIEWS_LIST_MAX_HEIGHT)
+            min(content_size.height(), _VIEWS_LIST_MAX_HEIGHT)
         )
+        # QScrollArea caps its size hint width and leaves no room for an
+        # as-needed scrollbar, which would clip the rows' right edge.
+        content_width = content_size.width()
+        if content_size.height() > _VIEWS_LIST_MAX_HEIGHT:
+            content_width += scroll_area.verticalScrollBar().sizeHint().width()
+        scroll_area.setMinimumWidth(content_width)
         return scroll_area
 
     # ------------------------------------------------------------------
@@ -886,7 +893,7 @@ class AYViewSelector(AYButtonMenu):
             if not name or name in seen or name == self._current_user:
                 continue
 
-            full_name = user.get("ownAttrib", {}).get("fullName", "") or name
+            full_name = user["attrib"].get("fullName") or name
 
             seen.add(name)
             users_data.append({"name": name, "fullName": full_name})

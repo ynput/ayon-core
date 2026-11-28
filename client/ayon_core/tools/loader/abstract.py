@@ -391,11 +391,16 @@ class _BaseLoaderController(ABC):
         pass
 
     @abstractmethod
-    def reset(self):
+    def reset(self, force=False):
         """Reset all cached data to reload everything.
 
         Triggers events "controller.reset.started" and
         "controller.reset.finished".
+
+        Args:
+            force (bool): Reset also data shared with other tools, e.g.
+                folders hierarchy. Should be used when user explicitly
+                asks for a refresh.
         """
 
         pass
@@ -1086,6 +1091,48 @@ class FrontendLoaderController(_BaseLoaderController):
                 current context project.
         """
 
+        pass
+
+    @abstractmethod
+    def process_server_events(self):
+        """Process AYON server events received via websocket.
+
+        Server events are received in a background thread and are queued.
+        This method must be called from the main (UI) thread periodically,
+        the queued events are emitted as controller events:
+        - "ayon.connection.opened"
+        - "ayon.connection.closed"
+        - "ayon.auth.failed"
+        - "ayon.server.restart"
+
+        """
+        pass
+
+    @abstractmethod
+    def check_server_available(self):
+        """Check if server is available.
+
+        Request to server is sent only if the connection state is not
+        known yet. Starts listening to server events, so
+        "ayon.connection.opened" is emitted once connection is established.
+
+        Can be used to postpone refresh of UI until the server is available.
+
+        Returns:
+            bool: 'False' if server is not available.
+
+        """
+        pass
+
+    @abstractmethod
+    def get_server_connection_state(self):
+        """Server connection state.
+
+        Returns:
+            Optional[bool]: 'True' if connected, 'False' if disconnected
+                and 'None' if state is not known yet.
+
+        """
         pass
 
     # Site sync functions
