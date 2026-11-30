@@ -299,8 +299,6 @@ class BaseLauncherController(
         self._settings_model.reset()
         # Refresh projects - they define applications
         self._projects_model.reset()
-        # Refresh application items
-        self._applications_model.reset()
         # Refresh actions
         self._actions_model.refresh()
         # Reset workfiles model
