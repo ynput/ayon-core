@@ -1184,59 +1184,37 @@ class TrayStarter(QtCore.QObject):
     def __init__(self, app):
         app.setQuitOnLastWindowClosed(False)
         self._app = app
-        self._splash = None
 
         main_window = QtWidgets.QMainWindow()
         tray_widget = SystemTrayIcon(main_window)
 
-        start_timer = QtCore.QTimer()
-        start_timer.setInterval(0)
-        start_timer.start()
-
-        start_timer.timeout.connect(self._on_start_timer)
-
         self._main_window = main_window
         self._tray_widget = tray_widget
-        self._timer_counter = 0
-        self._start_timer = start_timer
         # On Linux the tray menu is sent to the desktop environment over
         #   DBus when the tray is shown. Some of them (e.g. GNOME with
         #   AppIndicator extension) don't refresh the menu when it changes,
         #   so the tray is shown after addons fill the menu.
         self._show_tray_after_init = platform.system().lower() == "linux"
 
-    def _on_start_timer(self):
+        # Start in the event loop, 'exit' does not work before it runs
+        QtCore.QTimer.singleShot(0, self._start)
+
+    def _start(self):
         if self._tray_widget.is_closing():
-            self._start_timer.stop()
             self._tray_widget.exit()
             return
 
-        if self._timer_counter == 0:
-            self._timer_counter += 1
-            splash = self._get_splash()
-            splash.show()
-            if not self._show_tray_after_init:
-                self._tray_widget.show()
-            # Make sure tray and splash are painted out
-            QtWidgets.QApplication.processEvents()
+        splash = self._create_splash()
+        splash.show()
+        if not self._show_tray_after_init:
+            self._tray_widget.show()
+        # Make sure tray and splash are painted out
+        QtWidgets.QApplication.processEvents()
 
-        elif self._timer_counter == 1:
-            # Second processing of events to make sure splash is painted
-            QtWidgets.QApplication.processEvents()
-            self._timer_counter += 1
-            self._tray_widget.initialize_addons()
-            if self._show_tray_after_init:
-                self._tray_widget.show()
-
-        elif not self._tray_widget.initializing_addons:
-            splash = self._get_splash()
-            splash.hide()
-            self._start_timer.stop()
-
-    def _get_splash(self):
-        if self._splash is None:
-            self._splash = self._create_splash()
-        return self._splash
+        self._tray_widget.initialize_addons()
+        if self._show_tray_after_init:
+            self._tray_widget.show()
+        splash.close()
 
     def _create_splash(self):
         splash_pix = QtGui.QPixmap(resources.get_ayon_splash_filepath())
