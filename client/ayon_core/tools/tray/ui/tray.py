@@ -809,7 +809,6 @@ class SystemTrayIcon(QtWidgets.QSystemTrayIcon):
         self._exited = False
 
         self._click_pos = None
-        self._initializing_addons = False
         # Timestamps used to filter out unwanted clicks
         self._menu_hidden_at = 0.0
         self._ignore_trigger_until = 0.0
@@ -1013,16 +1012,8 @@ class SystemTrayIcon(QtWidgets.QSystemTrayIcon):
         #   cursor position is still not available above the panel
         return os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland"
 
-    @property
-    def initializing_addons(self):
-        return self._initializing_addons
-
     def initialize_addons(self):
-        self._initializing_addons = True
-        try:
-            self._tray_manager.initialize_addons()
-        finally:
-            self._initializing_addons = False
+        self._tray_manager.initialize_addons()
         self._prepare_menu_size()
 
     def eventFilter(self, obj, event):
