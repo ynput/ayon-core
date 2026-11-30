@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import typing
-from typing import Optional
+from typing import Optional, Iterable
 
 from ayon_core.lib import Logger, LocalPreferences
 from ayon_core.lib.events import QueuedEventSystem
@@ -25,6 +25,7 @@ from .abstract import (
 from .models import (
     LauncherSelectionModel,
     ActionsModel,
+    ApplicationsModel,
     WorkfilesModel,
 )
 
@@ -52,6 +53,7 @@ class BaseLauncherController(
         self._projects_model = ProjectsModel(self)
         self._hierarchy_model = HierarchyModel(self)
         self._thumbnails_model = ThumbnailsModel()
+        self._applications_model = ApplicationsModel(self)
         self._actions_model = ActionsModel(self)
         self._workfiles_model = WorkfilesModel(self)
         self._users_model = UsersModel(self)
@@ -105,6 +107,18 @@ class BaseLauncherController(
         if self._addons_manager is None:
             self._addons_manager = AddonsManager()
         return self._addons_manager
+
+    def get_app_executables_validity(
+        self, project_name: str, app_names: Iterable[str]
+    ) -> dict[str, bool | None]:
+        return self._applications_model.get_executables_validity(
+            project_name, app_names
+        )
+
+    def get_app_host_icons(
+        self, project_name: str | None
+    ) -> dict[str, str]:
+        return self._applications_model.get_host_icons(project_name)
 
     def get_grouped_host_names(self) -> list[str | None]:
         try:
@@ -271,6 +285,7 @@ class BaseLauncherController(
         self._hierarchy_model.reset(force)
         self._thumbnails_model.reset()
         self._users_model.reset()
+        self._applications_model.reset()
 
         self._actions_model.refresh()
         self._projects_model.refresh()
