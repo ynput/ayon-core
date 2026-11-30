@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from html import escape
 from pathlib import Path
 
 from qtpy.QtCore import (
@@ -239,7 +238,6 @@ class GalleryDialog(QDialog):
                 f"{display_name}"
             )
             self.info_label.setText(info_text)
-            self.info_label.setToolTip(escape(display_name))
 
             # Update button states
             self.prev_btn.setEnabled(self.current_index > 0)

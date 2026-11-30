@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import atexit
-from html import escape
 import tempfile
 import webbrowser
 from pathlib import Path
@@ -598,14 +597,9 @@ class AYImageAttachment(QLabel):
         )
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
-        # Set tooltip
-        self.setToolTip("Click to view full size")
-
         self._hovered = False
         self._label_height = 16
-        self.setToolTip(
-            f"Click to view full size<br>{escape(self._label)}"
-        )
+        self.setToolTip("Click to view full size")
 
         self.setFixedSize(
             self._max_width, self._max_height + self._label_height
