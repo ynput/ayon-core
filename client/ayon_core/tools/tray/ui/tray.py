@@ -1190,7 +1190,7 @@ class TrayStarter(QtCore.QObject):
         tray_widget = SystemTrayIcon(main_window)
 
         start_timer = QtCore.QTimer()
-        start_timer.setInterval(100)
+        start_timer.setInterval(0)
         start_timer.start()
 
         start_timer.timeout.connect(self._on_start_timer)
@@ -1240,12 +1240,22 @@ class TrayStarter(QtCore.QObject):
 
     def _create_splash(self):
         splash_pix = QtGui.QPixmap(resources.get_ayon_splash_filepath())
-        splash = QtWidgets.QSplashScreen(splash_pix)
-        splash.setMask(splash_pix.mask())
-        splash.setEnabled(False)
+        splash = QtWidgets.QLabel()
         splash.setWindowFlags(
-            QtCore.Qt.WindowStaysOnTopHint | QtCore.Qt.FramelessWindowHint
+            QtCore.Qt.SplashScreen
+            | QtCore.Qt.WindowStaysOnTopHint
+            | QtCore.Qt.FramelessWindowHint
         )
+        splash.setAttribute(QtCore.Qt.WA_TranslucentBackground)
+        splash.setPixmap(splash_pix)
+        splash.setMask(splash_pix.mask())
+        splash.resize(splash_pix.size())
+
+        geometry = splash.frameGeometry()
+        geometry.moveCenter(
+            QtGui.QGuiApplication.primaryScreen().geometry().center()
+        )
+        splash.move(geometry.topLeft())
         return splash
 
 
