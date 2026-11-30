@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from html import escape
 from pathlib import Path
 
 from qtpy.QtCore import (
@@ -165,7 +166,11 @@ class GalleryDialog(QDialog):
             nav_widget.add_widget(self.prev_btn)
 
             # Info label (counter and filename)
-            self.info_label = AYLabel(variant=AYLabel.Variants.Default)
+            self.info_label = AYLabel(
+                variant=AYLabel.Variants.Default,
+                elide_mode=Qt.TextElideMode.ElideMiddle,
+                flexible=True,
+            )
             self.info_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             # Prevent label from accepting focus
             self.info_label.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -228,12 +233,13 @@ class GalleryDialog(QDialog):
         # Update navigation controls if multiple images
         if len(self.images) > 1:
             # Update info label
-            display_name = Path(filename).stem if filename else "Unknown"
+            display_name = filename or "Unknown"
             info_text = (
                 f"{self.current_index + 1} / {len(self.images)} - "
                 f"{display_name}"
             )
             self.info_label.setText(info_text)
+            self.info_label.setToolTip(escape(display_name))
 
             # Update button states
             self.prev_btn.setEnabled(self.current_index > 0)

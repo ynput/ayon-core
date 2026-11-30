@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import atexit
+from html import escape
 import tempfile
 import webbrowser
 from pathlib import Path
@@ -30,6 +31,7 @@ from ayon_core.lib import Logger
 
 from ..data_models import (
     CommentModel,
+    FileModel,
     StatusChangeModel,
     VersionPublishModel,
     relative_date,
@@ -59,6 +61,13 @@ logger = Logger.get_logger(__name__)
 ThumbnailLoader = Optional[Callable[[str, Callable[[str], None]], None]]
 
 _NOT_AVAILABLE = {"", "n/a", "Not available"}
+
+
+def get_attachment_label(file_model: FileModel) -> str:
+    """Return the frame or original filename shown for an attachment."""
+    if file_model.frame > 0:
+        return str(file_model.start_frame + file_model.frame - 1)
+    return file_model.filename or "n/a"
 
 
 def _create_status_label(
@@ -563,6 +572,7 @@ class AYImageAttachment(QLabel):
         frame: int = 0,
         gallery_images: list | None = None,
         gallery_index: int = 0,
+        label: str | None = None,
     ):
         super().__init__(parent)
         self._image_path = image_path
@@ -575,6 +585,10 @@ class AYImageAttachment(QLabel):
         self._max_width = max_width
         self._max_height = max_height
         self._frame = frame
+        if label is not None:
+            self._label = label
+        elif not hasattr(self, "_label"):
+            self._label = str(frame if frame > 0 else "n/a")
         self._gallery_images = gallery_images or []
         self._gallery_index = gallery_index
 
@@ -589,6 +603,9 @@ class AYImageAttachment(QLabel):
 
         self._hovered = False
         self._label_height = 16
+        self.setToolTip(
+            f"Click to view full size<br>{escape(self._label)}"
+        )
 
         self.setFixedSize(
             self._max_width, self._max_height + self._label_height
@@ -607,6 +624,11 @@ class AYImageAttachment(QLabel):
     def frame(self) -> int:
         """Get the frame number associated with the image."""
         return self._frame
+
+    @property
+    def label(self) -> str:
+        """Get the text shown below the image."""
+        return self._label
 
     def _load_thumbnail(self):
         """Load and display the thumbnail image."""
@@ -644,7 +666,10 @@ class AYImageAttachment(QLabel):
         ic = ImageCache.get_instance()
         pxm = QPixmap(ic.get(cache_key, _thumbnail_cacher))
         self.setPixmap(pxm)
-        self.setFixedSize(pxm.width(), pxm.height() + self._label_height)
+        self.setFixedSize(
+            max(pxm.width(), self._max_width),
+            pxm.height() + self._label_height,
+        )
 
     def enterEvent(self, event):
         """Dim the image slightly when mouse enters."""
@@ -693,10 +718,16 @@ class AYImageAttachment(QLabel):
         font = painter.font()
         font.setPointSizeF(10)
         painter.setFont(font)
+        label_width = max(0, lrect.width() - 24)
+        display_label = QFontMetrics(font).elidedText(
+            self._label,
+            Qt.TextElideMode.ElideMiddle,
+            label_width,
+        )
         painter.drawText(
             lrect.adjusted(16 + 4, 0, 0, 0),
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            str(self._frame if self._frame > 0 else "n/a"),
+            display_label,
         )
 
     def mousePressEvent(self, event):
@@ -732,7 +763,7 @@ class AYImageAttachment(QLabel):
                     "The full-size image is not available.",
                 )
                 return
-            images = [(self._image_path, f"Frame {self._frame}")]
+            images = [(self._image_path, self._label)]
             current_index = 0
 
         dialog = GalleryDialog(
@@ -770,7 +801,7 @@ class AYImageAttachment(QLabel):
             except AttributeError:
                 continue  # invalid layout item
             if isinstance(widget, AYImageAttachment):
-                image_list.append((widget.image_path, f"Frame {widget.frame}"))
+                image_list.append((widget.image_path, widget.label))
 
         return image_list
 
@@ -1021,7 +1052,7 @@ class AYComment(AYContainer):
         gallery_images = [
             (
                 f.local_path,
-                f"Frame {f.start_frame + f.frame - 1 if f.frame > 0 else -1}",
+                get_attachment_label(f),
             )
             for f in valid_files
         ]
@@ -1047,13 +1078,14 @@ class AYComment(AYContainer):
             # Create image widget with gallery support
             image_widget = AYImageAttachment(
                 parent=self,
-                image_path=local_path,
+                image_path=file_model.local_path,
                 thumb_path=thumb_path,
                 max_width=max_image_width,
                 max_height=max_image_height,
                 frame=frame,
                 gallery_images=gallery_images,
                 gallery_index=idx,
+                label=get_attachment_label(file_model),
             )
 
             self.images_container.add_widget(image_widget)
@@ -1174,6 +1206,12 @@ class AYComment(AYContainer):
         """
         ic = ImageCache.get_instance()
         image_attachment = self._image_widgets.get(file_id)
+        file_model = next(
+            (file for file in self._data.files if file.id == file_id),
+            None,
+        )
+        if file_model is None:
+            return
 
         if image_attachment is None and file_id in self._image_widgets:
             # Widget placeholder registered but not yet created - build it
@@ -1197,6 +1235,7 @@ class AYComment(AYContainer):
                 thumb_path=thumb_path,
                 max_width=100,
                 max_height=47,
+                label=get_attachment_label(file_model),
             )
             self.images_container.add_widget(image_attachment)
             self._image_widgets[file_id] = image_attachment
