@@ -81,7 +81,10 @@ def _escape_cmd_ampersands(command: str) -> str:
     parts = command.split('"')
     # Even indexes are outside quotes
     for idx in range(0, len(parts), 2):
-        parts[idx] = parts[idx].replace("&", "^&")
+        part = parts[idx].replace("^", "^^")
+        for char in "&|<>":
+            part = part.replace(char, f"^{char}")
+        parts[idx] = part
     return '"'.join(parts)
 
 
