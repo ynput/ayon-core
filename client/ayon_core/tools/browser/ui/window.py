@@ -235,13 +235,11 @@ class BrowserWindow(AYContainer):
         box.show()
 
     def _on_default_action_triggered(self, event):
-        """Tell the user what a double click or space bar triggered."""
-        trigger_label = DEFAULT_ACTION_TRIGGER_LABELS[event["trigger"]]
-        action_label = event["action_label"]
-        if action_label is not None:
-            self._show_toast_message(f"{trigger_label}: {action_label}")
+        """Tell the user when no action was available to trigger."""
+        if event["action_label"] is not None:
             return
 
+        trigger_label = DEFAULT_ACTION_TRIGGER_LABELS[event["trigger"]]
         names = ", ".join(f"'{name}'" for name in event["action_names"])
         self._show_toast_message(
             f"{trigger_label}: no action available for this version"
