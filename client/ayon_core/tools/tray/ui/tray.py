@@ -1208,8 +1208,16 @@ class TrayStarter(QtCore.QObject):
         splash.show()
         if not self._show_tray_after_init:
             self._tray_widget.show()
-        # Make sure tray and splash are painted out
-        QtWidgets.QApplication.processEvents()
+        # Paint the splash before addons block the main thread. Window
+        #   managers on X11 expose the window only after a few event loop
+        #   iterations.
+        timer = QtCore.QElapsedTimer()
+        timer.start()
+        while (
+            not splash.windowHandle().isExposed()
+            and timer.elapsed() < 1000
+        ):
+            QtWidgets.QApplication.processEvents()
 
         self._tray_widget.initialize_addons()
         if self._show_tray_after_init:
