@@ -2,9 +2,6 @@ from __future__ import annotations
 
 import threading
 from typing import Any, Iterable
-from urllib.parse import urlparse
-
-import ayon_api
 
 from ayon_core.lib import Logger, NestedCacheItem, get_settings_variant
 
@@ -160,19 +157,15 @@ class ApplicationsModel:
         if not hasattr(addon, "get_application_items"):
             return self._get_studio_host_icons(addon)
 
-        base_url = ayon_api.get_base_url()
         output = {}
         for app_item in self.get_app_items(project_name):
             host_name = app_item.get("host_name")
             icon = app_item.get("icon")
-            if not host_name or not icon or host_name in output:
+            if not host_name or not icon:
                 continue
-            url = icon.get("url")
-            if not url:
-                continue
-            if icon.get("type") == "ayon_url" and not urlparse(url).scheme:
-                url = f"{base_url}/{url}"
-            output[host_name] = url
+            icon_url = addon.get_app_icon_url(icon, server=True)
+            if icon_url:
+                output[host_name] = icon_url
         return output
 
     def _get_studio_host_icons(self, addon) -> dict[str, str]:
