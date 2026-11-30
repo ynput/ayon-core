@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import json
 import typing
-from typing import Optional
+from typing import Optional, Iterable
 
-from ayon_core.lib import Logger, JSONSettingRegistry, get_launcher_local_dir
+from ayon_core.lib import Logger, LocalPreferences
 from ayon_core.lib.events import QueuedEventSystem
 from ayon_core.addon import AddonsManager
 from ayon_core.tools.common_models import (
@@ -25,6 +25,7 @@ from .abstract import (
 from .models import (
     LauncherSelectionModel,
     ActionsModel,
+    ApplicationsModel,
     WorkfilesModel,
 )
 
@@ -41,10 +42,9 @@ class BaseLauncherController(
         self._event_system = None
         self._log = None
 
-        self._launcher_registry = JSONSettingRegistry(
-            "launcher",
-            get_launcher_local_dir("tools")
-        )
+        # Name of the registry the launcher used before, so its file
+        #   'tools/launcher.json' is imported on first use.
+        self._launcher_preferences = LocalPreferences("launcher")
 
         self._addons_manager = None
 
@@ -53,6 +53,7 @@ class BaseLauncherController(
         self._projects_model = ProjectsModel(self)
         self._hierarchy_model = HierarchyModel(self)
         self._thumbnails_model = ThumbnailsModel()
+        self._applications_model = ApplicationsModel(self)
         self._actions_model = ActionsModel(self)
         self._workfiles_model = WorkfilesModel(self)
         self._users_model = UsersModel(self)
@@ -107,9 +108,21 @@ class BaseLauncherController(
             self._addons_manager = AddonsManager()
         return self._addons_manager
 
+    def get_app_executables_validity(
+        self, project_name: str, app_names: Iterable[str]
+    ) -> dict[str, bool | None]:
+        return self._applications_model.get_executables_validity(
+            project_name, app_names
+        )
+
+    def get_app_host_icons(
+        self, project_name: str | None
+    ) -> dict[str, str]:
+        return self._applications_model.get_host_icons(project_name)
+
     def get_grouped_host_names(self) -> list[str | None]:
         try:
-            value = self._launcher_registry.get_item(
+            value = self._launcher_preferences.get_item(
                 "grouped_hosts", default="[]"
             )
             return json.loads(value)
@@ -119,8 +132,9 @@ class BaseLauncherController(
             return []
 
     def set_grouped_host_names(self, host_names: list[str | None]):
+        # JSON string, as in the imported registry of previous versions
         value = json.dumps(host_names)
-        self._launcher_registry.set_item("grouped_hosts", value)
+        self._launcher_preferences.set_item("grouped_hosts", value)
 
     # Entity items for UI
     def get_project_items(self, sender=None):
@@ -263,14 +277,15 @@ class BaseLauncherController(
         return self._actions_model.set_action_config_values(context, values)
 
     # General methods
-    def refresh(self):
+    def refresh(self, force=False):
         self._emit_event("controller.refresh.started")
 
         self._settings_model.reset()
         self._projects_model.reset()
-        self._hierarchy_model.reset()
+        self._hierarchy_model.reset(force)
         self._thumbnails_model.reset()
         self._users_model.reset()
+        self._applications_model.reset()
 
         self._actions_model.refresh()
         self._projects_model.refresh()
