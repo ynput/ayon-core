@@ -116,7 +116,7 @@ class BaseLauncherController(
         )
 
     def get_app_host_icons(
-        self, project_name: Optional[str]
+        self, project_name: str | None
     ) -> dict[str, str]:
         return self._applications_model.get_host_icons(project_name)
 

@@ -132,12 +132,12 @@ class AbstractLauncherBackend(AbstractLauncherCommon):
 
     @abstractmethod
     def get_app_host_icons(
-        self, project_name: Optional[str]
+        self, project_name: str | None
     ) -> dict[str, str]:
         """Get icon urls of application hosts.
 
         Args:
-            project_name (Optional[str]): Project name.
+            project_name (str | None): Project name.
 
         Returns:
             dict[str, str]: Icon url by host name.
@@ -150,7 +150,7 @@ class AbstractLauncherBackend(AbstractLauncherCommon):
         """Project settings for current project.
 
         Args:
-            project_name (Optional[str]): Project name.
+            project_name (str | None): Project name.
 
         Returns:
             dict[str, Any]: Project settings.
