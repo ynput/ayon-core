@@ -744,6 +744,21 @@ class TrayManager:
         self._publish_report_viewer_window.activateWindow()
 
 
+class _MenuLeftClickOnlyFilter(QtCore.QObject):
+    """Allow to trigger menu actions only with left mouse button.
+
+    QMenu triggers action on release of any mouse button, which means
+    right click on an action in tray menu would trigger it.
+    """
+    def eventFilter(self, obj, event):
+        if (
+            event.type() == QtCore.QEvent.MouseButtonRelease
+            and event.button() != QtCore.Qt.LeftButton
+        ):
+            return True
+        return super().eventFilter(obj, event)
+
+
 class SystemTrayIcon(QtWidgets.QSystemTrayIcon):
     """Tray widget.
 
@@ -794,10 +809,11 @@ class SystemTrayIcon(QtWidgets.QSystemTrayIcon):
         self._exited = False
 
         self._click_pos = None
-        self._initializing_addons = False
         # Timestamps used to filter out unwanted clicks
         self._menu_hidden_at = 0.0
         self._ignore_trigger_until = 0.0
+        self._menu_shown_cursor_pos = QtCore.QPoint()
+        self._menu_pressed = False
 
         doubleclick_time_ms = QtWidgets.QApplication.doubleClickInterval()
         if not doubleclick_time_ms or doubleclick_time_ms <= 0:
@@ -811,6 +827,9 @@ class SystemTrayIcon(QtWidgets.QSystemTrayIcon):
         self.menu = QtWidgets.QMenu()
         self.menu.setStyleSheet(style.load_stylesheet())
         self.menu.aboutToHide.connect(self._on_menu_about_to_hide)
+        self.menu.aboutToShow.connect(self._on_menu_about_to_show)
+        self.menu.installEventFilter(self)
+        self._menu_click_filter = _MenuLeftClickOnlyFilter(self.menu)
 
         # Set addons
         self._tray_manager = TrayManager(self, parent)
@@ -993,20 +1012,59 @@ class SystemTrayIcon(QtWidgets.QSystemTrayIcon):
         #   cursor position is still not available above the panel
         return os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland"
 
-    @property
-    def initializing_addons(self):
-        return self._initializing_addons
-
     def initialize_addons(self):
-        self._initializing_addons = True
-        try:
-            self._tray_manager.initialize_addons()
-        finally:
-            self._initializing_addons = False
+        self._tray_manager.initialize_addons()
         self._prepare_menu_size()
+
+    def eventFilter(self, obj, event):
+        if obj is not self.menu:
+            return super().eventFilter(obj, event)
+
+        event_type = event.type()
+        if event_type in (
+            QtCore.QEvent.MouseButtonPress,
+            QtCore.QEvent.MouseButtonDblClick,
+        ):
+            # QMenu ignores clicks until the mouse moved away from where it
+            #   was when the menu opened. Since Qt 6.8 it takes that position
+            #   from the last mouse event Qt received, which is stale when
+            #   the menu is opened by a click on the tray icon.
+            distance = (
+                event.globalPos() - self._menu_shown_cursor_pos
+            ).manhattanLength()
+            if distance <= QtWidgets.QApplication.startDragDistance():
+                self.menu.hide()
+                return True
+            self._menu_pressed = True
+
+        elif event_type == QtCore.QEvent.MouseButtonRelease:
+            # Qt on Windows sends a release without a press on the first
+            #   mouse move after a press on a window title bar, e.g. after
+            #   closing a window with its close button.
+            if not self._menu_pressed:
+                return True
+            self._menu_pressed = False
+
+        return super().eventFilter(obj, event)
 
     def _on_menu_about_to_hide(self):
         self._menu_hidden_at = time.monotonic()
+
+    def _on_menu_about_to_show(self):
+        self._menu_shown_cursor_pos = QtGui.QCursor.pos()
+        self._menu_pressed = False
+
+        # Addons can add submenus at any time, so make sure all of them
+        #   have the filter installed before the menu is shown.
+        #   - installing the same filter again is a no-op
+        menus = [self.menu]
+        while menus:
+            menu = menus.pop()
+            menu.installEventFilter(self._menu_click_filter)
+            for action in menu.actions():
+                submenu = action.menu()
+                if submenu is not None:
+                    menus.append(submenu)
 
     def _click_timer_timeout(self):
         self._show_context_menu()
@@ -1117,68 +1175,64 @@ class TrayStarter(QtCore.QObject):
     def __init__(self, app):
         app.setQuitOnLastWindowClosed(False)
         self._app = app
-        self._splash = None
 
         main_window = QtWidgets.QMainWindow()
         tray_widget = SystemTrayIcon(main_window)
 
-        start_timer = QtCore.QTimer()
-        start_timer.setInterval(100)
-        start_timer.start()
-
-        start_timer.timeout.connect(self._on_start_timer)
-
         self._main_window = main_window
         self._tray_widget = tray_widget
-        self._timer_counter = 0
-        self._start_timer = start_timer
         # On Linux the tray menu is sent to the desktop environment over
         #   DBus when the tray is shown. Some of them (e.g. GNOME with
         #   AppIndicator extension) don't refresh the menu when it changes,
         #   so the tray is shown after addons fill the menu.
         self._show_tray_after_init = platform.system().lower() == "linux"
 
-    def _on_start_timer(self):
+        # Start in the event loop, 'exit' does not work before it runs
+        QtCore.QTimer.singleShot(0, self._start)
+
+    def _start(self):
         if self._tray_widget.is_closing():
-            self._start_timer.stop()
             self._tray_widget.exit()
             return
 
-        if self._timer_counter == 0:
-            self._timer_counter += 1
-            splash = self._get_splash()
-            splash.show()
-            if not self._show_tray_after_init:
-                self._tray_widget.show()
-            # Make sure tray and splash are painted out
+        splash = self._create_splash()
+        splash.show()
+        if not self._show_tray_after_init:
+            self._tray_widget.show()
+        # Paint the splash before addons block the main thread. Window
+        #   managers on X11 expose the window only after a few event loop
+        #   iterations.
+        timer = QtCore.QElapsedTimer()
+        timer.start()
+        while (
+            not splash.windowHandle().isExposed()
+            and timer.elapsed() < 1000
+        ):
             QtWidgets.QApplication.processEvents()
 
-        elif self._timer_counter == 1:
-            # Second processing of events to make sure splash is painted
-            QtWidgets.QApplication.processEvents()
-            self._timer_counter += 1
-            self._tray_widget.initialize_addons()
-            if self._show_tray_after_init:
-                self._tray_widget.show()
-
-        elif not self._tray_widget.initializing_addons:
-            splash = self._get_splash()
-            splash.hide()
-            self._start_timer.stop()
-
-    def _get_splash(self):
-        if self._splash is None:
-            self._splash = self._create_splash()
-        return self._splash
+        self._tray_widget.initialize_addons()
+        if self._show_tray_after_init:
+            self._tray_widget.show()
+        splash.close()
 
     def _create_splash(self):
         splash_pix = QtGui.QPixmap(resources.get_ayon_splash_filepath())
-        splash = QtWidgets.QSplashScreen(splash_pix)
-        splash.setMask(splash_pix.mask())
-        splash.setEnabled(False)
+        splash = QtWidgets.QLabel()
         splash.setWindowFlags(
-            QtCore.Qt.WindowStaysOnTopHint | QtCore.Qt.FramelessWindowHint
+            QtCore.Qt.SplashScreen
+            | QtCore.Qt.WindowStaysOnTopHint
+            | QtCore.Qt.FramelessWindowHint
         )
+        splash.setAttribute(QtCore.Qt.WA_TranslucentBackground)
+        splash.setPixmap(splash_pix)
+        splash.setMask(splash_pix.mask())
+        splash.resize(splash_pix.size())
+
+        geometry = splash.frameGeometry()
+        geometry.moveCenter(
+            QtGui.QGuiApplication.primaryScreen().geometry().center()
+        )
+        splash.move(geometry.topLeft())
         return splash
 
 

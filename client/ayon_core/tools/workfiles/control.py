@@ -22,11 +22,12 @@ from ayon_core.tools.common_models import (
 )
 
 from .abstract import (
+    ActionSelectionData,
     AbstractWorkfilesBackend,
     AbstractWorkfilesFrontend,
 )
 
-from .models import SelectionModel, WorkfilesModel
+from .models import SelectionModel, WorkfilesModel, WorkfileActionsModel
 
 if typing.TYPE_CHECKING:
     import logging
@@ -44,6 +45,7 @@ if typing.TYPE_CHECKING:
     )
 
     from .abstract import (
+        ActionItem,
         PublishedWorkfileWrap,
         PublishedWorkfileInfo,
     )
@@ -185,6 +187,7 @@ class BaseWorkfileController(
         self._hierarchy_model = self._create_hierarchy_model()
         self._thumbnails_model = ThumbnailsModel()
         self._workfiles_model = self._create_workfiles_model()
+        self._actions_model = self._create_actions_model()
         self._ws_events_model = WSEventsModel(self)
 
     @property
@@ -213,6 +216,9 @@ class BaseWorkfileController(
 
     def _create_workfiles_model(self):
         return WorkfilesModel(self._host, self)
+
+    def _create_actions_model(self):
+        return WorkfileActionsModel(self._host, self)
 
     def _create_expected_selection_obj(self):
         return WorkfilesToolExpectedSelection(self)
@@ -349,11 +355,18 @@ class BaseWorkfileController(
     def get_current_project_name(self) -> str | None:
         return self._current_project_name
 
+    def get_current_context(self) -> dict[str, str | None]:
+        self._update_current_context()
+        return {
+            "folder_id": self._current_folder_id,
+            "task_name": self._current_task_name,
+        }
+
     def get_current_folder_id(self) -> str | None:
-        return self._current_folder_id
+        return self.get_current_context()["folder_id"]
 
     def get_current_task_name(self) -> str | None:
-        return self._current_task_name
+        return self.get_current_context()["task_name"]
 
     def get_current_workfile(self) -> str | None:
         return self._workfiles_model.get_current_workfile()
@@ -447,8 +460,9 @@ class BaseWorkfileController(
         return self._expected_selection.get_expected_selection_data()
 
     def go_to_current_context(self) -> None:
+        context = self.get_current_context()
         self.set_expected_selection(
-            self._current_folder_id, self._current_task_name
+            context["folder_id"], context["task_name"]
         )
 
     # Model functions
@@ -563,7 +577,14 @@ class BaseWorkfileController(
     def get_workfile_entities(self, task_id):
         return self._workfiles_model.get_workfile_entities(task_id)
 
-    def reset(self) -> None:
+    def get_published_representation_entity(
+        self, folder_id: str | None, representation_id: str | None
+    ) -> dict[str, Any] | None:
+        return self._workfiles_model.get_published_representation_entity(
+            folder_id, representation_id
+        )
+
+    def reset(self, force: bool = False) -> None:
         if not self._host_is_valid:
             self._emit_event("controller.reset.started")
             self._emit_event("controller.reset.finished")
@@ -600,9 +621,10 @@ class BaseWorkfileController(
         self._settings_model.reset()
         self._users_model.reset()
         self._projects_model.reset()
-        self._hierarchy_model.reset()
+        self._hierarchy_model.reset(force)
         self._thumbnails_model.reset()
         self._workfiles_model.reset()
+        self._actions_model.reset()
 
         if not expected_folder_id:
             expected_folder_id = folder_id
@@ -677,28 +699,50 @@ class BaseWorkfileController(
             description,
         )
 
-    def duplicate_workfile(
+    # Workfile actions
+    def get_workfile_action_selection(
+        self, published: bool, with_workfile: bool = True
+    ) -> ActionSelectionData:
+        folder_id = self.get_selected_folder_id()
+        task_id = self.get_selected_task_id()
+        kwargs = {}
+        if with_workfile and published:
+            repre_id = self.get_selected_representation_id()
+            info = self.get_published_workfile_info(folder_id, repre_id).info
+            if info is not None:
+                kwargs["representation_id"] = repre_id
+                kwargs["filepath"] = info.filepath
+
+        elif with_workfile:
+            workfile_data = self._selection_model.get_selected_workfile_data()
+            if workfile_data["path"]:
+                kwargs["filepath"] = workfile_data["path"]
+                kwargs["rootless_path"] = workfile_data["rootless_path"]
+                kwargs["workfile_entity_id"] = (
+                    workfile_data["workfile_entity_id"]
+                )
+
+        return ActionSelectionData(
+            published=published,
+            folder_id=folder_id,
+            task_id=task_id,
+            **kwargs
+        )
+
+    def get_workfile_action_items(
+        self, selection: ActionSelectionData
+    ) -> list[ActionItem]:
+        return self._actions_model.get_action_items(selection)
+
+    def trigger_workfile_action(
         self,
-        folder_id: str,
-        task_id: str,
-        src_filepath: str,
-        rootless_workdir: str,
-        workdir: str,
-        filename: str,
-        version: int,
-        comment: str | None,
-        description: str | None,
+        identifier: str,
+        selection: ActionSelectionData,
+        data: dict[str, Any] | None,
+        form_values: dict[str, Any],
     ) -> None:
-        self._workfiles_model.duplicate_workfile(
-            folder_id,
-            task_id,
-            src_filepath,
-            rootless_workdir,
-            workdir,
-            filename,
-            version,
-            comment,
-            description,
+        self._actions_model.trigger_action(
+            identifier, selection, data, form_values
         )
 
     def get_my_tasks_entity_ids(
@@ -739,6 +783,25 @@ class BaseWorkfileController(
         if hasattr(self._host, "get_current_context"):
             return self._host.get_current_context()
         return get_global_context()
+
+    def _update_current_context(self) -> None:
+        if not self._host_is_valid:
+            return
+        context = self._get_host_current_context()
+        folder_path = context["folder_path"]
+        self._current_task_name = context["task_name"]
+        if folder_path == self._current_folder_path:
+            return
+
+        folder_id = None
+        if folder_path:
+            folder_item = self._hierarchy_model.get_folder_item_by_path(
+                self._current_project_name, folder_path
+            )
+            if folder_item is not None:
+                folder_id = folder_item.entity_id
+        self._current_folder_path = folder_path
+        self._current_folder_id = folder_id
 
     # Expected selection
     # - expected selection is used to restore selection after refresh

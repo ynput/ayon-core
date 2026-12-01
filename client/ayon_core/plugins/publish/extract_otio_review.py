@@ -498,7 +498,6 @@ class ExtractOTIOReview(
         # start command list
         command = get_ffmpeg_tool_args("ffmpeg")
 
-        input_extension = None
         # Number of frames the output should contain. Explicitly capping
         # this on the output side protects against ffmpeg reading past
         # the intended range, e.g. the image2 demuxer has no "end frame"
@@ -513,7 +512,6 @@ class ExtractOTIOReview(
             # converting image sequence to image sequence
             input_file = collection.format("{head}{padding}{tail}")
             input_path = os.path.join(input_dir, input_file)
-            input_extension = os.path.splitext(input_path)[-1]
 
             """
             Form Command for Rendering Sequence Files
@@ -550,7 +548,6 @@ class ExtractOTIOReview(
             sec_duration = frames_to_seconds(
                 frame_duration, input_fps
             )
-            input_extension = os.path.splitext(video_path)[-1]
 
             # form command for rendering gap files
             command.extend([
@@ -592,15 +589,8 @@ class ExtractOTIOReview(
             "-start_number", str(out_frame_start)
         ])
 
-        # add copying if extensions are matching
-        if (
-            input_extension
-            and self.output_ext == input_extension.lower().strip(".")
-        ):
-            command.extend(["-c", "copy"])
-        else:
-            # For lossy formats, force re-encode
-            command.extend(["-pix_fmt", "rgba"])
+        # Re-encode, the scale filter can't be used with stream copy
+        command.extend(["-pix_fmt", "rgba"])
 
         # add output path at the end
         command.append(output_path)
