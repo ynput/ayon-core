@@ -184,7 +184,6 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         pages_widget = QtWidgets.QStackedWidget(editor_panel)
         pages_widget.setObjectName(PAGES_OBJECT_NAME)
         hint_widget = PlaceholderGuideWidget(pages_widget)
-        hint_widget.set_add_target(placeholders_widget._create_btn)
         editor_widget = PlaceholderEditorWidget(controller, pages_widget)
         # The guide has no left margin, so its arrow gets closer to the
         #   "Add" button. The editor keeps the margin of the panel.

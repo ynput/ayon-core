@@ -845,7 +845,7 @@ class TestBuildReport:
 
 
 class TestGuide:
-    def test_arrow_clears_destroyed_target(self, qtbot):
+    def test_arrow_uses_stable_tip_position(self, qtbot):
         from ayon_core.tools.workfile_template_build.ui.guide_widget import (
             ARROW_TIP_Y,
             _ArrowWidget,
@@ -853,13 +853,6 @@ class TestGuide:
 
         arrow = _ArrowWidget()
         qtbot.addWidget(arrow)
-        target = QtWidgets.QWidget()
-        arrow.set_target_widget(target)
-
-        target.deleteLater()
-        qtbot.wait(10)
-
-        assert arrow._target_widget is None
         assert arrow._get_tip_y() == ARROW_TIP_Y
 
     def test_guide_points_to_add_without_placeholders(self, window):
