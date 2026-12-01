@@ -63,12 +63,6 @@ class _ArrowWidget(QtWidgets.QWidget):
         self.setFixedSize(ARROW_SIZE)
         self._color = QtGui.QColor(get_palette_color(PRIMARY_COLOR))
 
-    def _get_tip_y(self) -> int:
-        # Keep the arrow at a fixed offset instead of asking another widget
-        #   for its position during paint. The target can be destroyed while
-        #   a repaint is still queued (seen as a Qt mapTo crash in Nuke).
-        return ARROW_TIP_Y
-
     def paintEvent(self, event):
         painter = QtGui.QPainter(self)
         painter.setRenderHint(QtGui.QPainter.Antialiasing)
@@ -77,7 +71,7 @@ class _ArrowWidget(QtWidgets.QWidget):
         pen.setJoinStyle(QtCore.Qt.RoundJoin)
         painter.setPen(pen)
 
-        tip_y = self._get_tip_y()
+        tip_y = ARROW_TIP_Y
         tail_y = min(self.height() - 6, tip_y + 24)
         # A swoop with a small loop, drawn from the text on the right
         #   towards the tip on the left.
