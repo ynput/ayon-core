@@ -289,7 +289,11 @@ class AbstractTemplateBuilder(ABC):
 
         # Backwards compatibility
         if hasattr(self._host, "get_workfile_build_placeholder_plugins"):
-            return self._host.get_workfile_build_placeholder_plugins()
+            return [
+                cls
+                for cls in self._host.get_workfile_build_placeholder_plugins()
+                if cls.__dict__.get("skip_discovery") is not True
+            ]
 
         plugins.extend(discover(PlaceholderPlugin))
         return plugins
@@ -667,6 +671,11 @@ class AbstractTemplateBuilder(ABC):
         if preset is None:
             preset = self.get_template_preset()
 
+        if not preset.profile:
+            raise TemplateProfileNotFound(
+                "No matching profile found for current context."
+            )
+
         if not preset.has_valid_path():
             raise TemplateLoadFailed(
                 f"Template path '{preset.path}' does not exist."
@@ -728,6 +737,15 @@ class AbstractTemplateBuilder(ABC):
             or create_first_version is None
         ):
             preset = self.get_template_preset()
+            # Path may e.g. be none if there's no active workfile template
+            # set for current context, which would indicate it's just disabled.
+            # In that case, do nothing
+
+            if not preset.profile:
+                raise TemplateProfileNotFound(
+                    "No matching profile found for current context."
+                )
+
             if not preset.has_valid_path():
                 raise TemplateLoadFailed(
                     f"Template path '{preset.path}' does not exist."
@@ -793,14 +811,19 @@ class AbstractTemplateBuilder(ABC):
 
         self.clear_shared_populate_data()
 
-    def open_template(self):
+    def open_template(
+        self,
+        preset: TemplatePreset | None = None,
+    ):
         """Open template file with registered host."""
-        template_preset = self.get_template_preset()
-        if not template_preset.has_valid_path():
+        if preset is None:
+            preset = self.get_template_preset()
+
+        if not preset.has_valid_path():
             raise TemplateLoadFailed(
-                f"Template path '{template_preset.path}' does not exist."
+                f"Template path '{preset.path}' does not exist."
             )
-        self.host.open_workfile(template_preset.path)
+        self.host.open_workfile(preset.path)
 
     @abstractmethod
     def import_template(self, template_path):
@@ -1138,22 +1161,27 @@ class AbstractTemplateBuilder(ABC):
             TemplateLoadFailed: Profile was found but path is not set.
             TemplateNotFound: Path was set but file does not exist.
         """
-        task_name = self.current_task_name
-        task_type = self.current_task_type
-        folder_path = self.current_folder_path
+        build_profiles = self._get_build_profiles()
+        if not build_profiles:
+            return TemplatePreset()
+
+        task_type = None
+        if any(profile.get("task_types") for profile in build_profiles):
+            task_type = self.current_task_type
+
         folder_type = None
-        folder_entity = self.current_folder_entity
-        if folder_entity:
-            folder_type = folder_entity["folderType"]
+        if any(profile.get("folder_types") for profile in build_profiles):
+            folder_entity = self.current_folder_entity
+            if folder_entity:
+                folder_type = folder_entity["folderType"]
 
         filter_data = {
             "task_types": task_type,
-            "task_names": task_name,
+            "task_names": self.current_task_name,
             "folder_types": folder_type,
-            "folder_paths": folder_path,
+            "folder_paths": self.current_folder_path,
         }
 
-        build_profiles = self._get_build_profiles()
         profile = filter_profiles(
             build_profiles,
             filter_data,
@@ -1175,6 +1203,9 @@ class AbstractTemplateBuilder(ABC):
             keep_placeholder = True
         if create_first_version is None:
             create_first_version = True
+
+        if resolved_path:
+            resolved_path = os.path.normpath(resolved_path)
 
         return TemplatePreset(
             path=resolved_path,
@@ -1302,6 +1333,13 @@ class PlaceholderPlugin(ABC):
     a logic in the scene. Most common logic is to load representation using
     loaders or to create instances in scene.
     """
+
+    # Attribute 'skip_discovery' is used during discovery phase to skip
+    #   plugins, which can be used to mark base plugins that should not be
+    #   considered as plugins "to use". The discovery logic does NOT use
+    #   the attribute value from parent classes. Each base class has to define
+    #   the attribute again.
+    skip_discovery = True
 
     label = None
     _log = None
@@ -1794,6 +1832,24 @@ class PlaceholderLoadMixin(object):
                 placeholder="ma, abc, ..."
             ),
             attribute_definitions.EnumDef(
+                "version",
+                label="Version",
+                default=options.get("version", "latest"),
+                items=[
+                    {"label": "Latest", "value": "latest"},
+                    {"label": "Hero", "value": "hero"},
+                ],
+                tooltip=(
+                    "Version"
+                    "\nDefines which version of the matching product will"
+                    " be loaded."
+                    "\nLatest: Loads the latest (last) standard version."
+                    "\nHero: Loads the hero version. Products without a"
+                    " hero version, or without the requested representation"
+                    " in the hero version, are skipped."
+                )
+            ),
+            attribute_definitions.EnumDef(
                 "loader",
                 label="Loader",
                 default=options.get("loader"),
@@ -1885,6 +1941,50 @@ class PlaceholderLoadMixin(object):
 
         return {}
 
+    def _get_version_entities(self, project_name, product_ids, placeholder):
+        """Query version entities of products based on load options.
+
+        This function is directly connected to options defined in
+        'get_load_plugin_options'. The 'version' option decides which
+        version is queried for each product:
+
+        - 'latest' (default): The last standard version of each product.
+            Products without any standard version are skipped.
+        - 'hero': The hero version of each product. Products without a
+            hero version are skipped.
+
+        Args:
+            project_name (str): Name of the project.
+            product_ids (Iterable[str]): Product ids to query versions for.
+            placeholder (PlaceholderItem): Item which should be populated.
+
+        Returns:
+            List[Dict[str, Any]]: Version documents matching the version
+                option of the placeholder.
+        """
+        product_ids = set(product_ids)
+        version_entities = []
+        version_mode = placeholder.data.get("version")
+        if version_mode == "hero":
+            version_entities.extend(
+                ayon_api.get_hero_versions(
+                    project_name,
+                    product_ids=product_ids,
+                    fields={"id"},
+            ))
+
+        else:
+            version_entities.extend(
+                version_entity
+                for version_entity in get_last_versions(
+                    project_name, product_ids, fields={"id"}
+                ).values()
+                # Version may be none if a product has no versions
+                if version_entity is not None
+            )
+
+        return version_entities
+
     def _get_representations(self, placeholder):
         """Prepared query of representations based on load options.
 
@@ -1892,8 +1992,11 @@ class PlaceholderLoadMixin(object):
         'get_load_plugin_options'.
 
         Note:
-            This returns all representation documents from all versions of
-                matching product. To filter for last version use
+            The default implementation returns representations of the
+                versions resolved by '_get_version_entities', based on the
+                'version' option. Host integrations may override this
+                method and return representations of multiple versions of
+                a product. The final version selection is then done by
                 '_reduce_last_version_repre_entities'.
 
         Args:
@@ -1988,12 +2091,13 @@ class PlaceholderLoadMixin(object):
 
         version_ids = set(
             version["id"]
-            for version in get_last_versions(
-                project_name, filtered_product_ids, fields={"id"}
-            ).values()
-            # Version may be none if a product has no versions
-            if version is not None
+            for version in self._get_version_entities(
+                project_name,
+                filtered_product_ids,
+                placeholder
+            )
         )
+
         return list(get_representations(
             project_name,
             representation_names=representation_names,
@@ -2012,8 +2116,29 @@ class PlaceholderLoadMixin(object):
 
         pass
 
-    def _reduce_last_version_repre_entities(self, repre_contexts):
-        """Reduce representations to last version."""
+    def _reduce_last_version_repre_entities(
+        self, repre_contexts, version_mode="latest"
+    ):
+        """Reduce representation contexts to a single version per product.
+
+        The version kept for each product is driven by 'version_mode':
+
+        - 'latest': The highest standard version of the product.
+        - 'hero': The hero version of the product. Hero versions have
+            negative version numbers, so they are selected by using the
+            lowest version number. Products without a hero version, or
+            without the requested representation in the hero version, are
+            skipped.
+
+        Args:
+            repre_contexts (Iterable[Dict[str, Any]]): Representation
+                contexts to reduce.
+            version_mode (str): Version mode, 'latest' or 'hero'. Any value
+                other than 'hero' is treated as 'latest'.
+
+        Returns:
+            List[Dict[str, Any]]: Reduced representation contexts.
+        """
 
         version_mapping_by_product_id = {}
         for repre_context in repre_contexts:
@@ -2026,8 +2151,12 @@ class PlaceholderLoadMixin(object):
 
         output = []
         for version_mapping in version_mapping_by_product_id.values():
-            last_version = max(version_mapping.keys())
-            output.extend(version_mapping[last_version])
+            if version_mode == "hero":
+                # Hero versions have negative version numbers
+                selected_version = min(version_mapping.keys())
+            else:
+                selected_version = max(version_mapping.keys())
+            output.extend(version_mapping[selected_version])
         return output
 
     def populate_load_placeholder(self, placeholder, ignore_repre_ids=None):
@@ -2065,7 +2194,8 @@ class PlaceholderLoadMixin(object):
             self.project_name, placeholder_representations
         )
         filtered_repre_contexts = self._reduce_last_version_repre_entities(
-            repre_load_contexts.values()
+            repre_load_contexts.values(),
+            placeholder.data.get("version", "latest"),
         )
         if not filtered_repre_contexts:
             self.log.info((
@@ -2105,6 +2235,13 @@ class PlaceholderLoadMixin(object):
                 )
 
             except Exception:
+                repre_name = representation["name"]
+                self.log.warning(
+                    f"Placeholder {placeholder.scene_identifier}: Failed to"
+                    f" load {folder_path} > {product_name} ('{repre_name}')"
+                    f" with {loader_name}",
+                    exc_info=True
+                )
                 self.load_failed(placeholder, representation)
                 failed = True
             else:
@@ -2114,9 +2251,9 @@ class PlaceholderLoadMixin(object):
         self.post_placeholder_process(placeholder, failed)
 
         if failed:
-            self.log.debug(
+            self.log.info(
                 "Placeholder cleanup skipped due to failed placeholder "
-                "population."
+                f"population: {placeholder.scene_identifier}"
             )
             return
         if not placeholder.data.get("keep_placeholder", True):
