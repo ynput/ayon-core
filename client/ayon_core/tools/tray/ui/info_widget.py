@@ -205,7 +205,7 @@ class CollapsibleWidget(QtWidgets.QWidget):
 class InfoWidget(QtWidgets.QWidget):
     _resized = QtCore.Signal()
 
-    def __init__(self, addons_manager=None, parent=None):
+    def __init__(self, addons_manager, parent=None):
         super(InfoWidget, self).__init__(parent)
 
         self._scroll_at_bottom = False
@@ -317,7 +317,7 @@ class InfoWidget(QtWidgets.QWidget):
 class InfoSubWidget(QtWidgets.QWidget):
     not_applicable = "N/A"
 
-    def __init__(self, addons_manager=None, parent=None):
+    def __init__(self, addons_manager, parent=None):
         super(InfoSubWidget, self).__init__(parent)
 
         self.env_view = None
@@ -339,11 +339,10 @@ class InfoSubWidget(QtWidgets.QWidget):
             self._create_workstation_widget(info["workstation"]), 0
         )
         main_layout.addWidget(self._create_separator(), 0)
-        if "addons" in info:
-            main_layout.addWidget(
-                self._create_addons_widget(info["addons"]), 0
-            )
-            main_layout.addWidget(self._create_separator(), 0)
+        main_layout.addWidget(
+            self._create_addons_widget(info["addons"]), 0
+        )
+        main_layout.addWidget(self._create_separator(), 0)
         main_layout.addWidget(self._create_environ_widget(), 1)
 
     def set_content_height(self, height):
