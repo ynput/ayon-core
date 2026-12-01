@@ -439,7 +439,7 @@ class InfoSubWidget(QtWidgets.QWidget):
         return wokstation_info_widget
 
     def _create_addons_widget(self, addons_info):
-        addons_widget = CollapsibleWidget("Add-ons", self)
+        addons_widget = CollapsibleWidget("Addons", self)
 
         content_widget, content_layout = self._create_grid_widget()
         for column, title in enumerate(("Name", "Version", "Server version")):
