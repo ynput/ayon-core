@@ -860,6 +860,34 @@ class IWorkfileHost(AbstractHost):
         """
         pass
 
+    def new_workfile(self) -> None:
+        """Start a new empty workfile in the host.
+
+        Not all host integrations can start a new workfile, check
+            'supports_new_workfile' first.
+
+        Unsaved changes of the current workfile are discarded, ask a user
+            to save them before calling this. The current context is not
+            changed.
+
+        """
+        raise NotImplementedError(
+            f"Host '{self.name}' does not support starting a new workfile."
+        )
+
+    def supports_new_workfile(self) -> bool:
+        """Host integration can start a new workfile.
+
+        It is 'True' if the integration implements 'new_workfile'. Can be
+            overridden if the support depends on something else, e.g. on
+            the version of the DCC.
+
+        Returns:
+            bool: The host can start a new workfile with 'new_workfile'.
+
+        """
+        return type(self).new_workfile is not IWorkfileHost.new_workfile
+
     @abstractmethod
     def get_current_workfile(self) -> Optional[str]:
         """Retrieve a path to current opened file.
