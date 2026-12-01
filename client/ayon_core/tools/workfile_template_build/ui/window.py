@@ -572,7 +572,10 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         if (
             self._busy
             or not self.isVisible()
-            or self._editor_widget.is_create_mode()
+            or (
+                self._pages_widget.currentIndex() == EDITOR_PAGE
+                and self._editor_widget.is_create_mode()
+            )
             or self._editor_widget.has_unsaved_changes()
         ):
             return

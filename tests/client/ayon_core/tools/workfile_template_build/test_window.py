@@ -505,6 +505,24 @@ class TestEdit:
 
 
 class TestHostSelectionSync:
+    def test_follows_host_selection_from_hint_page(
+        self, window, monkeypatch
+    ):
+        window._on_create_request()
+        window._on_create_confirmed("fake", {"name": "one"})
+        window._show_hint_page()
+
+        monkeypatch.setattr(
+            window._controller,
+            "get_selected_placeholder_identifiers",
+            lambda: ["node_1"],
+        )
+
+        window._sync_host_selection()
+
+        assert window._current_identifier == "node_1"
+        assert window._pages_widget.currentIndex() == EDITOR_PAGE
+
     def test_follows_placeholder_selected_in_host(
         self, window, monkeypatch
     ):
