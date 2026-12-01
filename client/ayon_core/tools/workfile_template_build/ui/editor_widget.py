@@ -24,7 +24,6 @@ from ..control import WorkfileTemplateBuilderController
 from .options_polish import _polish_options
 from .placeholder_header import PlaceholderHeaderWidget
 from .placeholder_icons import (
-    CREATE_ICON,
     DELETE_ICON,
     RUN_ICON,
     SELECT_ICON,
@@ -189,10 +188,10 @@ class PlaceholderEditorWidget(AYContainer):
             icon="close",
         )
         confirm_btn = AYButton(
-            "Create placeholder",
+            "Save changes",
             parent=btns_widget,
             variant=AYButton.Variants.Filled,
-            icon=CREATE_ICON,
+            icon="save",
         )
         btns_widget.add_widget(unsaved_label)
         btns_widget.addStretch(1)
@@ -263,13 +262,13 @@ class PlaceholderEditorWidget(AYContainer):
         self._set_header(
             plugin_item.icon,
             "New placeholder",
-            "{} - fill in the options and create it in the scene".format(
+            "{} - fill in the options and save it in the scene".format(
                 plugin_item.label
             ),
         )
         self._header_widget.set_actions_visible(False)
-        self._confirm_btn.setText("Create placeholder")
-        self._confirm_btn.set_icon(CREATE_ICON)
+        self._confirm_btn.setText("Save changes")
+        self._confirm_btn.set_icon("save")
         self._cancel_btn.setText("Cancel")
         self._cancel_btn.set_icon("close")
 

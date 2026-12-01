@@ -248,6 +248,17 @@ class TestFirstShow:
 
 
 class TestCreate:
+    def test_create_mode_uses_save_changes(self, window):
+        window._on_create_request()
+
+        editor = window._editor_widget
+        assert editor._confirm_btn.text() == "Save changes"
+        assert not any(
+            button.text() == "Create placeholder"
+            for button in window.findChildren(QtWidgets.QPushButton)
+            if button.isVisible()
+        )
+
     def test_created_placeholder_is_listed_and_selected(
         self, window, builder
     ):
