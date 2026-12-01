@@ -18,6 +18,7 @@ def _save_as_data(folder_id, task_id, **overrides):
         "extensions": [".ma", ".mb"],
         "template_key": "default",
         "last_version": 4,
+        "custom_keys": [],
         "folder_path": f"/folder/{folder_id}",
         "task_name": task_id,
     }
@@ -38,6 +39,7 @@ def _no_context_save_as_data():
         "extensions": None,
         "template_key": None,
         "last_version": None,
+        "custom_keys": [],
         "folder_path": None,
         "task_name": None,
     }
@@ -80,12 +82,22 @@ class _FakeController:
         )
 
     def fill_workarea_filepath(
-        self, folder_id, task_id, extension, use_last_version, version, comment
+        self,
+        folder_id,
+        task_id,
+        extension,
+        use_last_version,
+        version,
+        comment,
+        custom_data=None,
     ):
         if use_last_version:
             version = 4
+        revision = ""
+        if custom_data and custom_data.get("revision") is not None:
+            revision = f"r{custom_data['revision']:02}_"
         return SimpleNamespace(
-            filename=f"{task_id}_v{version:03}_{comment}{extension}",
+            filename=f"{task_id}_{revision}v{version:03}_{comment}{extension}",
             exists=False,
         )
 
@@ -261,3 +273,27 @@ def test_save_as_dialog_hint_hidden_with_partial_labels(qtbot):
     )
     dialog = _make_dialog(qtbot, _FakeController(save_as_data=data))
     assert _hint_hidden(dialog)
+
+
+def test_save_as_dialog_custom_keys(qtbot):
+    custom_keys = [{
+        "key": "revision",
+        "label": "Revision",
+        "is_number": True,
+        "optional": False,
+        "before_version": True,
+        "value": 1,
+    }]
+    controller = _FakeController(
+        save_as_data=_save_as_data(
+            "folder-1", "task-1", custom_keys=custom_keys
+        )
+    )
+    dialog = _make_dialog(qtbot, controller)
+    assert dialog._filename == "task-1_r01_v004_last.ma"
+
+    dialog._on_custom_value_change("revision", 2)
+    dialog._on_ok_pressed()
+    result = dialog.get_result()
+    assert result["custom_data"] == {"revision": 2}
+    assert result["filename"] == "task-1_r02_v004_last.ma"

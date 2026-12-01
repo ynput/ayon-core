@@ -71,11 +71,12 @@ class IncrementAndOpenAction(WorkfileSimpleActionPlugin):
         if isinstance(result, WorkfileActionResult):
             return result
 
-        # Keep the comment of the source workfile
-        comment = None
+        # Keep the comment and custom values of the source workfile
+        comment = custom_data = None
         workfile_info = selection.workfile_info
         if workfile_info is not None:
             comment = workfile_info.comment
+            custom_data = workfile_info.custom_data
 
         copy_workfile_to_context(
             src_path,
@@ -87,6 +88,7 @@ class IncrementAndOpenAction(WorkfileSimpleActionPlugin):
                 project_entity=selection.get_project_entity(),
                 anatomy=selection.get_project_anatomy(),
                 project_settings=selection.get_project_settings(),
+                custom_data=custom_data,
             ),
         )
         return WorkfileActionResult(close_tool=True)

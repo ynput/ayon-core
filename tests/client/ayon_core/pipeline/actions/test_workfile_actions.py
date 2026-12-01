@@ -398,7 +398,9 @@ def test_increment_and_open(tmp_path):
     workfile_path.write_text("")
     folder_entity = {"id": "folder-1"}
     task_entity = {"id": "task-1", "folderId": "folder-1", "name": "comp"}
-    workfile_info = mock.Mock(available=True, comment="blocking")
+    workfile_info = mock.Mock(
+        available=True, comment="blocking", custom_data={"revision": 3}
+    )
 
     def _selection(**kwargs):
         kwargs.setdefault("filepath", str(workfile_path))
@@ -474,6 +476,7 @@ def test_increment_and_open(tmp_path):
     args, kwargs = copy_mock.call_args
     assert args == (str(workfile_path), folder_entity, task_entity)
     assert kwargs["comment"] == "blocking"
+    assert kwargs["prepared_data"].custom_data == {"revision": 3}
     # The copy is opened by the host and the tool is closed
     assert kwargs["open_workfile"] is True
     assert result.close_tool is True
@@ -583,6 +586,7 @@ def test_duplicate_workfile(tmp_path):
             "version": 5,
             "comment": "note",
             "description": "Copied from: /work/file_v001.ma",
+            "custom_data": {"revision": 2},
         }
     }
     result = context.execute_action(identifier, selection, None, form_values)
@@ -601,6 +605,7 @@ def test_duplicate_workfile(tmp_path):
     prepared_data = kwargs["prepared_data"]
     assert prepared_data.rootless_path == "{root[work]}/comp/file_v005_note.ma"
     assert prepared_data.anatomy is project_anatomy
+    assert prepared_data.custom_data == {"revision": 2}
     # The new workfile is selected in the tool
     assert result.success is True
     assert result.redirect == WorkfileActionRedirect(

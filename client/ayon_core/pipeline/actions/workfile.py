@@ -581,6 +581,8 @@ class WorkfileActionSaveAsValues:
         version (int): Version of the new workfile.
         comment (str | None): Comment of the new workfile.
         description (str | None): Artist note of the new workfile.
+        custom_data (dict[str, Any] | None): Values of custom keys used
+            in the workfile file template (e.g. 'revision').
 
     """
     folder_id: str
@@ -591,6 +593,7 @@ class WorkfileActionSaveAsValues:
     version: int
     comment: str | None = None
     description: str | None = None
+    custom_data: dict[str, Any] | None = None
 
     @property
     def filepath(self) -> str:

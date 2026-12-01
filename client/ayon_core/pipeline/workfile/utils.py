@@ -21,6 +21,8 @@ from ayon_core.pipeline.template_data import get_template_data
 from .path_resolving import (
     get_workdir,
     get_workfile_template_key,
+    get_workfile_custom_keys,
+    resolve_workfile_custom_data,
 )
 
 if typing.TYPE_CHECKING:
@@ -437,6 +439,7 @@ def save_next_version(
     description: Optional[str] = None,
     *,
     prepared_data: Optional[SaveWorkfileOptionalData] = None,
+    custom_data: Optional[dict[str, Any]] = None,
 ) -> SaveWorkfileContext | None:
     """Save workfile using current context, version and comment.
 
@@ -451,6 +454,10 @@ def save_next_version(
         description (Optional[str]): Workfile description.
         prepared_data (Optional[SaveWorkfileOptionalData]): Prepared data
             for speed enhancements.
+        custom_data (Optional[dict[str, Any]]): Values of custom keys used
+            in the workfile file template (e.g. 'revision'). Values of
+            the current workfile, or of the last workfile, are used for
+            keys that are not passed in.
 
     Returns:
         SaveWorkfileContext | None: Workfile context used during save logic.
@@ -520,9 +527,10 @@ def save_next_version(
         project_settings=project_settings,
     )
     rootless_dir = workdir.rootless
+    custom_keys = get_workfile_custom_keys(file_template, template_data)
     last_workfile = None
     current_workfile = None
-    if version is None or comment is None:
+    if version is None or comment is None or custom_keys:
         workfiles = host.list_workfiles(
             project_name, folder_entity, task_entity,
             prepared_data=ListWorkfilesOptionalData(
@@ -564,6 +572,18 @@ def save_next_version(
     template_data["version"] = version
     if comment:
         template_data["comment"] = comment
+
+    # Custom keys keep the value of the current workfile, fallback to
+    #   the last workfile and then to the default value of the key
+    if custom_keys:
+        custom_data = resolve_workfile_custom_data(
+            custom_keys,
+            custom_data,
+            current_workfile.custom_data if current_workfile else None,
+            last_workfile.custom_data if last_workfile else None,
+        )
+        template_data.update(custom_data)
+        prepared_data.custom_data = custom_data
 
     # Resolve extension
     # - Don't fill any if the host does not have defined any -> e.g. if host
@@ -630,7 +650,9 @@ def copy_workfile_to_context(
         open_workfile (bool): Open the workfile when copied.
         prepared_data (Optional[CopyWorkfileOptionalData]): Prepared data
             for speed enhancements. Rootless path is calculated in this
-            function.
+            function. Values of custom keys of the file template are
+            used from 'custom_data' as they are, values of the last
+            workfile are used if it is not set.
 
     Returns:
         str: Path to the destination workfile.
@@ -658,38 +680,6 @@ def copy_workfile_to_context(
         project_settings = get_project_settings(project_name)
         prepared_data.project_settings = project_settings
 
-    if version is None:
-        list_prepared_data = None
-        if prepared_data is not None:
-            list_prepared_data = ListWorkfilesOptionalData(
-                project_entity=prepared_data.project_entity,
-                anatomy=prepared_data.anatomy,
-                project_settings=prepared_data.project_settings,
-                workfile_entities=prepared_data.workfile_entities,
-            )
-
-        workfiles = host.list_workfiles(
-            project_name,
-            folder_entity,
-            task_entity,
-            prepared_data=list_prepared_data
-        )
-        versions = [
-            workfile.version
-            for workfile in workfiles
-            if workfile.version is not None
-        ]
-        if versions:
-            version = max(versions) + 1
-        else:
-            version = get_versioning_start(
-                project_name,
-                host.name,
-                task_name=task_entity["name"],
-                task_type=task_entity["taskType"],
-                product_base_type="workfile",
-            )
-
     task_type = task_entity["taskType"]
     template_key = get_workfile_template_key(
         project_name,
@@ -705,9 +695,55 @@ def copy_workfile_to_context(
         host.name,
         prepared_data.project_settings,
     )
+    file_template = anatomy.get_template_item("work", template_key, "file")
+    custom_keys = get_workfile_custom_keys(file_template, template_data)
+
+    last_workfile = None
+    if version is None or (custom_keys and prepared_data.custom_data is None):
+        workfiles = host.list_workfiles(
+            project_name,
+            folder_entity,
+            task_entity,
+            prepared_data=ListWorkfilesOptionalData(
+                project_entity=prepared_data.project_entity,
+                anatomy=prepared_data.anatomy,
+                project_settings=prepared_data.project_settings,
+                workfile_entities=prepared_data.workfile_entities,
+                template_key=template_key,
+            )
+        )
+        for workfile in workfiles:
+            if workfile.version is None:
+                continue
+            if (
+                last_workfile is None
+                or last_workfile.version < workfile.version
+            ):
+                last_workfile = workfile
+
+    if version is None:
+        if last_workfile is not None:
+            version = last_workfile.version + 1
+        else:
+            version = get_versioning_start(
+                project_name,
+                host.name,
+                task_name=task_entity["name"],
+                task_type=task_entity["taskType"],
+                product_base_type="workfile",
+            )
+
     template_data["version"] = version
     if comment:
         template_data["comment"] = comment
+
+    if custom_keys:
+        custom_data = prepared_data.custom_data
+        if custom_data is None and last_workfile is not None:
+            custom_data = last_workfile.custom_data
+        custom_data = resolve_workfile_custom_data(custom_keys, custom_data)
+        template_data.update(custom_data)
+        prepared_data.custom_data = custom_data
 
     workfile_extensions = host.get_workfile_extensions()
     if workfile_extensions:
