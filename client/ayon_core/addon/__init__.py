@@ -7,6 +7,9 @@ from .base import (
     ProcessPreparationError,
     load_addons,
     get_bundle_information,
+    get_addons_manager,
+    set_addons_manager,
+    reset_addons_manager,
 )
 from .interfaces import (
     IHostAddon,
@@ -37,4 +40,7 @@ __all__ = (
     "ensure_addons_are_process_ready",
     "load_addons",
     "get_bundle_information",
+    "get_addons_manager",
+    "set_addons_manager",
+    "reset_addons_manager",
 )

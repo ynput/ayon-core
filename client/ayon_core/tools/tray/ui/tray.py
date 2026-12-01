@@ -25,6 +25,7 @@ from ayon_core.settings import get_studio_settings
 from ayon_core.addon import (
     ITrayAddon,
     ITrayService,
+    set_addons_manager,
 )
 from ayon_core.pipeline import install_ayon_plugins
 from ayon_core.tools.utils import (
@@ -114,6 +115,8 @@ class TrayManager:
         self._bundle_validation_timer = bundle_validation_timer
 
         self._addons_manager = TrayAddonsManager(self)
+        # Tools running in tray process should use tray addons
+        set_addons_manager(self._addons_manager)
         self._host_listener = HostListener(self._addons_manager, self)
 
         self.errors = []
@@ -369,6 +372,7 @@ class TrayManager:
     def on_exit(self):
         remove_tray_server_url()
         self._addons_manager.on_exit()
+        set_addons_manager(None)
 
     def execute_in_main_thread(self, callback, *args, **kwargs):
         if isinstance(callback, WrappedCallbackItem):

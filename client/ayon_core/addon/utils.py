@@ -9,7 +9,12 @@ from typing import Optional
 
 from ayon_core.lib import run_ayon_launcher_process
 
-from .base import AddonsManager, ProcessContext, ProcessPreparationError
+from .base import (
+    AddonsManager,
+    ProcessContext,
+    ProcessPreparationError,
+    get_addons_manager,
+)
 
 
 def _handle_error(
@@ -87,7 +92,7 @@ def ensure_addons_are_process_context_ready(
         process_context (ProcessContext): The context in which the
             addons should be prepared.
         addons_manager (Optional[AddonsManager]): The addons
-            manager to use. If not provided, a new one will be created.
+            manager to use. Shared addons manager is used if not provided.
         exit_on_failure (bool, optional): If True, the process will exit
             if an error occurs. Defaults to True.
 
@@ -96,7 +101,7 @@ def ensure_addons_are_process_context_ready(
 
     """
     if addons_manager is None:
-        addons_manager = AddonsManager()
+        addons_manager = get_addons_manager()
 
     message = None
     failed = False

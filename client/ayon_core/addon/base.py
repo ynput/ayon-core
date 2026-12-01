@@ -1165,3 +1165,66 @@ class AddonsManager:
 
         output = "\n".join(lines)
         print(output)
+
+
+class _SharedManagerCache:
+    lock = threading.RLock()
+    manager: AddonsManager | None = None
+
+
+def get_addons_manager() -> AddonsManager:
+    """Get addons manager shared across the process.
+
+    The manager is created lazily with studio settings on first call. Use
+    'set_addons_manager' to register a manager created elsewhere (e.g. tray
+    registers 'TrayAddonsManager' so tools running in tray process use tray
+    addons).
+
+    Create 'AddonsManager' directly if you need addons initialized with
+    different settings (e.g. project settings).
+
+    Returns:
+        AddonsManager: Shared addons manager.
+
+    """
+    manager = _SharedManagerCache.manager
+    if manager is not None:
+        return manager
+
+    with _SharedManagerCache.lock:
+        if _SharedManagerCache.manager is None:
+            manager = AddonsManager(initialize=False)
+            # Store the manager before initialization so addons calling
+            #   'get_addons_manager' during initialization receive the same
+            #   object instead of creating new one in infinite recursion.
+            _SharedManagerCache.manager = manager
+            try:
+                manager.initialize_addons()
+                manager.connect_addons()
+            except Exception:
+                _SharedManagerCache.manager = None
+                raise
+        return _SharedManagerCache.manager
+
+
+def set_addons_manager(manager: AddonsManager | None) -> None:
+    """Register addons manager shared across the process.
+
+    Args:
+        manager (AddonsManager | None): Manager to share. Pass 'None' to
+            unset it, next 'get_addons_manager' call will create new one.
+
+    """
+    with _SharedManagerCache.lock:
+        _SharedManagerCache.manager = manager
+
+
+def reset_addons_manager() -> None:
+    """Reset shared addons manager.
+
+    Next 'get_addons_manager' call will create new manager with current
+        studio settings. Addons of previous manager are not cleaned up, so
+        anything holding reference to them keeps using them.
+
+    """
+    set_addons_manager(None)
