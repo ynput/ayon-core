@@ -37,9 +37,9 @@ GUIDE_STEPS = (
     (
         "Test the template",
         (
-            "Test build populates every placeholder already in the open"
-            " scene for the test context. It does not import a template, so"
-            " you can repeat it while iterating."
+            "Test build runs every placeholder already in the open scene for"
+            " the test context. It does not import a template, so you can"
+            " repeat it while iterating."
         ),
     ),
 )

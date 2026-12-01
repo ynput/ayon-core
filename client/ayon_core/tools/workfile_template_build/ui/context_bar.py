@@ -186,7 +186,7 @@ class ContextBarWidget(AYContainer):
             variant=AYButton.Variants.Surface,
             icon=RUN_ICON,
             tooltip=(
-                "Test build: populate every placeholder already in the open"
+                "Test build: run every placeholder already in the open"
                 " scene for the test context.\n"
                 "No template is imported or opened, and it can be repeated"
                 " after changes."

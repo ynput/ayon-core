@@ -552,6 +552,19 @@ class TestHostSelectionSync:
 
 
 class TestEditorActions:
+    def test_actions_are_ordered_by_primary_action(self, window):
+        window._on_create_request()
+        window._on_create_confirmed("fake", {"name": "one"})
+
+        editor = window._editor_widget
+        layout = editor._header_widget._actions_widget.layout()
+        assert editor._run_btn.text() == "Run placeholder"
+        assert (
+            layout.indexOf(editor._run_btn)
+            < layout.indexOf(editor._select_btn)
+            < layout.indexOf(editor._remove_btn)
+        )
+
     def test_actions_are_hidden_in_create_mode(self, window):
         window._on_create_request()
 

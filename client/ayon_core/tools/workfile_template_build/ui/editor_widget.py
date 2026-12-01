@@ -98,7 +98,7 @@ class PlaceholderEditorWidget(AYContainer):
             icon=SELECT_ICON,
         )
         run_btn = AYButton(
-            "Populate this placeholder",
+            "Run placeholder",
             parent=actions_widget,
             variant=AYButton.Variants.Surface,
             icon=RUN_ICON,
@@ -110,8 +110,8 @@ class PlaceholderEditorWidget(AYContainer):
             variant=AYButton.Variants.Surface,
             icon=DELETE_ICON,
         )
-        actions_widget.add_widget(select_btn)
         actions_widget.add_widget(run_btn)
+        actions_widget.add_widget(select_btn)
         actions_widget.addStretch(1)
         actions_widget.layout().addSpacing(6)
         actions_widget.add_widget(remove_btn)
@@ -453,9 +453,8 @@ class PlaceholderEditorWidget(AYContainer):
         self._run_btn.setEnabled(placeholder_item.run_supported)
         self._run_btn.setToolTip(
             (
-                "Populate only this placeholder in the open scene for the"
-                " test context. Use \"Test build\" to populate"
-                " all of them."
+                "Run only this placeholder in the open scene for the"
+                " test context. Use \"Test build\" to run all of them."
             )
             if placeholder_item.run_supported
             else (

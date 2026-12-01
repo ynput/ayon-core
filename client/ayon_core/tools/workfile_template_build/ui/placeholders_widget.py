@@ -654,6 +654,15 @@ class PlaceholdersWidget(AYContainer):
         scene_identifier = index.data(SCENE_IDENTIFIER_ROLE)
 
         menu = AYMenu(self._view)
+        if self._run_support.get(plugin_identifier):
+            action = menu.addAction("Run placeholder")
+            icon = get_action_icon(RUN_ICON)
+            if icon is not None:
+                action.setIcon(icon)
+            action.triggered.connect(
+                lambda: self.run_requested.emit(scene_identifier)
+            )
+
         if self._select_support.get(plugin_identifier):
             action = menu.addAction("Select in scene")
             icon = get_action_icon(SELECT_ICON)
@@ -661,15 +670,6 @@ class PlaceholdersWidget(AYContainer):
                 action.setIcon(icon)
             action.triggered.connect(
                 lambda: self.select_in_scene_requested.emit(scene_identifier)
-            )
-
-        if self._run_support.get(plugin_identifier):
-            action = menu.addAction("Populate this placeholder")
-            icon = get_action_icon(RUN_ICON)
-            if icon is not None:
-                action.setIcon(icon)
-            action.triggered.connect(
-                lambda: self.run_requested.emit(scene_identifier)
             )
 
         if self._delete_support.get(plugin_identifier):
