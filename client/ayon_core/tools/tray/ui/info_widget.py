@@ -344,12 +344,7 @@ class InfoSubWidget(QtWidgets.QWidget):
                 self._create_addons_widget(info["addons"]), 0
             )
             main_layout.addWidget(self._create_separator(), 0)
-        main_layout.addWidget(self._create_environ_widget(), 0)
-        main_layout.addWidget(self._create_separator(), 0)
-        main_layout.addWidget(
-            self._create_dependencies_widget(info["dependency_package"]), 0
-        )
-        main_layout.addStretch(1)
+        main_layout.addWidget(self._create_environ_widget(), 1)
 
     def set_content_height(self, height):
         if self.env_view:
@@ -481,39 +476,6 @@ class InfoSubWidget(QtWidgets.QWidget):
         addons_widget.set_content_widget(content_widget)
 
         return addons_widget
-
-    def _create_dependencies_widget(self, dependency_package):
-        dependencies_widget = CollapsibleWidget("Dependencies", self)
-
-        content_widget, content_layout = self._create_grid_widget()
-        if dependency_package is None:
-            content_layout.addWidget(
-                self._create_label(
-                    "No dependency package is used.",
-                    content_widget,
-                    self._dim_color,
-                ),
-                0, 0, 1, 3
-            )
-            dependencies_widget.set_content_widget(content_widget)
-            return dependencies_widget
-
-        package_label = self._create_label(
-            dependency_package["name"], content_widget, bold=True
-        )
-        package_label.setToolTip(dependency_package["path"])
-        content_layout.addWidget(package_label, 0, 0, 1, 3)
-        for name, version in dependency_package["packages"].items():
-            row = content_layout.rowCount()
-            content_layout.addWidget(
-                self._create_label(name, content_widget), row, 0, 1, 1
-            )
-            content_layout.addWidget(
-                self._create_label(version, content_widget), row, 1, 1, 1
-            )
-
-        dependencies_widget.set_content_widget(content_widget)
-        return dependencies_widget
 
     def _create_environ_widget(self):
         env_widget = CollapsibleWidget("Environments", self)

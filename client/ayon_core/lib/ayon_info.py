@@ -7,7 +7,6 @@ import datetime
 import platform
 import getpass
 import socket
-import importlib.metadata
 from typing import TYPE_CHECKING, Any
 
 import ayon_api
@@ -235,39 +234,6 @@ def get_workstation_info():
     }
 
 
-def get_dependency_package_info() -> dict[str, Any] | None:
-    """Dependency package used by the process and its python packages.
-
-    Returns:
-        dict[str, Any] | None: Package 'name', its 'path' in 'sys.path' and
-            python 'packages' with their versions. None if no dependency
-            package is used.
-
-    """
-    dependencies_dir = os.getenv("AYON_DEPENDENCIES_DIR")
-    if not dependencies_dir:
-        return None
-
-    dependencies_dir = os.path.normcase(os.path.normpath(dependencies_dir))
-    for path in sys.path:
-        package_dir = os.path.dirname(os.path.normpath(path))
-        if os.path.normcase(os.path.dirname(package_dir)) != dependencies_dir:
-            continue
-
-        packages = {
-            dist.metadata["Name"]: dist.version
-            for dist in importlib.metadata.distributions(path=[path])
-        }
-        return {
-            "name": os.path.basename(package_dir),
-            "path": path,
-            "packages": dict(
-                sorted(packages.items(), key=lambda item: item[0].lower())
-            ),
-        }
-    return None
-
-
 def get_all_current_info(
     addons_manager: AddonsManager | None = None,
 ) -> dict[str, Any]:
@@ -283,7 +249,6 @@ def get_all_current_info(
         "env": os.environ.copy(),
         "ayon": get_ayon_info(),
         "ayon_user": get_ayon_user_info(),
-        "dependency_package": get_dependency_package_info(),
     }
     if addons_manager is not None:
         output["addons"] = addons_manager.get_addons_info()
