@@ -499,7 +499,9 @@ class CreateContext:
         """
         if self._current_project_anatomy is None:
             self._current_project_anatomy = Anatomy(
-                self._current_project_name)
+                self._current_project_name,
+                project_entity=self.get_current_project_entity(),
+            )
         return self._current_project_anatomy
 
     def get_current_project_settings(self) -> dict[str, Any]:
@@ -2223,6 +2225,9 @@ class CreateContext:
         if changes:
             data = self.context_data_to_store()
             self.host.update_context_data(data, changes)
+            self._original_context_data = copy.deepcopy(
+                self.context_data_to_store()
+            )
 
     def _save_instance_changes(self) -> None:
         """Save instance specific values."""
