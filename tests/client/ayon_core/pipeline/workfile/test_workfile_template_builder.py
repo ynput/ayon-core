@@ -469,6 +469,53 @@ class TestContextOverride:
         assert builder.current_folder_path == "/assets/bob"
         assert builder.current_task_name == "modeling"
 
+    def test_taskless_override_skips_task_query(self, builder, monkeypatch):
+        monkeypatch.setattr(
+            wtb,
+            "get_folder_by_path",
+            lambda project_name, folder_path: {
+                "id": "f1",
+                "path": folder_path,
+                "folderType": "Folder",
+            },
+        )
+        queried_tasks = []
+
+        def get_task_by_name(*args):
+            queried_tasks.append(args)
+            raise AssertionError("Task lookup must be skipped without a task.")
+
+        monkeypatch.setattr(wtb, "get_task_by_name", get_task_by_name)
+        builder.set_context_override("/shots/sh010", None)
+
+        assert builder.current_task_entity is None
+        assert builder.current_task_type is None
+        assert queried_tasks == []
+
+    def test_taskless_override_returns_empty_template_preset(
+        self, builder, monkeypatch
+    ):
+        monkeypatch.setattr(
+            wtb,
+            "get_folder_by_path",
+            lambda project_name, folder_path: {
+                "id": "f1",
+                "path": folder_path,
+                "folderType": "Folder",
+            },
+        )
+        monkeypatch.setattr(
+            wtb,
+            "get_task_by_name",
+            lambda *args: (_ for _ in ()).throw(
+                AssertionError("Task lookup must be skipped without a task.")
+            ),
+        )
+        monkeypatch.setattr(builder, "_get_build_profiles", lambda: [])
+        builder.set_context_override("/shots/sh010", None)
+
+        assert builder.get_template_preset().path is None
+
 
 class _StaticPlugin(wtb.PlaceholderPlugin):
     """Plugin collecting placeholders from a fixed scene."""

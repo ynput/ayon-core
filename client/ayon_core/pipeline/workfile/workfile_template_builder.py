@@ -393,11 +393,14 @@ class AbstractTemplateBuilder(ABC):
         if self._current_task_entity is _NOT_SET:
             task_entity = None
             folder_entity = self.current_folder_entity
-            if folder_entity:
+            # A folder-only context (e.g. a plate context) has no task name.
+            #   Querying the server with None would fail in the GraphQL API.
+            task_name = self.current_task_name
+            if folder_entity and task_name:
                 task_entity = get_task_by_name(
                     self.project_name,
                     folder_entity["id"],
-                    self.current_task_name
+                    task_name
                 )
             self._current_task_entity = task_entity
         return self._current_task_entity
