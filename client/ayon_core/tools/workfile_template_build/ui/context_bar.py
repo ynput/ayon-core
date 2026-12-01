@@ -193,38 +193,26 @@ class ContextBarWidget(AYContainer):
             ),
         )
         test_build_btn.setEnabled(False)
-        template_btn = _MenuButton(
-            "Template",
+        open_template_btn = AYButton(
+            "Open Template",
             parent=self,
             variant=AYButton.Variants.Surface,
             icon="description",
             tooltip=(
-                "Template: open a template or build the scene from the"
-                " template set in settings.\n"
-                "This is not needed for Test build, which uses the"
-                " placeholders already in the scene."
+                "Open the template file set in settings for the test"
+                " context. Unsaved changes in the scene are lost."
             ),
         )
-
-        template_menu = QtWidgets.QMenu(template_btn)
-        # Says why the actions are disabled. Shown only when no template
-        #   is set, the button stays enabled so the reason can be found.
-        missing_action = template_menu.addAction(
-            "No template is set in settings for the \"Test context\""
-            " context"
+        build_template_btn = AYButton(
+            "Build from Template",
+            parent=self,
+            variant=AYButton.Variants.Surface,
+            icon="build",
+            tooltip=(
+                "Import the template set in settings into the current scene"
+                " and populate its placeholders."
+            ),
         )
-        missing_action.setEnabled(False)
-        missing_action.setVisible(False)
-        open_action = template_menu.addAction("Open template\u2026")
-        open_action.setToolTip(
-            "Open the template file. Unsaved changes in the scene are lost."
-        )
-        build_action = template_menu.addAction("Build from template\u2026")
-        build_action.setToolTip(
-            "Import the template into the current scene and populate its"
-            " placeholders."
-        )
-        template_menu.setToolTipsVisible(True)
 
         # Actions are grouped and ordered as the workflow: choose or build a
         #   template, pick the context to preview it in, then test build.
@@ -233,7 +221,8 @@ class ContextBarWidget(AYContainer):
             layout=AYContainer.Layout.HBox,
             layout_spacing=6,
         )
-        controls_widget.add_widget(template_btn)
+        controls_widget.add_widget(open_template_btn)
+        controls_widget.add_widget(build_template_btn)
         controls_widget.layout().addSpacing(6)
         controls_widget.add_widget(context_label)
         controls_widget.add_widget(context_btn)
@@ -250,9 +239,10 @@ class ContextBarWidget(AYContainer):
         context_btn.clicked.connect(self.context_change_requested)
         reset_btn.clicked.connect(self.context_reset_requested)
         test_build_btn.clicked.connect(self.test_build_requested)
-        template_btn.clicked.connect(self._on_template_click)
-        open_action.triggered.connect(self.open_template_requested)
-        build_action.triggered.connect(self.build_from_template_requested)
+        open_template_btn.clicked.connect(self.open_template_requested)
+        build_template_btn.clicked.connect(
+            self.build_from_template_requested
+        )
 
         self._workfile_label = workfile_label
         self._host_label = host_label
@@ -262,10 +252,11 @@ class ContextBarWidget(AYContainer):
         self._controls_widget = controls_widget
         self._test_build_btn = test_build_btn
         self._test_build_tooltip = test_build_btn.toolTip()
-        self._template_btn = template_btn
-        self._template_menu = template_menu
-        self._template_missing_action = missing_action
-        self._template_actions = (open_action, build_action)
+        self._open_template_btn = open_template_btn
+        self._build_template_btn = build_template_btn
+        self._template_actions = (open_template_btn, build_template_btn)
+        self._open_template_tooltip = open_template_btn.toolTip()
+        self._build_template_tooltip = build_template_btn.toolTip()
 
     def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
         super().resizeEvent(event)
@@ -337,7 +328,7 @@ class ContextBarWidget(AYContainer):
         )
 
     def set_template_path(self, template_path: Optional[str]) -> None:
-        """Show the template set in settings for the build context.
+        """Enable the template actions for the build context.
 
         Args:
             template_path (Optional[str]): Path to the template file. None
@@ -345,24 +336,26 @@ class ContextBarWidget(AYContainer):
 
         """
         has_template = bool(template_path)
-        self._template_missing_action.setVisible(not has_template)
-        for action in self._template_actions:
-            action.setEnabled(has_template)
-        if has_template:
-            tooltip = "Template: {}".format(template_path)
-        else:
-            tooltip = (
-                "No template is set in settings for the \"Test context\""
-                " context"
-            )
-        self._template_btn.setToolTip(tooltip)
+        for button in self._template_actions:
+            button.setEnabled(has_template)
 
-    def _on_template_click(self) -> None:
-        self._template_menu.exec_(
-            self._template_btn.mapToGlobal(
-                QtCore.QPoint(0, self._template_btn.height())
+        if has_template:
+            suffix = "\n\n{}".format(template_path)
+            self._open_template_btn.setToolTip(
+                self._open_template_tooltip + suffix
             )
+            self._build_template_btn.setToolTip(
+                self._build_template_tooltip + suffix
+            )
+            return
+
+        reason = (
+            "No template is set in settings for the \"Test context\""
+            " context."
         )
-        # The button would stay pressed when the menu was closed by click
-        #   on the button.
-        self._template_btn.setDown(False)
+        self._open_template_btn.setToolTip(
+            "{}\n{}".format(reason, self._open_template_tooltip)
+        )
+        self._build_template_btn.setToolTip(
+            "{}\n{}".format(reason, self._build_template_tooltip)
+        )

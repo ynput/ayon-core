@@ -828,9 +828,13 @@ class TestGuide:
 
 
 class TestContextBar:
-    def test_menu_labels_fit_when_wide(self, window):
+    def test_template_actions_are_visible(self, window):
         context_bar = window._context_bar
-        assert context_bar._template_btn.text() == "Template"
+        assert context_bar._open_template_btn.text() == "Open Template"
+        assert (
+            context_bar._build_template_btn.text()
+            == "Build from Template"
+        )
         assert (
             context_bar._context_btn.text()
             == context_bar._context_btn._full_text
@@ -840,7 +844,8 @@ class TestContextBar:
         context_bar = window._context_bar
         layout = context_bar._controls_widget.layout()
         assert (
-            layout.indexOf(context_bar._template_btn)
+            layout.indexOf(context_bar._open_template_btn)
+            < layout.indexOf(context_bar._build_template_btn)
             < layout.indexOf(context_bar._context_btn)
             < layout.indexOf(context_bar._test_build_btn)
         )
@@ -916,20 +921,21 @@ class TestTemplateMenu:
 
     def test_actions_disabled_without_template(self, window):
         context_bar = window._context_bar
-        # The button stays enabled so the menu can say why
-        assert context_bar._template_btn.isEnabled()
-        assert context_bar._template_missing_action.isVisible()
         assert not any(
             action.isEnabled() for action in context_bar._template_actions
+        )
+        assert "No template is set" in (
+            context_bar._open_template_btn.toolTip()
         )
 
     def test_actions_enabled_with_template(self, window, calls):
         context_bar = window._context_bar
-        assert not context_bar._template_missing_action.isVisible()
         assert all(
             action.isEnabled() for action in context_bar._template_actions
         )
-        assert "/templates/shot.ma" in context_bar._template_btn.toolTip()
+        assert "/templates/shot.ma" in (
+            context_bar._open_template_btn.toolTip()
+        )
 
     @pytest.mark.parametrize(
         "callback, action",
