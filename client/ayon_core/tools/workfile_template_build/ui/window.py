@@ -290,6 +290,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         self._hint_notice: Optional[str] = None
         self._busy = False
         self._busy_previous_status = ("", False)
+        self._last_host_selection: Optional[tuple[str, ...]] = None
 
         self._setup_shortcuts()
         self._setup_tab_order()
@@ -571,7 +572,6 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         if (
             self._busy
             or not self.isVisible()
-            or self.isActiveWindow()
             or self._editor_widget.is_create_mode()
             or self._editor_widget.has_unsaved_changes()
         ):
@@ -580,8 +580,14 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         identifiers = (
             self._controller.get_selected_placeholder_identifiers()
         )
-        if identifiers is None or not identifiers:
+        if identifiers is None:
             return
+
+        selection = tuple(identifiers)
+        if selection == self._last_host_selection:
+            # Do not fight the user when they browse the tool's own list.
+            return
+        self._last_host_selection = selection
 
         matches = [
             identifier

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from qtpy import QtCore, QtGui, QtWidgets
+from qtpy import QtCore, QtGui, QtWidgets, shiboken
 
 from ayon_core.ui.components import AYContainer, AYLabel
 
@@ -67,15 +67,30 @@ class _ArrowWidget(QtWidgets.QWidget):
     def set_target_widget(self, widget: QtWidgets.QWidget) -> None:
         """Point the arrow at the center of a widget when possible."""
         self._target_widget = widget
+        if widget is not None:
+            widget.destroyed.connect(
+                lambda *args, target=widget: self._on_target_destroyed(target)
+            )
         self.update()
+
+    def _on_target_destroyed(self, target: QtWidgets.QWidget) -> None:
+        if not shiboken.isValid(self):
+            return
+        if self._target_widget is target:
+            self._target_widget = None
+            self.update()
 
     def _get_tip_y(self) -> int:
         target = self._target_widget
-        if target is None:
+        if target is None or not shiboken.isValid(target):
+            self._target_widget = None
+            return ARROW_TIP_Y
+        if not shiboken.isValid(self):
             return ARROW_TIP_Y
         try:
             center = target.mapTo(self, target.rect().center())
-        except RuntimeError:
+        except (RuntimeError, TypeError):
+            self._target_widget = None
             return ARROW_TIP_Y
         return max(6, min(self.height() - 6, center.y()))
 

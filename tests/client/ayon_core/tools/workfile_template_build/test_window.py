@@ -529,7 +529,34 @@ class TestHostSelectionSync:
             window._placeholders_widget.get_selected_identifier() == "node_2"
         )
 
-    def test_does_not_override_tool_selection_while_active(
+    def test_does_not_reapply_unchanged_host_selection(
+        self, window, monkeypatch
+    ):
+        window._on_create_request()
+        window._on_create_confirmed("fake", {"name": "one"})
+        window._on_create_request()
+        window._on_create_confirmed("fake", {"name": "two"})
+        window._select_silently("node_1")
+        window._show_editor_page("node_1")
+
+        monkeypatch.setattr(
+            window._controller,
+            "get_selected_placeholder_identifiers",
+            lambda: ["node_2"],
+        )
+
+        window._sync_host_selection()
+        assert window._current_identifier == "node_2"
+
+        # A tool-list selection must stay selected while the host selection
+        #   has not changed.
+        window._select_silently("node_1")
+        window._show_editor_page("node_1")
+        window._sync_host_selection()
+
+        assert window._current_identifier == "node_1"
+
+    def test_follows_host_selection_while_tool_is_active(
         self, window, monkeypatch
     ):
         window._on_create_request()
@@ -548,7 +575,7 @@ class TestHostSelectionSync:
 
         window._sync_host_selection()
 
-        assert window._current_identifier == "node_1"
+        assert window._current_identifier == "node_2"
 
 
 class TestEditorActions:
@@ -800,6 +827,23 @@ class TestBuildReport:
 
 
 class TestGuide:
+    def test_arrow_clears_destroyed_target(self, qtbot):
+        from ayon_core.tools.workfile_template_build.ui.guide_widget import (
+            ARROW_TIP_Y,
+            _ArrowWidget,
+        )
+
+        arrow = _ArrowWidget()
+        qtbot.addWidget(arrow)
+        target = QtWidgets.QWidget()
+        arrow.set_target_widget(target)
+
+        target.deleteLater()
+        qtbot.wait(10)
+
+        assert arrow._target_widget is None
+        assert arrow._get_tip_y() == ARROW_TIP_Y
+
     def test_guide_points_to_add_without_placeholders(self, window):
         guide = window._hint_widget
 
