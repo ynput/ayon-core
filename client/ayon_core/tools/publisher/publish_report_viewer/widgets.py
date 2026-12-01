@@ -1809,20 +1809,28 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
             plugin_load_report_widget, "Crashed plugins"
         )
 
-        middle_widget = QtWidgets.QWidget(self)
-        middle_layout = QtWidgets.QGridLayout(middle_widget)
-        middle_layout.setContentsMargins(0, 0, 0, 0)
-        # Row 1
-        middle_layout.addLayout(removed_instances_layout, 0, 0)
-        middle_layout.addLayout(skipped_plugins_layout, 0, 1)
-        # Row 2
-        middle_layout.addWidget(instances_view, 1, 0)
-        middle_layout.addWidget(plugins_view, 1, 1)
+        instances_widget = QtWidgets.QWidget(self)
+        instances_layout = QtWidgets.QVBoxLayout(instances_widget)
+        instances_layout.setContentsMargins(0, 0, 0, 0)
+        instances_layout.addLayout(removed_instances_layout, 0)
+        instances_layout.addWidget(instances_view, 1)
+
+        plugins_widget = QtWidgets.QWidget(self)
+        plugins_layout = QtWidgets.QVBoxLayout(plugins_widget)
+        plugins_layout.setContentsMargins(0, 0, 0, 0)
+        plugins_layout.addLayout(skipped_plugins_layout, 0)
+        plugins_layout.addWidget(plugins_view, 1)
+
+        splitter = QtWidgets.QSplitter(self)
+        splitter.setChildrenCollapsible(False)
+        splitter.addWidget(instances_widget)
+        splitter.addWidget(plugins_widget)
+        splitter.addWidget(details_widget)
+        splitter.setStretchFactor(2, 1)
 
         layout = QtWidgets.QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(middle_widget, 0)
-        layout.addWidget(details_widget, 1)
+        layout.addWidget(splitter, 1)
 
         details_tab_widget.currentChanged.connect(self._on_tab_change)
         instances_view.selectionModel().selectionChanged.connect(
