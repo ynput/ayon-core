@@ -14,6 +14,6 @@ sys.path.append(str(client_path))
 def _reset_shared_addons_manager():
     """Do not share addons manager created by one test with other tests."""
     yield
-    from ayon_core.addon import reset_addons_manager
+    from ayon_core.addon import set_addons_manager
 
-    reset_addons_manager()
+    set_addons_manager(None)

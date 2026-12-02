@@ -9,7 +9,6 @@ import pytest
 from ayon_core.addon import (
     AddonsManager,
     get_addons_manager,
-    reset_addons_manager,
     set_addons_manager,
 )
 from ayon_core.addon import base
@@ -103,9 +102,9 @@ def test_set_manager_is_returned(init_calls):
 
 
 @pytest.mark.unit
-def test_reset_creates_new_manager(init_calls):
+def test_unset_creates_new_manager(init_calls):
     manager = get_addons_manager()
-    reset_addons_manager()
+    set_addons_manager(None)
 
     assert get_addons_manager() is not manager
     assert len(init_calls) == 2

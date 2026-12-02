@@ -1224,14 +1224,3 @@ def set_addons_manager(manager: AddonsManager | None) -> None:
     """
     with _SharedManagerCache.lock:
         _SharedManagerCache.manager = manager
-
-
-def reset_addons_manager() -> None:
-    """Reset shared addons manager.
-
-    Next 'get_addons_manager' call will create new manager with current
-        studio settings. Addons of previous manager are not cleaned up, so
-        anything holding reference to them keeps using them.
-
-    """
-    set_addons_manager(None)
