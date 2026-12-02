@@ -1293,8 +1293,10 @@ class ExtractReviewFFmpegModel(BaseSettingsModel):
         default_factory=list,
         title="Input arguments",
         description=(
-            "FFmpeg arguments placed before the input file, e.g."
-            " `-apply_trc gamma22` to convert linear EXR input."
+            "FFmpeg arguments placed before the input file. Some"
+            " arguments change colors (e.g. `-apply_trc gamma22`), but"
+            " color conversion is best done in *Extract OIIO Transcode*"
+            " so the output's colorspace data stays accurate."
         ),
     )
     output: list[str] = SettingsField(
@@ -2254,6 +2256,7 @@ DEFAULT_PUBLISH_VALUES = {
                 "host_names": [
                     "aftereffects",
                     "blender",
+                    "flame",
                     "houdini",
                     "maya",
                     "nuke",
@@ -2270,19 +2273,16 @@ DEFAULT_PUBLISH_VALUES = {
     "ValidateOutdatedContainers": {
         "plugin_state_profiles": [
             {
-                # Default host names are based on original
-                #   filter of ValidateContainer pyblish plugin
-                "host_names": [
-                    "maya",
-                    "houdini",
-                    "nuke",
-                    "harmony",
-                    "photoshop",
-                    "aftereffects",
-                    "fusion",
-                    "silhouette",
-                ],
+                # Empty host names match all hosts. The plugin disables itself
+                #   for hosts that do not implement `ILoadHost`.
+                "host_names": [],
                 "enabled": True,
+                "optional": True,
+                "active": True
+            },
+            {
+                "host_names": ["unreal"],
+                "enabled": False,
                 "optional": True,
                 "active": True
             }
@@ -2405,9 +2405,7 @@ DEFAULT_PUBLISH_VALUES = {
                         "ffmpeg_args": {
                             "video_filters": [],
                             "audio_filters": [],
-                            "input": [
-                                "-apply_trc gamma22"
-                            ],
+                            "input": [],
                             "output": [
                                 "-pix_fmt yuv420p",
                                 "-crf 18",
@@ -2508,9 +2506,7 @@ DEFAULT_PUBLISH_VALUES = {
                         "ffmpeg_args": {
                             "video_filters": [],
                             "audio_filters": [],
-                            "input": [
-                                "-apply_trc gamma22"
-                            ],
+                            "input": [],
                             "output": [
                                 "-pix_fmt yuv420p",
                                 "-crf 18",

@@ -289,7 +289,11 @@ class AbstractTemplateBuilder(ABC):
 
         # Backwards compatibility
         if hasattr(self._host, "get_workfile_build_placeholder_plugins"):
-            return self._host.get_workfile_build_placeholder_plugins()
+            return [
+                cls
+                for cls in self._host.get_workfile_build_placeholder_plugins()
+                if cls.__dict__.get("skip_discovery") is not True
+            ]
 
         plugins.extend(discover(PlaceholderPlugin))
         return plugins
@@ -1157,22 +1161,27 @@ class AbstractTemplateBuilder(ABC):
             TemplateLoadFailed: Profile was found but path is not set.
             TemplateNotFound: Path was set but file does not exist.
         """
-        task_name = self.current_task_name
-        task_type = self.current_task_type
-        folder_path = self.current_folder_path
+        build_profiles = self._get_build_profiles()
+        if not build_profiles:
+            return TemplatePreset()
+
+        task_type = None
+        if any(profile.get("task_types") for profile in build_profiles):
+            task_type = self.current_task_type
+
         folder_type = None
-        folder_entity = self.current_folder_entity
-        if folder_entity:
-            folder_type = folder_entity["folderType"]
+        if any(profile.get("folder_types") for profile in build_profiles):
+            folder_entity = self.current_folder_entity
+            if folder_entity:
+                folder_type = folder_entity["folderType"]
 
         filter_data = {
             "task_types": task_type,
-            "task_names": task_name,
+            "task_names": self.current_task_name,
             "folder_types": folder_type,
-            "folder_paths": folder_path,
+            "folder_paths": self.current_folder_path,
         }
 
-        build_profiles = self._get_build_profiles()
         profile = filter_profiles(
             build_profiles,
             filter_data,
@@ -1324,6 +1333,13 @@ class PlaceholderPlugin(ABC):
     a logic in the scene. Most common logic is to load representation using
     loaders or to create instances in scene.
     """
+
+    # Attribute 'skip_discovery' is used during discovery phase to skip
+    #   plugins, which can be used to mark base plugins that should not be
+    #   considered as plugins "to use". The discovery logic does NOT use
+    #   the attribute value from parent classes. Each base class has to define
+    #   the attribute again.
+    skip_discovery = True
 
     label = None
     _log = None
@@ -2219,6 +2235,13 @@ class PlaceholderLoadMixin(object):
                 )
 
             except Exception:
+                repre_name = representation["name"]
+                self.log.warning(
+                    f"Placeholder {placeholder.scene_identifier}: Failed to"
+                    f" load {folder_path} > {product_name} ('{repre_name}')"
+                    f" with {loader_name}",
+                    exc_info=True
+                )
                 self.load_failed(placeholder, representation)
                 failed = True
             else:
@@ -2228,9 +2251,9 @@ class PlaceholderLoadMixin(object):
         self.post_placeholder_process(placeholder, failed)
 
         if failed:
-            self.log.debug(
+            self.log.info(
                 "Placeholder cleanup skipped due to failed placeholder "
-                "population."
+                f"population: {placeholder.scene_identifier}"
             )
             return
         if not placeholder.data.get("keep_placeholder", True):
