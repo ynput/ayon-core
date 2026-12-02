@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ayon_core.host.interfaces import NewWorkfileOptionalData
 from ayon_core.lib.icon_definitions import MaterialSymbolsIcon
 from ayon_core.pipeline.actions import (
     WorkfileSimpleActionPlugin,
@@ -14,10 +15,10 @@ class NewWorkfileAction(WorkfileSimpleActionPlugin):
     """Start a new workfile in the selected task.
 
     A user is asked what to do with unsaved changes of the current workfile
-        first. Then the current context is changed to the selected task and
-        the host starts a new empty workfile.
+        first. Then the host starts a new empty workfile in the selected
+        task. The new workfile is not saved.
 
-    Available only if the host integration supports 'new_workfile'.
+    Available only if the host integration supports new workfiles.
     """
     identifier = "core.new-workfile"
     settings_category = "core"
@@ -33,9 +34,9 @@ class NewWorkfileAction(WorkfileSimpleActionPlugin):
 
     def is_compatible(self, selection: WorkfileActionSelection) -> bool:
         return bool(
-            selection.folder_id
+            self.host.supports_new_workfile
+            and selection.folder_id
             and selection.task_id
-            and self.host.supports_new_workfile()
         )
 
     def execute_simple_action(
@@ -55,22 +56,15 @@ class NewWorkfileAction(WorkfileSimpleActionPlugin):
         if isinstance(result, WorkfileActionResult):
             return result
 
-        host = self.host
-        # Same order as on workfile open, a new workfile may be initialized
-        #   from the current context or the context may be stored in it
-        context_first = host.change_context_before_workfile_open
-        if not context_first:
-            host.new_workfile()
-
-        host.set_current_context(
+        self.host.new_workfile_with_context(
             folder_entity,
             task_entity,
-            project_entity=selection.get_project_entity(),
-            anatomy=selection.get_project_anatomy(),
+            prepared_data=NewWorkfileOptionalData(
+                project_entity=selection.get_project_entity(),
+                anatomy=selection.get_project_anatomy(),
+                project_settings=selection.get_project_settings(),
+            ),
         )
-
-        if context_first:
-            host.new_workfile()
 
         task_label = task_entity.get("label") or task_entity["name"]
         return WorkfileActionResult(

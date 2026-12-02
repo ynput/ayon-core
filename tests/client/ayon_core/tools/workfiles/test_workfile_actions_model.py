@@ -34,7 +34,7 @@ def controller(tmp_path):
     host = mock.MagicMock(spec=IWorkfileHost)
     host.name = "testhost"
     host.get_workfile_extensions.return_value = [".ma"]
-    host.supports_new_workfile.return_value = False
+    host.supports_new_workfile = False
 
     controller = BaseWorkfileController(host=host)
     controller._current_project_name = PROJECT_NAME

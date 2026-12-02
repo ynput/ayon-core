@@ -96,6 +96,11 @@ class OpenWorkfileOptionalData(_WorkfileOptionalData):
     data_version = 1
 
 
+class NewWorkfileOptionalData(_WorkfileOptionalData):
+    """Optional data to start a new workfile."""
+    data_version = 1
+
+
 class ListWorkfilesOptionalData(_WorkfileOptionalData):
     """Optional data to list workfiles."""
     data_version = 1
@@ -355,6 +360,17 @@ class OpenWorkfileContext:
 
 
 @dataclass
+class NewWorkfileContext:
+    data_version: int
+    project_name: str
+    project_entity: dict[str, Any]
+    folder_entity: dict[str, Any]
+    task_entity: dict[str, Any]
+    anatomy: "Anatomy"
+    project_settings: dict[str, Any]
+
+
+@dataclass
 class ListWorkfilesContext:
     data_version: int
     project_name: str
@@ -429,6 +445,28 @@ def get_open_workfile_context(
         task_entity=task_entity,
         project_name=project_name,
         project_entity=project_entity,
+        anatomy=anatomy,
+        project_settings=project_settings,
+    )
+
+
+def get_new_workfile_context(
+    project_name: str,
+    folder_entity: dict[str, Any],
+    task_entity: dict[str, Any],
+    prepared_data: Optional[NewWorkfileOptionalData],
+) -> NewWorkfileContext:
+    if prepared_data is None:
+        prepared_data = NewWorkfileOptionalData()
+    (
+        project_entity, anatomy, project_settings
+    ) = prepared_data.get_project_data(project_name)
+    return NewWorkfileContext(
+        data_version=prepared_data.data_version,
+        project_name=project_name,
+        project_entity=project_entity,
+        folder_entity=folder_entity,
+        task_entity=task_entity,
         anatomy=anatomy,
         project_settings=project_settings,
     )
@@ -835,9 +873,11 @@ class IWorkfileHost(AbstractHost):
 
     """
     # Can be changed to False if the host integration needs to change context
-    #   after workfile is opened, useful if the integration stores and
-    #   retrieves context to metadata of the file
+    #   after workfile is opened or a new workfile is started, useful if
+    #   the integration stores and retrieves context to metadata of the file
     change_context_before_workfile_open = True
+    # Set to True if the host integration implements 'new_workfile'
+    supports_new_workfile = False
 
     @abstractmethod
     def save_workfile(self, dst_path: Optional[str] = None) -> None:
@@ -860,33 +900,25 @@ class IWorkfileHost(AbstractHost):
         """
         pass
 
-    def new_workfile(self) -> None:
+    def new_workfile(self, new_workfile_context: NewWorkfileContext) -> None:
         """Start a new empty workfile in the host.
 
-        Not all host integrations can start a new workfile, check
-            'supports_new_workfile' first.
+        Implement it and set 'supports_new_workfile' to 'True' to allow
+            starting a new workfile. Called by 'new_workfile_with_context',
+            which also changes the current context.
 
-        Unsaved changes of the current workfile are discarded, ask a user
-            to save them before calling this. The current context is not
-            changed.
+        The context can be used to prepare the new workfile, e.g. its
+            resolution. Unsaved changes of the current workfile are
+            discarded and the new workfile is not saved.
+
+        Args:
+            new_workfile_context (NewWorkfileContext): Context of the new
+                workfile.
 
         """
         raise NotImplementedError(
             f"Host '{self.name}' does not support starting a new workfile."
         )
-
-    def supports_new_workfile(self) -> bool:
-        """Host integration can start a new workfile.
-
-        It is 'True' if the integration implements 'new_workfile'. Can be
-            overridden if the support depends on something else, e.g. on
-            the version of the DCC.
-
-        Returns:
-            bool: The host can start a new workfile with 'new_workfile'.
-
-        """
-        return type(self).new_workfile is not IWorkfileHost.new_workfile
 
     @abstractmethod
     def get_current_workfile(self) -> Optional[str]:
@@ -1075,6 +1107,59 @@ class IWorkfileHost(AbstractHost):
 
         self._after_workfile_open(open_workfile_context)
         self._emit_workfile_open_event(event_data)
+
+    def new_workfile_with_context(
+        self,
+        folder_entity: dict[str, Any],
+        task_entity: dict[str, Any],
+        *,
+        prepared_data: Optional[NewWorkfileOptionalData] = None,
+    ) -> None:
+        """Start a new empty workfile in the context.
+
+        The current context is changed to the passed context. The new
+            workfile is not saved. Unsaved changes of the current workfile
+            are discarded, ask a user to save them before calling this.
+
+        Available only if 'supports_new_workfile' is 'True'.
+
+        Args:
+            folder_entity (dict[str, Any]): Folder entity.
+            task_entity (dict[str, Any]): Task entity.
+            prepared_data (Optional[NewWorkfileOptionalData]): Prepared data
+                for speed enhancements.
+
+        """
+        if not self.supports_new_workfile:
+            raise NotImplementedError(
+                f"Host '{self.name}' does not support starting a new"
+                " workfile."
+            )
+
+        new_workfile_context = get_new_workfile_context(
+            self.get_current_project_name(),
+            folder_entity,
+            task_entity,
+            prepared_data=prepared_data,
+        )
+
+        if self.change_context_before_workfile_open:
+            self.set_current_context(
+                folder_entity,
+                task_entity,
+                project_entity=new_workfile_context.project_entity,
+                anatomy=new_workfile_context.anatomy,
+            )
+
+        self.new_workfile(new_workfile_context)
+
+        if not self.change_context_before_workfile_open:
+            self.set_current_context(
+                folder_entity,
+                task_entity,
+                project_entity=new_workfile_context.project_entity,
+                anatomy=new_workfile_context.anatomy,
+            )
 
     def list_workfiles(
         self,

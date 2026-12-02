@@ -8,6 +8,7 @@ import pytest
 
 from ayon_core.addon import IPluginPaths
 from ayon_core.host import HostBase, IWorkfileHost
+from ayon_core.host.interfaces import NewWorkfileOptionalData
 from ayon_core.pipeline.actions import (
     WorkfileAreaType,
     WorkfileActionItem,
@@ -95,7 +96,7 @@ def _create_host():
     host = mock.MagicMock(spec=IWorkfileHost)
     host.name = "testhost"
     host.get_current_project_name.return_value = "test_project"
-    host.supports_new_workfile.return_value = False
+    host.supports_new_workfile = False
     return host
 
 
@@ -388,9 +389,12 @@ def test_set_context(tmp_path):
     assert "Compositing" in result.message
 
 
-def test_new_workfile_support():
+def test_new_workfile_with_context():
     class _Host(HostBase, IWorkfileHost):
         name = "testhost"
+
+        def get_current_project_name(self):
+            return "test_project"
 
         def save_workfile(self, dst_path=None):
             pass
@@ -402,21 +406,56 @@ def test_new_workfile_support():
             return None
 
     class _NewWorkfileHost(_Host):
-        def new_workfile(self):
-            pass
+        supports_new_workfile = True
 
-    # Supported only if the integration implements 'new_workfile'
-    assert _Host().supports_new_workfile() is False
-    assert _NewWorkfileHost().supports_new_workfile() is True
+        def __init__(self):
+            super().__init__()
+            self.calls = []
+
+        def set_current_context(self, folder_entity, task_entity, **kwargs):
+            self.calls.append(("context", task_entity["name"]))
+
+        def new_workfile(self, new_workfile_context):
+            self.calls.append(("new", new_workfile_context))
+
+    folder_entity = {"id": "folder-1", "path": "/shots/sh020"}
+    task_entity = {"id": "task-1", "folderId": "folder-1", "name": "comp"}
+    prepared_data = NewWorkfileOptionalData(
+        project_entity={"name": "test_project"},
+        anatomy=mock.Mock(),
+        project_settings={},
+    )
+
+    # Not supported unless the integration says so
     with pytest.raises(NotImplementedError):
-        _Host().new_workfile()
+        _Host().new_workfile_with_context(
+            folder_entity, task_entity, prepared_data=prepared_data
+        )
+
+    # Context is changed first by default, the host gets the new context
+    host = _NewWorkfileHost()
+    host.new_workfile_with_context(
+        folder_entity, task_entity, prepared_data=prepared_data
+    )
+    assert [call[0] for call in host.calls] == ["context", "new"]
+    new_workfile_context = host.calls[1][1]
+    assert new_workfile_context.folder_entity is folder_entity
+    assert new_workfile_context.task_entity is task_entity
+    assert new_workfile_context.project_entity == {"name": "test_project"}
+
+    # Hosts storing context in the workfile get the context after
+    host = _NewWorkfileHost()
+    host.change_context_before_workfile_open = False
+    host.new_workfile_with_context(
+        folder_entity, task_entity, prepared_data=prepared_data
+    )
+    assert [call[0] for call in host.calls] == ["new", "context"]
 
 
 def test_new_workfile(tmp_path):
     identifier = "core.new-workfile"
     host = _create_host()
-    host.supports_new_workfile.return_value = True
-    host.change_context_before_workfile_open = True
+    host.supports_new_workfile = True
     host.workfile_has_unsaved_changes.return_value = False
     folder_entity = {"id": "folder-1", "path": "/shots/sh020"}
     task_entity = {
@@ -441,13 +480,6 @@ def test_new_workfile(tmp_path):
             for item in context.get_action_items(selection)
         )
 
-    def _called_methods():
-        return [
-            name
-            for name, _args, _kwargs in host.method_calls
-            if name in ("set_current_context", "new_workfile")
-        ]
-
     # Enabled by default, available for a task if the host supports it
     assert _is_available(_selection())
     assert _is_available(_selection(filepath="/work/file_v001.ma"))
@@ -457,17 +489,16 @@ def test_new_workfile(tmp_path):
             "workfile_actions": {"NewWorkfileAction": {"enabled": False}}
         },
     }))
-    host.supports_new_workfile.return_value = False
+    host.supports_new_workfile = False
     assert not _is_available(_selection())
-    host.supports_new_workfile.return_value = True
+    host.supports_new_workfile = True
 
     # Unsaved changes: a user is asked first and nothing happens yet
     host.workfile_has_unsaved_changes.return_value = True
     result = context.execute_action(identifier, _selection(), None, {})
     assert result.show_save_changes_form is True
-    assert _called_methods() == []
+    host.new_workfile_with_context.assert_not_called()
 
-    # Context is changed before the new workfile is started
     result = context.execute_action(
         identifier,
         _selection(),
@@ -475,20 +506,12 @@ def test_new_workfile(tmp_path):
         {workfile_actions.SAVE_CHANGES_FORM_KEY: False},
     )
     host.save_workfile.assert_not_called()
-    assert _called_methods() == ["set_current_context", "new_workfile"]
-    args, kwargs = host.set_current_context.call_args
+    args, kwargs = host.new_workfile_with_context.call_args
     assert args == (folder_entity, task_entity)
-    assert kwargs["project_entity"] == {"name": "test_project"}
+    assert kwargs["prepared_data"].project_entity == {"name": "test_project"}
     assert result.success is True
     assert result.refresh is True
     assert "Compositing" in result.message
-
-    # Hosts storing context in the workfile get the context after
-    host.reset_mock()
-    host.change_context_before_workfile_open = False
-    host.workfile_has_unsaved_changes.return_value = False
-    context.execute_action(identifier, _selection(), None, {})
-    assert _called_methods() == ["new_workfile", "set_current_context"]
 
 
 def test_increment_and_open(tmp_path):
