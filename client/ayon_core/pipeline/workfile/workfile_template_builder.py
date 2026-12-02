@@ -2253,12 +2253,28 @@ class PlaceholderLoadMixin(object):
         """
 
         loaders_by_name = self.builder.get_loaders_by_name()
-        loader_items = [
-            {"value": loader_name, "label": loader.label or loader_name}
-            for loader_name, loader in loaders_by_name.items()
-        ]
+        host_name = self.builder.host_name
 
-        loader_items = list(sorted(loader_items, key=lambda i: i["label"]))
+        def loader_sort_key(item):
+            loader_name, loader = item
+            label = loader.label or loader_name
+            hosts = getattr(loader, "hosts", None) or []
+            if isinstance(hosts, str):
+                hosts = [hosts]
+            # Loaders explicitly marked for the current host are most
+            #   likely the relevant ones. Keep everything else alphabetical.
+            host_priority = 0 if host_name in hosts else 1
+            return host_priority, label.casefold()
+
+        loader_items = [
+            {
+                "value": loader_name,
+                "label": loader.label or loader_name,
+            }
+            for loader_name, loader in sorted(
+                loaders_by_name.items(), key=loader_sort_key
+            )
+        ]
         if not loader_items:
             # EnumDef requires at least one item. An empty loader list usually
             #   means the host has no loader plugins.

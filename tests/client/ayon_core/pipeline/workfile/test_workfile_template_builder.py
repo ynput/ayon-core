@@ -105,6 +105,33 @@ class _Builder(wtb.AbstractTemplateBuilder):
         return {"id": "t1", "name": "modeling"}
 
 
+class _HostLoader:
+    """Minimal loader stand-in for option ordering tests."""
+
+    label = None
+    hosts = None
+    product_base_types = {"model"}
+    product_types = {"model"}
+
+
+def _make_host_loader(loader_name, label, hosts=None):
+    return type(
+        loader_name,
+        (_HostLoader,),
+        {"label": label, "hosts": hosts},
+    )
+
+
+class _HostLoadersBuilder(_Builder):
+    def __init__(self, host_name, loaders):
+        super().__init__(None)
+        self._host_name = host_name
+        self._test_loaders = loaders
+
+    def get_loaders_by_name(self):
+        return self._test_loaders
+
+
 class _Placeholder:
     """Stand-in for 'PlaceholderItem', only 'data' is used by the query."""
 
@@ -596,6 +623,87 @@ class TestPlaceholderCollectionErrors:
             placeholder.scene_identifier for placeholder in placeholders
         ) == ["from_failing", "kept"]
         assert builder.get_placeholder_errors() == []
+
+
+class TestLoaderOrdering:
+    @staticmethod
+    def _get_loader_items(host_name, loaders, monkeypatch):
+        monkeypatch.setenv("AYON_PROJECT_NAME", "demo")
+        monkeypatch.setattr(
+            wtb.ayon_api, "get_link_types", lambda project_name: []
+        )
+        builder = _HostLoadersBuilder(host_name, loaders)
+        plugin = _LoadPlugin(builder)
+        attr_defs = plugin.get_placeholder_options({})
+        loader_def = next(
+            attr_def for attr_def in attr_defs if attr_def.key == "loader"
+        )
+        return loader_def.items
+
+    @classmethod
+    def _get_loader_labels(cls, host_name, loaders, monkeypatch):
+        return [
+            item["label"]
+            for item in cls._get_loader_items(
+                host_name, loaders, monkeypatch
+            )
+        ]
+
+    def test_loader_value_stays_the_loader_name(self, monkeypatch):
+        items = self._get_loader_items(
+            "maya",
+            {"alembic_loader": _make_host_loader(
+                "alembic_loader", "Load Alembic"
+            )},
+            monkeypatch,
+        )
+
+        assert items == [
+            {"value": "alembic_loader", "label": "Load Alembic"}
+        ]
+
+    def test_missing_label_falls_back_to_loader_name(self, monkeypatch):
+        items = self._get_loader_items(
+            "maya",
+            {"fallback_loader": _make_host_loader(
+                "fallback_loader", None
+            )},
+            monkeypatch,
+        )
+
+        assert items == [
+            {"value": "fallback_loader", "label": "fallback_loader"}
+        ]
+
+    def test_host_loaders_are_sorted_first(self, monkeypatch):
+        loaders = {
+            "global": _make_host_loader(
+                "global", "Global Loader", hosts=["nuke"]
+            ),
+            "host": _make_host_loader(
+                "host", "Host Loader", hosts=["maya"]
+            ),
+            "local": _make_host_loader("local", "No Host Loader"),
+        }
+
+        labels = self._get_loader_labels("maya", loaders, monkeypatch)
+
+        assert labels == [
+            "Host Loader", "Global Loader", "No Host Loader"
+        ]
+
+    def test_loaders_stay_alphabetical_without_host_match(
+        self, monkeypatch
+    ):
+        loaders = {
+            "b": _make_host_loader("b", "Bravo", hosts=["nuke"]),
+            "a": _make_host_loader("a", "Alpha", hosts=["maya"]),
+            "c": _make_host_loader("c", "Charlie"),
+        }
+
+        labels = self._get_loader_labels("blender", loaders, monkeypatch)
+
+        assert labels == ["Alpha", "Bravo", "Charlie"]
 
 
 class TestLoadOptionsAvailability:
