@@ -617,7 +617,7 @@ class AbstractBrowserController(ABC):
     def get_action_items(
         self,
         project_name: str,
-        entity_ids: set[str],
+        entity_ids: list[str],
         entity_type: str,
         loaders_grouping: LoadersGrouping,
     ) -> list[ActionItem]:
@@ -625,7 +625,8 @@ class AbstractBrowserController(ABC):
 
         Args:
             project_name (str): Project name.
-            entity_ids (set[str]): Entity ids.
+            entity_ids (list[str]): Entity ids, in the order the tool
+                lists them.
             entity_type (str): Entity type.
             loaders_grouping (LoadersGrouping): Whether the items of a
                 loader that loads per representation are grouped under
