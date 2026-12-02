@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from qtpy import QtWidgets, QtCore
 
 from ayon_core.tools.utils import (
@@ -29,11 +31,17 @@ class LauncherFoldersWidget(FoldersWidget):
 
 
 class LauncherTasksWidget(TasksWidget):
+    """Tasks widget that remembers the last selected task name.
+
+    A folder without that task shows no selection, but the next folder
+    that has a task with that name selects it again.
+    """
     focused_in = QtCore.Signal()
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._tasks_view.installEventFilter(self)
+        self._last_selected_task_name: str | None = None
 
     def deselect(self):
         sel_model = self._tasks_view.selectionModel()
@@ -43,6 +51,21 @@ class LauncherTasksWidget(TasksWidget):
         if event.type() == QtCore.QEvent.FocusIn:
             self.focused_in.emit()
         return False
+
+    def _on_tasks_model_refresh(self) -> None:
+        # The view selects a neighbour row when the selected row is removed
+        task_name = self._last_selected_task_name
+        if task_name is not None and not self.set_selected_task(task_name):
+            self._tasks_view.clearSelection()
+        super()._on_tasks_model_refresh()
+
+    def _on_selection_change(self) -> None:
+        super()._on_selection_change()
+        if self._tasks_model.is_refreshing:
+            return
+        task_name = self.get_selected_task_name()
+        if task_name is not None:
+            self._last_selected_task_name = task_name
 
 
 class HierarchyPage(QtWidgets.QWidget):

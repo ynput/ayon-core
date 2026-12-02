@@ -2225,6 +2225,9 @@ class CreateContext:
         if changes:
             data = self.context_data_to_store()
             self.host.update_context_data(data, changes)
+            self._original_context_data = copy.deepcopy(
+                self.context_data_to_store()
+            )
 
     def _save_instance_changes(self) -> None:
         """Save instance specific values."""
