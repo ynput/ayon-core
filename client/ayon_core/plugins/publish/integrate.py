@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 import copy
 from collections import defaultdict
@@ -493,7 +494,28 @@ class IntegrateAsset(pyblish.api.ContextPlugin):
                 anatomy,
                 prepared_instance.preferred_root_name,
             )
-            new_repre_names_low = set()
+            new_repre_entities = [
+                p.representation
+                for p in prepared_instance.prepared_representations
+            ]
+            new_repre_ids = {r["id"] for r in new_repre_entities}
+            new_repre_names_low = {
+                r["name"].lower() for r in new_repre_entities
+            }
+            append = instance.data.get("append", False)
+            # Delete before create, representation names are unique per
+            #   version and a replacing representation reuses the name
+            for name, existing in (
+                prepared_instance.existing_repres_by_name.items()
+            ):
+                if existing["id"] in new_repre_ids:
+                    continue
+                if append and name not in new_repre_names_low:
+                    continue
+                prepared_instance.operations.delete_entity(
+                    project_name, "representation", existing["id"]
+                )
+
             for prepared in prepared_instance.prepared_representations:
                 repre_entity = prepared.representation
                 repre_files = self.get_files_info(
@@ -516,16 +538,6 @@ class IntegrateAsset(pyblish.api.ContextPlugin):
                         repre_entity["id"],
                         update_data,
                     )
-                new_repre_names_low.add(repre_entity["name"].lower())
-
-            if not instance.data.get("append", False):
-                for name, existing in (
-                    prepared_instance.existing_repres_by_name.items()
-                ):
-                    if name not in new_repre_names_low:
-                        prepared_instance.operations.delete_entity(
-                            project_name, "representation", existing["id"]
-                        )
 
             instance.data["published_representations"] = {
                 p.representation["id"]: p.to_dict()
@@ -1061,10 +1073,26 @@ class IntegrateAsset(pyblish.api.ContextPlugin):
                 "name": template_data["user"]["name"]
             }
 
-        # Use previous representation's id if there is a name match
+        # Use the id assigned by a publish plugin, otherwise use previous
+        #   representation's id if there is a name match
         existing = existing_repres_by_name.get(repre["name"].lower())
-        repre_id = None
-        if existing:
+        repre_id = repre.get("id")
+        if repre_id is not None:
+            if (
+                not isinstance(repre_id, str)
+                or not re.fullmatch(r"[0-9a-f]{32}", repre_id)
+            ):
+                raise PublishError(
+                    f"Representation '{repre['name']}' has an invalid id:"
+                    f" {repre_id!r}. Expected 32 lowercase hex characters."
+                )
+            if existing and existing["id"] != repre_id:
+                self.log.info(
+                    f"Replacing representation '{repre['name']}'"
+                    f" {existing['id']} with {repre_id}."
+                )
+                existing = None
+        elif existing:
             repre_id = existing["id"]
 
         # Store first transferred destination as published path data
