@@ -605,7 +605,7 @@ def test_attachment_label_uses_filename_without_frame() -> None:
                 filename="frame.png",
             )
         )
-        == "1010"
+        == "10"
     )
     assert (
         get_attachment_label(
@@ -617,7 +617,7 @@ def test_attachment_label_uses_filename_without_frame() -> None:
                 filename="frame.png",
             )
         )
-        == "9"
+        == "10"
     )
 
 

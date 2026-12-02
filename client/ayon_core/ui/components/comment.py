@@ -63,9 +63,12 @@ _NOT_AVAILABLE = {"", "n/a", "Not available"}
 
 
 def get_attachment_label(file_model: FileModel) -> str:
-    """Return the frame or original filename shown for an attachment."""
+    """Return the annotation frame or filename shown for an attachment."""
     if file_model.frame > 0:
-        return str(file_model.start_frame + file_model.frame - 1)
+        # Annotation ranges already contain the source frame number. The
+        # ``start_frame`` offset is for sequence models and must not be
+        # applied here.
+        return str(file_model.frame)
     return file_model.filename or "n/a"
 
 
