@@ -14,6 +14,8 @@ from ayon_core.host.interfaces import (
     SaveWorkfileOptionalData,
     ListWorkfilesOptionalData,
     CopyWorkfileOptionalData,
+    NewWorkfileOptionalData,
+    get_new_workfile_context,
 )
 from ayon_core.pipeline.version_start import get_versioning_start
 from ayon_core.pipeline.template_data import get_template_data
@@ -25,7 +27,10 @@ from .path_resolving import (
 
 if typing.TYPE_CHECKING:
     from ayon_core.pipeline import Anatomy
-    from ayon_core.host.interfaces import SaveWorkfileContext
+    from ayon_core.host.interfaces import (
+        SaveWorkfileContext,
+        NewWorkfileContext,
+    )
 
 
 class MissingWorkdirError(Exception):
@@ -600,6 +605,47 @@ def save_next_version(
         comment=comment,
         description=description,
         prepared_data=prepared_data,
+    )
+
+
+def create_new_workfile(
+    new_workfile_context: Optional[NewWorkfileContext] = None,
+) -> None:
+    """Start a new empty workfile in the host.
+
+    Helper function to start a new workfile. The current context is used
+        if 'new_workfile_context' is not passed in. The new workfile is not
+        saved and unsaved changes of the current workfile are discarded.
+
+    Args:
+        new_workfile_context (Optional[NewWorkfileContext]): Context of
+            the new workfile. The current context is used if not passed.
+
+    """
+    from ayon_core.pipeline.context_tools import registered_host
+
+    host = registered_host()
+    if new_workfile_context is None:
+        context = host.get_current_context()
+        project_name = context["project_name"]
+        folder_entity = ayon_api.get_folder_by_path(
+            project_name, context["folder_path"]
+        )
+        task_entity = ayon_api.get_task_by_name(
+            project_name, folder_entity["id"], context["task_name"]
+        )
+        new_workfile_context = get_new_workfile_context(
+            project_name, folder_entity, task_entity, None
+        )
+
+    host.create_new_workfile_with_context(
+        new_workfile_context.folder_entity,
+        new_workfile_context.task_entity,
+        prepared_data=NewWorkfileOptionalData(
+            project_entity=new_workfile_context.project_entity,
+            anatomy=new_workfile_context.anatomy,
+            project_settings=new_workfile_context.project_settings,
+        ),
     )
 
 
