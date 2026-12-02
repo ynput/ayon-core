@@ -79,7 +79,7 @@ from dataclasses import dataclass, field
 import logging
 import os
 import typing
-from typing import Optional, Any, Callable
+from typing import Optional, Any, Callable, Collection
 
 import ayon_api
 
@@ -124,6 +124,9 @@ class SelectionEntitiesCache:
 
     The cache is based on the selected project. Entities are fetched
         if are not in cache yet.
+
+    Entities are returned in the order of the passed ids. Children and
+        parents are returned in the order of the entities they belong to.
     """
     def __init__(
         self,
@@ -161,7 +164,7 @@ class SelectionEntitiesCache:
         return copy.deepcopy(self._project_entity)
 
     def get_folders(
-        self, folder_ids: set[str]
+        self, folder_ids: Collection[str]
     ) -> list[dict[str, Any]]:
         return self._get_entities(
             folder_ids,
@@ -171,7 +174,7 @@ class SelectionEntitiesCache:
         )
 
     def get_tasks(
-        self, task_ids: set[str]
+        self, task_ids: Collection[str]
     ) -> list[dict[str, Any]]:
         return self._get_entities(
             task_ids,
@@ -181,7 +184,7 @@ class SelectionEntitiesCache:
         )
 
     def get_products(
-        self, product_ids: set[str]
+        self, product_ids: Collection[str]
     ) -> list[dict[str, Any]]:
         return self._get_entities(
             product_ids,
@@ -191,7 +194,7 @@ class SelectionEntitiesCache:
         )
 
     def get_versions(
-        self, version_ids: set[str]
+        self, version_ids: Collection[str]
     ) -> list[dict[str, Any]]:
         return self._get_entities(
             version_ids,
@@ -201,7 +204,7 @@ class SelectionEntitiesCache:
         )
 
     def get_representations(
-        self, representation_ids: set[str]
+        self, representation_ids: Collection[str]
     ) -> list[dict[str, Any]]:
         return self._get_entities(
             representation_ids,
@@ -211,7 +214,7 @@ class SelectionEntitiesCache:
         )
 
     def get_folders_tasks(
-        self, folder_ids: set[str]
+        self, folder_ids: Collection[str]
     ) -> list[dict[str, Any]]:
         task_ids = self._fill_parent_children_ids(
             folder_ids,
@@ -223,18 +226,18 @@ class SelectionEntitiesCache:
         return self.get_tasks(task_ids)
 
     def get_folders_products(
-        self, folder_ids: set[str]
+        self, folder_ids: Collection[str]
     ) -> list[dict[str, Any]]:
         product_ids = self._get_folders_products_ids(folder_ids)
         return self.get_products(product_ids)
 
     def get_tasks_versions(
-        self, task_ids: set[str]
+        self, task_ids: Collection[str]
     ) -> list[dict[str, Any]]:
-        folder_ids = {
+        folder_ids = dict.fromkeys(
             task["folderId"]
             for task in self.get_tasks(task_ids)
-        }
+        )
         product_ids = self._get_folders_products_ids(folder_ids)
         output = []
         for version in self.get_products_versions(product_ids):
@@ -244,7 +247,7 @@ class SelectionEntitiesCache:
         return output
 
     def get_products_versions(
-        self, product_ids: set[str]
+        self, product_ids: Collection[str]
     ) -> list[dict[str, Any]]:
         version_ids = self._fill_parent_children_ids(
             product_ids,
@@ -256,7 +259,7 @@ class SelectionEntitiesCache:
         return self.get_versions(version_ids)
 
     def get_versions_representations(
-        self, version_ids: set[str]
+        self, version_ids: Collection[str]
     ) -> list[dict[str, Any]]:
         repre_ids = self._fill_parent_children_ids(
             version_ids,
@@ -267,51 +270,55 @@ class SelectionEntitiesCache:
         )
         return self.get_representations(repre_ids)
 
-    def get_tasks_folders(self, task_ids: set[str]) -> list[dict[str, Any]]:
-        folder_ids = {
+    def get_tasks_folders(
+        self, task_ids: Collection[str]
+    ) -> list[dict[str, Any]]:
+        folder_ids = dict.fromkeys(
             task["folderId"]
             for task in self.get_tasks(task_ids)
-        }
+        )
         return self.get_folders(folder_ids)
 
     def get_products_folders(
-        self, product_ids: set[str]
+        self, product_ids: Collection[str]
     ) -> list[dict[str, Any]]:
-        folder_ids = {
+        folder_ids = dict.fromkeys(
             product["folderId"]
             for product in self.get_products(product_ids)
-        }
+        )
         return self.get_folders(folder_ids)
 
     def get_versions_products(
-        self, version_ids: set[str]
+        self, version_ids: Collection[str]
     ) -> list[dict[str, Any]]:
-        product_ids = {
+        product_ids = dict.fromkeys(
             version["productId"]
             for version in self.get_versions(version_ids)
-        }
+        )
         return self.get_products(product_ids)
 
     def get_versions_tasks(
-        self, version_ids: set[str]
+        self, version_ids: Collection[str]
     ) -> list[dict[str, Any]]:
-        task_ids = {
+        task_ids = dict.fromkeys(
             version["taskId"]
             for version in self.get_versions(version_ids)
             if version["taskId"]
-        }
+        )
         return self.get_tasks(task_ids)
 
     def get_representations_versions(
-        self, representation_ids: set[str]
+        self, representation_ids: Collection[str]
     ) -> list[dict[str, Any]]:
-        version_ids = {
+        version_ids = dict.fromkeys(
             repre["versionId"]
             for repre in self.get_representations(representation_ids)
-        }
+        )
         return self.get_versions(version_ids)
 
-    def _get_folders_products_ids(self, folder_ids: set[str]) -> set[str]:
+    def _get_folders_products_ids(
+        self, folder_ids: Collection[str]
+    ) -> list[str]:
         return self._fill_parent_children_ids(
             folder_ids,
             "folderId",
@@ -322,22 +329,17 @@ class SelectionEntitiesCache:
 
     def _fill_parent_children_ids(
         self,
-        entity_ids: set[str],
+        entity_ids: Collection[str],
         parent_key: str,
         filter_attr: str,
         parent_mapping: dict[str, set[str]],
         getter: Callable,
-    ) -> set[str]:
-        if not entity_ids:
-            return set()
-        children_ids = set()
-        missing_ids = set()
-        for entity_id in entity_ids:
-            _children_ids = parent_mapping.get(entity_id)
-            if _children_ids is None:
-                missing_ids.add(entity_id)
-            else:
-                children_ids.update(_children_ids)
+    ) -> list[str]:
+        missing_ids = {
+            entity_id
+            for entity_id in entity_ids
+            if entity_id not in parent_mapping
+        }
         if missing_ids:
             entities_by_parent_id = collections.defaultdict(set)
             for entity in getter(
@@ -345,42 +347,42 @@ class SelectionEntitiesCache:
                 fields={"id", parent_key},
                 **{filter_attr: missing_ids},
             ):
-                child_id = entity["id"]
-                children_ids.add(child_id)
-                entities_by_parent_id[entity[parent_key]].add(child_id)
+                entities_by_parent_id[entity[parent_key]].add(entity["id"])
 
             for entity_id in missing_ids:
                 parent_mapping[entity_id] = entities_by_parent_id[entity_id]
 
-        return children_ids
+        children_ids = {}
+        for entity_id in entity_ids:
+            children_ids.update(dict.fromkeys(parent_mapping[entity_id]))
+        return list(children_ids)
 
     def _get_entities(
         self,
-        entity_ids: set[str],
+        entity_ids: Collection[str],
         cache_var: dict[str, Any],
         filter_arg: str,
         getter: Callable,
     ) -> list[dict[str, Any]]:
-        if not entity_ids:
-            return []
-
-        output = []
-        missing_ids: set[str] = set()
-        for entity_id in entity_ids:
-            entity = cache_var.get(entity_id)
-            if entity_id not in cache_var:
-                missing_ids.add(entity_id)
-                cache_var[entity_id] = None
-            elif entity:
-                output.append(entity)
-
+        missing_ids = {
+            entity_id
+            for entity_id in entity_ids
+            if entity_id not in cache_var
+        }
         if missing_ids:
+            for entity_id in missing_ids:
+                cache_var[entity_id] = None
             for entity in getter(
                 self._project_name,
                 **{filter_arg: missing_ids}
             ):
-                output.append(entity)
                 cache_var[entity["id"]] = entity
+
+        output = []
+        for entity_id in dict.fromkeys(entity_ids):
+            entity = cache_var[entity_id]
+            if entity:
+                output.append(entity)
         return output
 
 
@@ -393,11 +395,13 @@ class LoaderActionSelection:
     Contains entity cache which can be used to get entities by their ids. Or
         to get project settings and anatomy.
 
+    Selected ids are in the order the tool lists the entities.
+
     """
     def __init__(
         self,
         project_name: str,
-        selected_ids: set[str],
+        selected_ids: list[str],
         selected_type: LoaderSelectedType,
         *,
         project_anatomy: Optional[Anatomy] = None,
@@ -421,8 +425,8 @@ class LoaderActionSelection:
     def get_project_name(self) -> str:
         return self._project_name
 
-    def get_selected_ids(self) -> set[str]:
-        return set(self._selected_ids)
+    def get_selected_ids(self) -> list[str]:
+        return list(self._selected_ids)
 
     def get_selected_type(self) -> str:
         return self._selected_type

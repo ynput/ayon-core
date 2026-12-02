@@ -433,12 +433,18 @@ class WidgetStub:
 
 def test_context_menu_runs_versions_in_view_order(monkeypatch) -> None:
     group_id = f"grp:{GROUP_BY_STATUS_KEY}:Approved"
+    listed = {}
     triggered = {}
+
+    def _get_action_items(project_name, entity_ids, entity_type, **kwargs):
+        listed["entity_ids"] = entity_ids
+        return ["action"]
+
     widget = WidgetStub()
     widget._controller = SimpleNamespace(
         current_project="project",
         loaders_grouping=None,
-        get_action_items=lambda *args, **kwargs: ["action"],
+        get_action_items=_get_action_items,
         get_group_version_ids=lambda group_id: ["v5", "v2"],
         trigger_action_item=lambda **kwargs: triggered.update(kwargs),
     )
@@ -467,4 +473,6 @@ def test_context_menu_runs_versions_in_view_order(monkeypatch) -> None:
     widget._on_context_menu(None)
 
     # Versions of group headers follow the selected rows, each once
-    assert triggered["selected_ids"] == ["v3", "v2", "v1", "v5"]
+    expected = ["v3", "v2", "v1", "v5"]
+    assert listed["entity_ids"] == expected
+    assert triggered["selected_ids"] == expected
