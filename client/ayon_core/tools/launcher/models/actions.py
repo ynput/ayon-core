@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import collections
 from dataclasses import dataclass, asdict
 import os
 import threading
@@ -34,6 +35,13 @@ from ayon_core.pipeline.actions import (
     register_launcher_action_path,
 )
 from ayon_core.tools.launcher.abstract import ActionItem, WebactionContext
+
+# Prefixes of applications addon webaction identifiers followed
+#   by full application name e.g. 'application.launch.maya/2025'
+APPLICATION_ACTION_PREFIXES = (
+    "application.launch.",
+    "application.launch-workfile.",
+)
 
 
 @dataclass
@@ -249,6 +257,8 @@ class ActionsModel:
             "projectName": project_name,
             "entityType": entity_type,
             "entityIds": entity_ids,
+            # Hint for addon action resolvers, ignored by older servers
+            "clientType": "desktop",
         }
         if form_data is not None:
             request_data["formData"] = form_data
@@ -424,6 +434,8 @@ class ActionsModel:
             "entityType": entity_type,
             "entitySubtypes": entity_subtypes,
             "entityIds": entity_ids,
+            # Hint for addon action resolvers, ignored by older servers
+            "clientType": "desktop",
         }
 
     def _get_webactions(self, selection: LauncherActionSelection):
@@ -499,8 +511,100 @@ class ActionsModel:
                 # category=action["category"],
             ))
 
+        action_items = self._filter_app_executables(
+            project_name, selection.task_id, action_items
+        )
+
         cache.update_data(action_items)
         return cache.get_data()
+
+    @staticmethod
+    def _get_app_name_from_action(action_item: ActionItem) -> str | None:
+        """Get application full name from application webaction.
+
+        Args:
+            action_item (ActionItem): Action item.
+
+        Returns:
+            str | None: Application full name, or 'None' if action is not
+                an application launch action of applications addon.
+
+        """
+        if action_item.addon_name != "applications":
+            return None
+        for prefix in APPLICATION_ACTION_PREFIXES:
+            if action_item.identifier.startswith(prefix):
+                return action_item.identifier[len(prefix):]
+        return None
+
+    def _get_app_action_ids_to_skip(
+        self, project_name: str, app_action_ids: dict[str, list[str]]
+    ) -> set[str]:
+        """Get identifiers of application actions without valid executable.
+
+        Only applications of passed actions are validated, results are
+            cached per project and reused for other selections.
+
+        Args:
+            project_name (str): Project name.
+            app_action_ids (dict[str, list[str]]): Action identifiers by
+                application full name.
+
+        Returns:
+            set[str]: Identifiers of actions that should not be shown.
+
+        """
+        ids_to_skip = set()
+        if not app_action_ids:
+            return ids_to_skip
+
+        validity = self._controller.get_app_executables_validity(
+            project_name, app_action_ids.keys()
+        )
+        for app_name, valid in validity.items():
+            if valid is False:
+                ids_to_skip.update(app_action_ids[app_name])
+        return ids_to_skip
+
+    def _filter_app_executables(
+        self,
+        project_name: str | None,
+        task_id: str | None,
+        action_items: list[ActionItem],
+    ) -> list[ActionItem]:
+        """Filter out application actions without existing executable.
+
+        Order of action items is kept.
+
+        Args:
+            project_name (str | None): Project name.
+            task_id (str | None): Selected task id.
+            action_items (list[ActionItem]): Webaction items.
+
+        Returns:
+            list[ActionItem]: Action items that can be triggered.
+
+        """
+        if not project_name or not task_id:
+            return action_items
+
+        app_action_ids = collections.defaultdict(list)
+        for action_item in action_items:
+            app_name = self._get_app_name_from_action(action_item)
+            if app_name is not None:
+                app_action_ids[app_name].append(action_item.identifier)
+
+        ids_to_skip = self._get_app_action_ids_to_skip(
+            project_name, app_action_ids
+        )
+        if not ids_to_skip:
+            return action_items
+
+        return [
+            action_item
+            for action_item in action_items
+            if action_item.identifier not in ids_to_skip
+        ]
 
     def _is_service_user(self) -> bool:
         """Check if the connection uses a service user API key.
