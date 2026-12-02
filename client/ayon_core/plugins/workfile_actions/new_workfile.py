@@ -56,7 +56,7 @@ class NewWorkfileAction(WorkfileSimpleActionPlugin):
         if isinstance(result, WorkfileActionResult):
             return result
 
-        self.host.new_workfile_with_context(
+        self.host.create_new_workfile_with_context(
             folder_entity,
             task_entity,
             prepared_data=NewWorkfileOptionalData(

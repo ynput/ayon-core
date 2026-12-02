@@ -876,7 +876,7 @@ class IWorkfileHost(AbstractHost):
     #   after workfile is opened or a new workfile is started, useful if
     #   the integration stores and retrieves context to metadata of the file
     change_context_before_workfile_open = True
-    # Set to True if the host integration implements 'new_workfile'
+    # Set to True if the host integration implements 'create_new_workfile'
     supports_new_workfile = False
 
     @abstractmethod
@@ -900,12 +900,15 @@ class IWorkfileHost(AbstractHost):
         """
         pass
 
-    def new_workfile(self, new_workfile_context: NewWorkfileContext) -> None:
+    def create_new_workfile(
+        self, new_workfile_context: NewWorkfileContext
+    ) -> None:
         """Start a new empty workfile in the host.
 
         Implement it and set 'supports_new_workfile' to 'True' to allow
-            starting a new workfile. Called by 'new_workfile_with_context',
-            which also changes the current context.
+            starting a new workfile. Called by
+            'create_new_workfile_with_context', which also changes
+            the current context.
 
         The context can be used to prepare the new workfile, e.g. its
             resolution. Unsaved changes of the current workfile are
@@ -1108,7 +1111,7 @@ class IWorkfileHost(AbstractHost):
         self._after_workfile_open(open_workfile_context)
         self._emit_workfile_open_event(event_data)
 
-    def new_workfile_with_context(
+    def create_new_workfile_with_context(
         self,
         folder_entity: dict[str, Any],
         task_entity: dict[str, Any],
@@ -1151,7 +1154,7 @@ class IWorkfileHost(AbstractHost):
                 anatomy=new_workfile_context.anatomy,
             )
 
-        self.new_workfile(new_workfile_context)
+        self.create_new_workfile(new_workfile_context)
 
         if not self.change_context_before_workfile_open:
             self.set_current_context(

@@ -389,7 +389,7 @@ def test_set_context(tmp_path):
     assert "Compositing" in result.message
 
 
-def test_new_workfile_with_context():
+def test_create_new_workfile_with_context():
     class _Host(HostBase, IWorkfileHost):
         name = "testhost"
 
@@ -415,7 +415,7 @@ def test_new_workfile_with_context():
         def set_current_context(self, folder_entity, task_entity, **kwargs):
             self.calls.append(("context", task_entity["name"]))
 
-        def new_workfile(self, new_workfile_context):
+        def create_new_workfile(self, new_workfile_context):
             self.calls.append(("new", new_workfile_context))
 
     folder_entity = {"id": "folder-1", "path": "/shots/sh020"}
@@ -428,13 +428,13 @@ def test_new_workfile_with_context():
 
     # Not supported unless the integration says so
     with pytest.raises(NotImplementedError):
-        _Host().new_workfile_with_context(
+        _Host().create_new_workfile_with_context(
             folder_entity, task_entity, prepared_data=prepared_data
         )
 
     # Context is changed first by default, the host gets the new context
     host = _NewWorkfileHost()
-    host.new_workfile_with_context(
+    host.create_new_workfile_with_context(
         folder_entity, task_entity, prepared_data=prepared_data
     )
     assert [call[0] for call in host.calls] == ["context", "new"]
@@ -446,7 +446,7 @@ def test_new_workfile_with_context():
     # Hosts storing context in the workfile get the context after
     host = _NewWorkfileHost()
     host.change_context_before_workfile_open = False
-    host.new_workfile_with_context(
+    host.create_new_workfile_with_context(
         folder_entity, task_entity, prepared_data=prepared_data
     )
     assert [call[0] for call in host.calls] == ["new", "context"]
@@ -497,7 +497,7 @@ def test_new_workfile(tmp_path):
     host.workfile_has_unsaved_changes.return_value = True
     result = context.execute_action(identifier, _selection(), None, {})
     assert result.show_save_changes_form is True
-    host.new_workfile_with_context.assert_not_called()
+    host.create_new_workfile_with_context.assert_not_called()
 
     result = context.execute_action(
         identifier,
@@ -506,7 +506,7 @@ def test_new_workfile(tmp_path):
         {workfile_actions.SAVE_CHANGES_FORM_KEY: False},
     )
     host.save_workfile.assert_not_called()
-    args, kwargs = host.new_workfile_with_context.call_args
+    args, kwargs = host.create_new_workfile_with_context.call_args
     assert args == (folder_entity, task_entity)
     assert kwargs["prepared_data"].project_entity == {"name": "test_project"}
     assert result.success is True
