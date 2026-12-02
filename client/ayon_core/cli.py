@@ -99,7 +99,9 @@ def addon(ctx):
 @click.argument("path", required=True)
 @click.option("-t", "--targets", help="Targets", default=None,
               multiple=True)
-def publish(ctx, path, targets):
+@click.option("--progress", is_flag=True, default=False,
+              help="Print progress line before each publish plugin")
+def publish(ctx, path, targets, progress):
     """Start CLI publishing.
 
     Publish collects json from path provided as an argument.
@@ -107,7 +109,9 @@ def publish(ctx, path, targets):
     """
     from ayon_core.pipeline.publish import main_cli_publish
 
-    main_cli_publish(path, targets, ctx.obj["addons_manager"])
+    main_cli_publish(
+        path, targets, ctx.obj["addons_manager"], print_progress=progress
+    )
 
 
 @main_cli.command(context_settings={"ignore_unknown_options": True})
