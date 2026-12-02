@@ -71,12 +71,11 @@ class _ArrowWidget(QtWidgets.QWidget):
         pen.setJoinStyle(QtCore.Qt.RoundJoin)
         painter.setPen(pen)
 
-        tip_y = ARROW_TIP_Y
-        tail_y = min(self.height() - 6, tip_y + 24)
+        tail_y = min(self.height() - 6, ARROW_TIP_Y + 24)
         # A swoop with a small loop, drawn from the text on the right
         #   towards the tip on the left.
         point = QtCore.QPointF
-        tip = point(3, tip_y)
+        tip = point(3, ARROW_TIP_Y)
         path = QtGui.QPainterPath(
             point(ARROW_SIZE.width() - 2, tail_y)
         )
@@ -84,15 +83,17 @@ class _ArrowWidget(QtWidgets.QWidget):
             point(70, tail_y), point(58, tail_y), point(55, tail_y - 8)
         )
         path.cubicTo(
-            point(52, tip_y + 7), point(62, tip_y + 1), point(65, tip_y + 9)
+            point(52, ARROW_TIP_Y + 7),
+            point(62, ARROW_TIP_Y + 1),
+            point(65, ARROW_TIP_Y + 9)
         )
         path.cubicTo(
-            point(68, tip_y + 17), point(55, tip_y + 21),
-            point(45, tip_y + 16)
+            point(68, ARROW_TIP_Y + 17), point(55, ARROW_TIP_Y + 21),
+            point(45, ARROW_TIP_Y + 16)
         )
         # Ends level, so the line comes in straight towards the button
         path.cubicTo(
-            point(34, tip_y + 10), point(26, tip_y), tip
+            point(34, ARROW_TIP_Y + 10), point(26, ARROW_TIP_Y), tip
         )
         painter.drawPath(path)
 
