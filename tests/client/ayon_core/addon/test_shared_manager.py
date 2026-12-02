@@ -51,6 +51,49 @@ def test_manager_is_initialized_once(init_calls):
 
 
 @pytest.mark.unit
+def test_other_thread_waits_for_initialization(monkeypatch):
+    """Other threads must not receive half-initialized manager."""
+    init_started = threading.Event()
+    release_init = threading.Event()
+
+    def _initialize_addons(self):
+        init_started.set()
+        release_init.wait(5)
+        self.test_initialized = True
+
+    monkeypatch.setattr(
+        AddonsManager, "initialize_addons", _initialize_addons
+    )
+    monkeypatch.setattr(AddonsManager, "connect_addons", lambda self: None)
+
+    managers: list[AddonsManager] = []
+    init_thread = threading.Thread(
+        target=lambda: managers.append(get_addons_manager())
+    )
+    init_thread.start()
+    assert init_started.wait(5)
+
+    other_thread = threading.Thread(
+        target=lambda: managers.append(get_addons_manager())
+    )
+    other_thread.start()
+    other_thread.join(0.2)
+    # Still waiting for the initialization
+    assert other_thread.is_alive()
+    assert managers == []
+
+    release_init.set()
+    init_thread.join(5)
+    other_thread.join(5)
+
+    assert len(managers) == 2
+    assert managers[0] is managers[1]
+    assert all(
+        getattr(manager, "test_initialized", False) for manager in managers
+    )
+
+
+@pytest.mark.unit
 def test_set_manager_is_returned(init_calls):
     manager = AddonsManager(initialize=False)
     set_addons_manager(manager)

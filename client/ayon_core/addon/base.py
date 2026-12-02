@@ -1170,6 +1170,8 @@ class AddonsManager:
 class _SharedManagerCache:
     lock = threading.RLock()
     manager: AddonsManager | None = None
+    # Manager that is being initialized, read only under 'lock'
+    initializing: AddonsManager | None = None
 
 
 def get_addons_manager() -> AddonsManager:
@@ -1192,19 +1194,24 @@ def get_addons_manager() -> AddonsManager:
         return manager
 
     with _SharedManagerCache.lock:
-        if _SharedManagerCache.manager is None:
-            manager = AddonsManager(initialize=False)
-            # Store the manager before initialization so addons calling
-            #   'get_addons_manager' during initialization receive the same
-            #   object instead of creating new one in infinite recursion.
-            _SharedManagerCache.manager = manager
-            try:
-                manager.initialize_addons()
-                manager.connect_addons()
-            except Exception:
-                _SharedManagerCache.manager = None
-                raise
-        return _SharedManagerCache.manager
+        if _SharedManagerCache.manager is not None:
+            return _SharedManagerCache.manager
+
+        # Addon calling 'get_addons_manager' during initialization. Only
+        #   the initializing thread can get here because it holds the lock,
+        #   other threads wait until the manager is fully initialized.
+        if _SharedManagerCache.initializing is not None:
+            return _SharedManagerCache.initializing
+
+        manager = AddonsManager(initialize=False)
+        _SharedManagerCache.initializing = manager
+        try:
+            manager.initialize_addons()
+            manager.connect_addons()
+        finally:
+            _SharedManagerCache.initializing = None
+        _SharedManagerCache.manager = manager
+        return manager
 
 
 def set_addons_manager(manager: AddonsManager | None) -> None:

@@ -115,8 +115,6 @@ class TrayManager:
         self._bundle_validation_timer = bundle_validation_timer
 
         self._addons_manager = TrayAddonsManager(self)
-        # Tools running in tray process should use tray addons
-        set_addons_manager(self._addons_manager)
         self._host_listener = HostListener(self._addons_manager, self)
 
         self.errors = []
@@ -222,6 +220,10 @@ class TrayManager:
         )
 
         self._addons_manager.initialize(tray_menu)
+        # Tools running in tray process should use tray addons
+        # - register after initialization so no one gets manager without
+        #   initialized addons
+        set_addons_manager(self._addons_manager)
 
         # Add browser action after addon actions
         browser_action = QtWidgets.QAction(
@@ -372,7 +374,6 @@ class TrayManager:
     def on_exit(self):
         remove_tray_server_url()
         self._addons_manager.on_exit()
-        set_addons_manager(None)
 
     def execute_in_main_thread(self, callback, *args, **kwargs):
         if isinstance(callback, WrappedCallbackItem):
