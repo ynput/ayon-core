@@ -6,6 +6,7 @@ import sys
 import types
 from unittest.mock import Mock
 
+import ayon_api
 import pytest
 
 if "qargparse" not in sys.modules:
@@ -182,3 +183,141 @@ def test_loader_actions_with_same_group_label_share_a_submenu():
     ]
 
     assert len({_get_group_key(item) for item in items}) == 1
+
+
+@pytest.fixture
+def server(monkeypatch):
+    """Serve three shots with a version and an 'exr' representation each.
+
+    Like a server, entities come in its own order, here sorted by id, not
+    in the order they are asked for.
+    """
+    entities = []
+    for idx in (1, 2, 3):
+        entities.extend([
+            {"id": f"folder{idx}", "name": f"sh0{idx}0"},
+            {
+                "id": f"product{idx}",
+                "name": "plateMain",
+                "folderId": f"folder{idx}",
+            },
+            {
+                "id": f"version{idx}",
+                "version": 1,
+                "productId": f"product{idx}",
+            },
+            {
+                "id": f"repre{idx}",
+                "name": "exr",
+                "versionId": f"version{idx}",
+            },
+        ])
+    entities.sort(key=lambda entity: entity["id"])
+
+    def _getter(filter_arg):
+        def _get_entities(project_name, **kwargs):
+            entity_ids = kwargs[filter_arg]
+            return [
+                entity for entity in entities if entity["id"] in entity_ids
+            ]
+        return _get_entities
+
+    monkeypatch.setattr(
+        ayon_api, "get_project", lambda project_name: {"name": project_name}
+    )
+    for getter_name, filter_arg in (
+        ("get_folders", "folder_ids"),
+        ("get_products", "product_ids"),
+        ("get_versions", "version_ids"),
+        ("get_representations", "representation_ids"),
+    ):
+        monkeypatch.setattr(ayon_api, getter_name, _getter(filter_arg))
+
+
+def _trigger_loader(
+    model, monkeypatch, loader, data, selected_ids, selected_entity_type
+):
+    monkeypatch.setattr(
+        model, "_get_loader_by_identifier", lambda *args: loader
+    )
+    model.trigger_action_item(
+        identifier=LOADER_PLUGIN_ID,
+        project_name="demo",
+        selected_ids=selected_ids,
+        selected_entity_type=selected_entity_type,
+        data=data,
+        options={},
+        form_values={},
+        alternative_identifier=None,
+    )
+
+
+@pytest.mark.parametrize(
+    "selected_entity_type, selected_ids, expected",
+    [
+        # A representation loader on selected versions, like Nuke's
+        (
+            "version",
+            ["version3", "version1", "version2"],
+            ["repre3", "repre1", "repre2"],
+        ),
+        (
+            "representation",
+            ["repre2", "repre3", "repre1"],
+            ["repre2", "repre3", "repre1"],
+        ),
+    ],
+)
+def test_repre_loader_runs_in_selection_order(
+    server, model, monkeypatch, selected_entity_type, selected_ids, expected
+):
+    loaded = []
+    monkeypatch.setattr(
+        actions_module,
+        "load_with_repre_context",
+        lambda loader, context, options=None: loaded.append(
+            context["representation"]["id"]
+        ),
+    )
+    data = {
+        "loader": "ImageLoader",
+        "entity_type": "representation",
+        "entity_ids": ["repre1", "repre2", "repre3"],
+    }
+
+    _trigger_loader(
+        model,
+        monkeypatch,
+        _ImageLoader,
+        data,
+        selected_ids,
+        selected_entity_type,
+    )
+
+    assert loaded == expected
+
+
+def test_version_loader_runs_in_selection_order(server, model, monkeypatch):
+    loaded = []
+    monkeypatch.setattr(
+        actions_module,
+        "load_with_product_context",
+        lambda loader, context, options=None: loaded.append(
+            context["version"]["id"]
+        ),
+    )
+    loader = type(
+        "VersionLoader", (), {"is_multiple_contexts_compatible": False}
+    )
+    selected_ids = ["version3", "version1", "version2"]
+    data = {
+        "loader": "VersionLoader",
+        "entity_type": "version",
+        "entity_ids": sorted(selected_ids),
+    }
+
+    _trigger_loader(
+        model, monkeypatch, loader, data, selected_ids, "version"
+    )
+
+    assert loaded == selected_ids

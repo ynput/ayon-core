@@ -241,7 +241,7 @@ class BrowserController(AbstractBrowserController):
         self,
         identifier: str,
         project_name: str,
-        selected_ids: set[str],
+        selected_ids: list[str],
         selected_entity_type: str,
         data: dict[str, Any] | None,
         options: dict[str, Any],
