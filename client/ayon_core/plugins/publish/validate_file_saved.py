@@ -1,4 +1,5 @@
 import inspect
+import os
 
 import pyblish.api
 
@@ -64,4 +65,43 @@ class ValidateCurrentSaveFile(pyblish.api.ContextPlugin):
 
             The **Save Workfile** action will save it for you with the first
             available workfile version number in your current context.
+        """)
+
+
+class ValidateSceneVersion(pyblish.api.ContextPlugin):
+    """Workfile name must contain a version number
+
+    Fails only when 'CollectSceneVersion' ran for the current host but could
+    not find a version number in the workfile name.
+    """
+
+    label = "Validate Scene Version"
+    order = pyblish.api.ValidatorOrder - 0.1
+    actions = [SaveByVersionUpAction, ShowWorkfilesAction]
+
+    def process(self, context):
+        if not context.data.get("sceneVersionMissing"):
+            return
+
+        filename = os.path.basename(context.data["currentFile"])
+        raise PublishValidationError(
+            f"Workfile name does not contain a version number: {filename}",
+            title="Workfile name has no version",
+            description=self.get_description(filename),
+        )
+
+    def get_description(self, filename):
+        return inspect.cleandoc(f"""
+            ### Workfile name has no version
+
+            The publish reads the version number from the workfile name, but
+            `{filename}` does not contain one. This usually happens when the
+            workfile was saved manually instead of through the workfiles
+            tool.
+
+            Save your workfile under a name that contains a version number:
+
+            - **Save Workfile** saves it with the next available workfile
+              version in your current context.
+            - **Show Workfiles Tool...** lets you save it yourself.
         """)
