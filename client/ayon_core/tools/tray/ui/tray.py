@@ -698,7 +698,7 @@ class TrayManager:
 
     def _on_version_action(self):
         if self._info_widget is None:
-            self._info_widget = InfoWidget()
+            self._info_widget = InfoWidget(self._addons_manager)
 
         self._info_widget.show()
         self._info_widget.raise_()

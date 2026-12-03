@@ -2,16 +2,12 @@ import os
 import json
 import collections
 
-import ayon_api
 from qtpy import QtCore, QtGui, QtWidgets
 
 from ayon_core import style
-import ayon_core.version
 from ayon_core import resources
-from ayon_core.lib import get_ayon_launcher_args
 from ayon_core.lib.ayon_info import (
     get_all_current_info,
-    get_workstation_info,
     extract_ayon_info_to_file,
 )
 
@@ -209,10 +205,11 @@ class CollapsibleWidget(QtWidgets.QWidget):
 class InfoWidget(QtWidgets.QWidget):
     _resized = QtCore.Signal()
 
-    def __init__(self, parent=None):
+    def __init__(self, addons_manager, parent=None):
         super(InfoWidget, self).__init__(parent)
 
         self._scroll_at_bottom = False
+        self._addons_manager = addons_manager
 
         self.setStyleSheet(style.load_stylesheet())
 
@@ -221,7 +218,7 @@ class InfoWidget(QtWidgets.QWidget):
         self.setWindowTitle("AYON info")
 
         scroll_area = QtWidgets.QScrollArea(self)
-        info_widget = InfoSubWidget(scroll_area)
+        info_widget = InfoSubWidget(addons_manager, scroll_area)
 
         scroll_area.setWidget(info_widget)
         scroll_area.setWidgetResizable(True)
@@ -293,7 +290,9 @@ class InfoWidget(QtWidgets.QWidget):
         if not dst_dir_path or not os.path.exists(dst_dir_path):
             return
 
-        filepath = extract_ayon_info_to_file(dst_dir_path)
+        filepath = extract_ayon_info_to_file(
+            dst_dir_path, addons_manager=self._addons_manager
+        )
         title = "Extraction done"
         message = "Extraction is done. Destination filepath is \"{}\"".format(
             filepath.replace("\\", "/")
@@ -305,7 +304,7 @@ class InfoWidget(QtWidgets.QWidget):
         dialog.exec_()
 
     def _on_copy_to_clipboard(self):
-        all_data = get_all_current_info()
+        all_data = get_all_current_info(self._addons_manager)
         all_data_str = json.dumps(all_data, indent=4)
 
         mime_data = QtCore.QMimeData()
@@ -318,17 +317,31 @@ class InfoWidget(QtWidgets.QWidget):
 class InfoSubWidget(QtWidgets.QWidget):
     not_applicable = "N/A"
 
-    def __init__(self, parent=None):
+    def __init__(self, addons_manager, parent=None):
         super(InfoSubWidget, self).__init__(parent)
 
         self.env_view = None
 
+        colors_data = style.get_colors_data()
+        self._dim_color = colors_data["font-disabled"]
+        self._highlight_color = colors_data["font-overridden"]
+
+        info = get_all_current_info(addons_manager)
+
         main_layout = QtWidgets.QVBoxLayout(self)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setAlignment(QtCore.Qt.AlignTop)
-        main_layout.addWidget(self._create_info_widget(), 0)
+        main_layout.addWidget(
+            self._create_info_widget(info["ayon"], info["ayon_user"]), 0
+        )
         main_layout.addWidget(self._create_separator(), 0)
-        main_layout.addWidget(self._create_workstation_widget(), 0)
+        main_layout.addWidget(
+            self._create_workstation_widget(info["workstation"]), 0
+        )
+        main_layout.addWidget(self._create_separator(), 0)
+        main_layout.addWidget(
+            self._create_addons_widget(info["addons"]), 0
+        )
         main_layout.addWidget(self._create_separator(), 0)
         main_layout.addWidget(self._create_environ_widget(), 1)
 
@@ -347,56 +360,121 @@ class InfoSubWidget(QtWidgets.QWidget):
         separator_widget.setMaximumHeight(2)
         return separator_widget
 
-    def _create_workstation_widget(self):
+    def _create_label(self, text, parent, color=None, bold=False):
+        label = QtWidgets.QLabel(text, parent)
+        label.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+        styles = []
+        if color:
+            styles.append(f"color: {color};")
+        if bold:
+            styles.append("font-weight: bold;")
+        if styles:
+            label.setStyleSheet(" ".join(styles))
+        return label
+
+    def _create_grid_widget(self):
+        widget = QtWidgets.QWidget(self)
+        layout = QtWidgets.QGridLayout(widget)
+        # Add spacer to last column
+        layout.addWidget(QtWidgets.QWidget(widget), 0, 3)
+        layout.setColumnStretch(3, 1)
+        return widget, layout
+
+    def _add_row(self, layout, label, *value_widgets):
+        row = layout.rowCount()
+        layout.addWidget(QtWidgets.QLabel(label), row, 0, 1, 1)
+        if len(value_widgets) == 1:
+            layout.addWidget(value_widgets[0], row, 1, 1, 2)
+            return
+
+        values_widget = QtWidgets.QWidget(layout.parentWidget())
+        values_layout = QtWidgets.QHBoxLayout(values_widget)
+        values_layout.setContentsMargins(0, 0, 0, 0)
+        for widget in value_widgets:
+            values_layout.addWidget(widget, 0)
+        values_layout.addStretch(1)
+        layout.addWidget(values_widget, row, 1, 1, 2)
+
+    def _create_bundle_mode_widget(self, bundle_mode, parent):
+        widget = QtWidgets.QWidget(parent)
+        icon_label = QtWidgets.QLabel(widget)
+        icon_size = self.fontMetrics().height()
+        icon_label.setPixmap(
+            QtGui.QIcon(resources.get_ayon_icon_filepath()).pixmap(
+                icon_size, icon_size
+            )
+        )
+        layout = QtWidgets.QHBoxLayout(widget)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(3)
+        layout.addWidget(self._create_label("(", widget, self._dim_color), 0)
+        layout.addWidget(icon_label, 0)
+        layout.addWidget(
+            self._create_label(f"{bundle_mode})", widget, self._dim_color), 0
+        )
+        return widget
+
+    def _create_workstation_widget(self, workstation_info):
         key_label_mapping = {
-            "system_name": "System:",
-            "local_id": "Local ID:",
+            "system_version": "System:",
+            "site_id": "Site ID:",
             "username": "Username:",
             "hostname": "Hostname:",
-            "hostip": "Host IP:"
+            "host_ip": "Host IP:",
         }
-        keys_order = [
-            "system_name",
-            "local_id",
-            "username",
-            "hostname",
-            "hostip"
-        ]
-        workstation_info = get_workstation_info()
-        for key in workstation_info.keys():
-            if key not in keys_order:
-                keys_order.append(key)
 
         wokstation_info_widget = CollapsibleWidget("Workstation info", self)
 
-        info_widget = QtWidgets.QWidget(self)
-        info_layout = QtWidgets.QGridLayout(info_widget)
-        # Add spacer to 3rd column
-        info_layout.addWidget(QtWidgets.QWidget(info_widget), 0, 2)
-        info_layout.setColumnStretch(2, 1)
-
-        for key in keys_order:
-            if key not in workstation_info:
-                continue
-
-            label = key_label_mapping.get(key, key)
-            value = workstation_info[key]
-            row = info_layout.rowCount()
-            info_layout.addWidget(
-                QtWidgets.QLabel(label), row, 0, 1, 1
-            )
-            value_label = QtWidgets.QLabel(value)
-            value_label.setTextInteractionFlags(
-                QtCore.Qt.TextSelectableByMouse
-            )
-            info_layout.addWidget(
-                value_label, row, 1, 1, 1
+        info_widget, info_layout = self._create_grid_widget()
+        for key, label in key_label_mapping.items():
+            self._add_row(
+                info_layout,
+                label,
+                self._create_label(workstation_info[key], info_widget),
             )
 
         wokstation_info_widget.set_content_widget(info_widget)
         wokstation_info_widget.toggle_content()
 
         return wokstation_info_widget
+
+    def _create_addons_widget(self, addons_info):
+        addons_widget = CollapsibleWidget("Addons", self)
+
+        content_widget, content_layout = self._create_grid_widget()
+        for column, title in enumerate(("Name", "Version", "Server version")):
+            content_layout.addWidget(
+                self._create_label(title, content_widget, bold=True),
+                0, column, 1, 1
+            )
+
+        for addon_info in addons_info:
+            row = content_layout.rowCount()
+            version = addon_info["version"]
+            server_version = addon_info["server_version"]
+            version_color = self._dim_color
+            if version is None:
+                version = ""
+            elif server_version and version != server_version:
+                version_color = self._highlight_color
+
+            server_version_color = None
+            if server_version is None:
+                server_version = "-"
+                server_version_color = self._dim_color
+
+            for column, label_widget in enumerate((
+                self._create_label(addon_info["name"], content_widget),
+                self._create_label(version, content_widget, version_color),
+                self._create_label(
+                    server_version, content_widget, server_version_color
+                ),
+            )):
+                content_layout.addWidget(label_widget, row, column, 1, 1)
+
+        addons_widget.set_content_widget(content_widget)
+
+        return addons_widget
 
     def _create_environ_widget(self):
         env_widget = CollapsibleWidget("Environments", self)
@@ -409,79 +487,72 @@ class InfoSubWidget(QtWidgets.QWidget):
 
         return env_widget
 
-    def _create_info_widget(self):
+    def _create_info_widget(self, ayon_info, user_info):
         """Create widget with information about application."""
 
-        executable_args = get_ayon_launcher_args()
-        username = "N/A"
-        user_info = ayon_api.get_user()
-        if user_info:
-            username = user_info.get("name") or username
-            full_name = user_info.get("attrib", {}).get("fullName")
-            if full_name:
-                username = "{} ({})".format(full_name, username)
-        info_values = {
-            "executable": executable_args[-1],
-            "server_url": os.environ["AYON_SERVER_URL"],
-            "bundle_name": os.environ["AYON_BUNDLE_NAME"],
-            "username": username
-        }
-        key_label_mapping = {
-            "executable": "AYON Executable:",
-            "server_url": "AYON Server:",
-            "bundle_name": "AYON Bundle:",
-            "username": "AYON Username:"
-        }
-        # Prepare keys order
-        keys_order = [
-            "server_url",
-            "bundle_name",
-            "username",
-            "executable",
-        ]
+        username = user_info["name"]
+        if user_info["full_name"]:
+            username = f"{user_info['full_name']} ({username})"
 
-        for key in info_values.keys():
-            if key not in keys_order:
-                keys_order.append(key)
-
-        # Create widgets
-        info_widget = QtWidgets.QWidget(self)
-        info_layout = QtWidgets.QGridLayout(info_widget)
-        # Add spacer to 3rd column
-        info_layout.addWidget(QtWidgets.QWidget(info_widget), 0, 2)
-        info_layout.setColumnStretch(2, 1)
+        info_widget, info_layout = self._create_grid_widget()
 
         title_label = QtWidgets.QLabel(info_widget)
         title_label.setText("Application information")
         title_label.setStyleSheet("font-weight: bold;")
-        info_layout.addWidget(title_label, 0, 0, 1, 2)
+        info_layout.addWidget(title_label, 0, 0, 1, 3)
 
-        for key in keys_order:
-            if key not in info_values:
-                continue
-            value = info_values[key]
-            label = key_label_mapping.get(key, key)
-            row = info_layout.rowCount()
-            info_layout.addWidget(
-                QtWidgets.QLabel(label), row, 0, 1, 1
-            )
-            value_label = QtWidgets.QLabel(value)
-            value_label.setTextInteractionFlags(
-                QtCore.Qt.TextSelectableByMouse
-            )
-            info_layout.addWidget(
-                value_label, row, 1, 1, 1
-            )
-
-        row = info_layout.rowCount()
-        info_layout.addWidget(
-            QtWidgets.QLabel("Core Addon:"), row, 0, 1, 1
+        self._add_row(
+            info_layout,
+            "AYON Server:",
+            self._create_label(ayon_info["server_url"], info_widget),
+            self._create_label(
+                f"({ayon_info['server_version']})",
+                info_widget,
+                self._dim_color,
+            ),
         )
-        value_label = QtWidgets.QLabel(ayon_core.version.__version__)
-        value_label.setTextInteractionFlags(
-            QtCore.Qt.TextSelectableByMouse
+        self._add_row(
+            info_layout,
+            "AYON Bundle:",
+            self._create_label(ayon_info["bundle_name"], info_widget),
+            self._create_bundle_mode_widget(
+                ayon_info["bundle_mode"], info_widget
+            ),
         )
-        info_layout.addWidget(
-            value_label, row, 1, 1, 1
+        self._add_row(
+            info_layout,
+            "AYON Username:",
+            self._create_label(username, info_widget),
+            self._create_label(
+                f"({user_info['level']})", info_widget, self._dim_color
+            ),
+        )
+        self._add_row(
+            info_layout,
+            "AYON Executable:",
+            self._create_label(ayon_info["executable"], info_widget),
+        )
+        self._add_row(
+            info_layout,
+            "AYON Launcher:",
+            self._create_label(
+                ayon_info["ayon_launcher_version"] or self.not_applicable,
+                info_widget,
+            ),
+            self._create_label(
+                f"({ayon_info['version_type']})",
+                info_widget,
+                self._dim_color,
+            ),
+        )
+        self._add_row(
+            info_layout,
+            "Python:",
+            self._create_label(ayon_info["python_version"], info_widget),
+            self._create_label(
+                f"({ayon_info['python_architecture']})",
+                info_widget,
+                self._dim_color,
+            ),
         )
         return info_widget

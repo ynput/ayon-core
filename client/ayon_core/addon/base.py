@@ -681,6 +681,28 @@ class AddonsManager:
             return addon
         return default
 
+    def get_addons_info(self) -> list[dict[str, str | None]]:
+        """Loaded and server version of each addon, sorted by name.
+
+        Includes 'core' and addons of the bundle that have no client code.
+
+        Returns:
+            list[dict[str, str | None]]: Addon 'name', loaded 'version' and
+                'server_version' from the bundle. 'version' is None when
+                the addon has no loaded client code.
+
+        """
+        return [
+            {
+                "name": row.name,
+                "version": None if row.server_addon else row.version,
+                "server_version": row.server_version,
+            }
+            for row in sorted(
+                self._report_by_name.values(), key=lambda row: row.name
+            )
+        ]
+
     def get_enabled_addons(self) -> list[AYONAddon]:
         """Enabled addons initialized by the manager.
 
