@@ -646,12 +646,12 @@ class ExtractThumbnail(pyblish.api.ContextPlugin):
         Args:
             src_path (str): path to source file
             dst_path (str): path to destination file
-            repre (dict): colorspace data from representation
-                keys:
-                    colorspace (str)
+            repre (dict): Representation whose 'colorspaceData' has keys:
+                    colorspace (str | None)
                     config (dict)
                     display (str | None)
                     view (str | None)
+                A display and view pair is the source, else the colorspace.
             thumbnail_def (ThumbnailDefinition): Thumbnail definition.
             anatomy (Anatomy): Current project Anatomy.
             review_layers (list[str]): List of reviewable layers.
