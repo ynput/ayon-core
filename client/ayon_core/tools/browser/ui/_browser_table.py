@@ -477,6 +477,8 @@ class BrowserTable(AYContainer):
         self._views_stack.setCurrentWidget(self._table)
         views_container = QtWidgets.QWidget(self)
         views_layout = QtWidgets.QGridLayout(views_container)
+        views_layout.setHorizontalSpacing(6)
+        views_layout.setVerticalSpacing(6)
         views_layout.setContentsMargins(0, 0, 0, 0)
         views_layout.addLayout(self._views_stack, 0, 0)
         views_layout.addWidget(self._empty_overlay, 0, 0)

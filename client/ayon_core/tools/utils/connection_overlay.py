@@ -316,6 +316,8 @@ class ConnectionOverlay(QtWidgets.QWidget):
         )
 
         main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.setContentsMargins(9, 9, 9, 9)
+        main_layout.setSpacing(6)
         main_layout.addStretch(1)
         main_layout.addWidget(logo_widget, 0, QtCore.Qt.AlignHCenter)
         main_layout.addSpacing(16)
