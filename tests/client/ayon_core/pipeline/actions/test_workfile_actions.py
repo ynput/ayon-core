@@ -1,6 +1,7 @@
 """Tests of workfile actions api."""
 from __future__ import annotations
 
+import os
 import sys
 from unittest import mock
 
@@ -389,7 +390,7 @@ def test_set_context(tmp_path):
     assert "Compositing" in result.message
 
 
-def test_create_new_workfile_with_context():
+def test_create_new_workfile_with_context(monkeypatch):
     class _Host(HostBase, IWorkfileHost):
         name = "testhost"
 
@@ -413,7 +414,9 @@ def test_create_new_workfile_with_context():
             self.calls = []
 
         def set_current_context(self, folder_entity, task_entity, **kwargs):
-            self.calls.append(("context", kwargs["reason"]))
+            self.calls.append(
+                ("context", kwargs["reason"], os.environ["AYON_WORKDIR"])
+            )
 
         def create_new_workfile(self, new_workfile_context):
             self.calls.append(("new", new_workfile_context))
@@ -424,6 +427,12 @@ def test_create_new_workfile_with_context():
         project_entity={"name": "test_project"},
         anatomy=mock.Mock(),
         project_settings={},
+    )
+    monkeypatch.delenv("AYON_WORKDIR", raising=False)
+    get_workdir = mock.Mock(return_value="/work/sh020/comp")
+    monkeypatch.setattr(
+        "ayon_core.pipeline.workfile.path_resolving.get_workdir",
+        get_workdir,
     )
 
     # Not supported unless the integration says so
@@ -438,7 +447,17 @@ def test_create_new_workfile_with_context():
         folder_entity, task_entity, prepared_data=prepared_data
     )
     assert [call[0] for call in host.calls] == ["context", "new"]
-    assert host.calls[0][1] == ContextChangeReason.workfile_new
+    assert host.calls[0][1:] == (
+        ContextChangeReason.workfile_new, "/work/sh020/comp"
+    )
+    get_workdir.assert_called_once_with(
+        prepared_data.project_entity,
+        folder_entity,
+        task_entity,
+        "testhost",
+        anatomy=prepared_data.anatomy,
+        project_settings=prepared_data.project_settings,
+    )
     new_workfile_context = host.calls[1][1]
     assert new_workfile_context.folder_entity is folder_entity
     assert new_workfile_context.task_entity is task_entity

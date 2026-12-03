@@ -1133,6 +1133,8 @@ class IWorkfileHost(AbstractHost):
                 for speed enhancements.
 
         """
+        from ayon_core.pipeline.workfile.path_resolving import get_workdir
+
         if not self.supports_new_workfile:
             raise NotImplementedError(
                 f"Host '{self.name}' does not support starting a new"
@@ -1145,6 +1147,17 @@ class IWorkfileHost(AbstractHost):
             task_entity,
             prepared_data=prepared_data,
         )
+
+        workdir = get_workdir(
+            new_workfile_context.project_entity,
+            folder_entity,
+            task_entity,
+            self.name,
+            anatomy=new_workfile_context.anatomy,
+            project_settings=new_workfile_context.project_settings,
+        )
+        # Set 'AYON_WORKDIR' environment variable
+        os.environ["AYON_WORKDIR"] = workdir
 
         if self.change_context_before_workfile_open:
             self.set_current_context(
