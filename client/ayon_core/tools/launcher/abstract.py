@@ -3,7 +3,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 import typing
-from typing import Optional, Any
+from typing import Optional, Any, Iterable
 
 from ayon_core.addon import AddonsManager
 from ayon_core.tools.common_models import (
@@ -113,11 +113,44 @@ class AbstractLauncherBackend(AbstractLauncherCommon):
         pass
 
     @abstractmethod
+    def get_app_executables_validity(
+        self, project_name: str, app_names: Iterable[str]
+    ) -> dict[str, bool | None]:
+        """Get validity of application executables on this machine.
+
+        Args:
+            project_name (str): Project name.
+            app_names (Iterable[str]): Full names of applications.
+
+        Returns:
+            dict[str, bool | None]: Validity by full application name.
+                'None' means unknown validity. Applications without known
+                validity may be missing.
+
+        """
+        pass
+
+    @abstractmethod
+    def get_app_host_icons(
+        self, project_name: str | None
+    ) -> dict[str, str]:
+        """Get icon urls of application hosts.
+
+        Args:
+            project_name (str | None): Project name.
+
+        Returns:
+            dict[str, str]: Icon url by host name.
+
+        """
+        pass
+
+    @abstractmethod
     def get_project_settings(self, project_name):
         """Project settings for current project.
 
         Args:
-            project_name (Optional[str]): Project name.
+            project_name (str | None): Project name.
 
         Returns:
             dict[str, Any]: Project settings.
