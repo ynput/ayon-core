@@ -101,7 +101,7 @@ class FoldersDialog(QtWidgets.QDialog):
         btns_layout.addWidget(cancel_btn)
 
         layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(9, 9, 9, 9)
+        layout.setContentsMargins(11, 11, 11, 11)
         layout.setSpacing(5)
         layout.addLayout(header_layout, 0)
         layout.addWidget(folders_widget, 1)
