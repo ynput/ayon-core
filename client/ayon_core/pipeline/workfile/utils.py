@@ -609,7 +609,7 @@ def save_next_version(
 
 
 def create_new_workfile(
-    new_workfile_context: Optional[NewWorkfileContext] = None,
+    new_workfile_context: NewWorkfileContext | None = None,
 ) -> None:
     """Start a new empty workfile in the host.
 
