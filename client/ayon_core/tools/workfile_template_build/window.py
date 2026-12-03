@@ -34,6 +34,7 @@ class WorkfileBuildPlaceholderDialog(QtWidgets.QDialog):
 
         content_widget = QtWidgets.QWidget(self)
         content_layout = QtWidgets.QVBoxLayout(content_widget)
+        content_layout.setSpacing(6)
         content_layout.setContentsMargins(0, 0, 0, 0)
 
         btns_widget = QtWidgets.QWidget(self)
@@ -45,12 +46,16 @@ class WorkfileBuildPlaceholderDialog(QtWidgets.QDialog):
         save_btn.setVisible(False)
 
         btns_layout = QtWidgets.QHBoxLayout(btns_widget)
+        btns_layout.setContentsMargins(9, 9, 9, 9)
+        btns_layout.setSpacing(6)
         btns_layout.addStretch(1)
         btns_layout.addWidget(create_btn, 0)
         btns_layout.addWidget(save_btn, 0)
         btns_layout.addWidget(close_btn, 0)
 
         main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.setContentsMargins(11, 11, 11, 11)
+        main_layout.setSpacing(6)
         main_layout.addWidget(plugins_combo, 0)
         main_layout.addWidget(content_widget, 1)
         main_layout.addWidget(btns_widget, 0)

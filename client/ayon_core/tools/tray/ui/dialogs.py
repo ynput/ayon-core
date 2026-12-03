@@ -78,6 +78,7 @@ class UpdateDialog(QtWidgets.QDialog):
         label_widget.setWordWrap(True)
 
         top_layout = QtWidgets.QHBoxLayout(top_widget)
+        top_layout.setContentsMargins(9, 9, 9, 9)
         top_layout.setSpacing(10)
         top_layout.addWidget(gift_icon_label, 0, QtCore.Qt.AlignCenter)
         top_layout.addWidget(label_widget, 1)
@@ -87,11 +88,15 @@ class UpdateDialog(QtWidgets.QDialog):
         restart_btn.setObjectName("TrayRestartButton")
 
         btns_layout = QtWidgets.QHBoxLayout()
+        btns_layout.setContentsMargins(0, 0, 0, 0)
+        btns_layout.setSpacing(6)
         btns_layout.addStretch(1)
         btns_layout.addWidget(ignore_btn, 0)
         btns_layout.addWidget(restart_btn, 0)
 
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(11, 11, 11, 11)
+        layout.setSpacing(6)
         layout.addWidget(top_widget, 0)
         layout.addStretch(1)
         layout.addLayout(btns_layout, 0)

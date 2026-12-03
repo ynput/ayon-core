@@ -756,7 +756,7 @@ class PublishReportViewerWindow(QtWidgets.QWidget):
         body.setStretchFactor(1, 65)
 
         layout = QtWidgets.QHBoxLayout(self)
-        layout.setContentsMargins(9, 9, 9, 9)
+        layout.setContentsMargins(11, 11, 11, 11)
         layout.setSpacing(6)
         layout.addWidget(body, 1)
 

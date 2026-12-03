@@ -115,6 +115,7 @@ class InfoWidget(QtWidgets.QWidget):
         info_text_widget.setReadOnly(True)
 
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(label_widget, 0)
         layout.addWidget(info_text_widget, 1)
