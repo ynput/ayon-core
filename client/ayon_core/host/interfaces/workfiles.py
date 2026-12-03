@@ -100,6 +100,46 @@ class NewWorkfileOptionalData(_WorkfileOptionalData):
     """Optional data to start a new workfile."""
     data_version = 1
 
+    def __init__(
+        self,
+        *,
+        project_entity: Optional[dict[str, Any]] = None,
+        anatomy: Optional["Anatomy"] = None,
+        project_settings: Optional[dict[str, Any]] = None,
+        workdir: Optional[str] = None,
+        **kwargs
+    ):
+        super().__init__(
+            project_entity=project_entity,
+            anatomy=anatomy,
+            project_settings=project_settings,
+            **kwargs
+        )
+        self.workdir = workdir
+
+    def get_workdir(
+        self,
+        project_entity: dict[str, Any],
+        folder_entity: dict[str, Any],
+        task_entity: dict[str, Any],
+        host_name: str,
+        anatomy: "Anatomy",
+        project_settings: dict[str, Any],
+    ) -> str:
+        """Fill workdir if not provided."""
+        from ayon_core.pipeline.workfile.path_resolving import get_workdir
+
+        if self.workdir is not None:
+            return self.workdir
+        return get_workdir(
+            project_entity,
+            folder_entity,
+            task_entity,
+            host_name,
+            anatomy=anatomy,
+            project_settings=project_settings,
+        )
+
 
 class ListWorkfilesOptionalData(_WorkfileOptionalData):
     """Optional data to list workfiles."""
@@ -368,6 +408,7 @@ class NewWorkfileContext:
     task_entity: dict[str, Any]
     anatomy: "Anatomy"
     project_settings: dict[str, Any]
+    workdir: str
 
 
 @dataclass
@@ -454,6 +495,7 @@ def get_new_workfile_context(
     project_name: str,
     folder_entity: dict[str, Any],
     task_entity: dict[str, Any],
+    host_name: str,
     prepared_data: Optional[NewWorkfileOptionalData],
 ) -> NewWorkfileContext:
     if prepared_data is None:
@@ -461,6 +503,14 @@ def get_new_workfile_context(
     (
         project_entity, anatomy, project_settings
     ) = prepared_data.get_project_data(project_name)
+    workdir = prepared_data.get_workdir(
+        project_entity,
+        folder_entity,
+        task_entity,
+        host_name,
+        anatomy,
+        project_settings,
+    )
     return NewWorkfileContext(
         data_version=prepared_data.data_version,
         project_name=project_name,
@@ -469,6 +519,7 @@ def get_new_workfile_context(
         task_entity=task_entity,
         anatomy=anatomy,
         project_settings=project_settings,
+        workdir=workdir,
     )
 
 
@@ -1145,8 +1196,6 @@ class IWorkfileHost(AbstractHost):
                 for speed enhancements.
 
         """
-        from ayon_core.pipeline.workfile.path_resolving import get_workdir
-
         if not self.supports_new_workfile:
             raise NotImplementedError(
                 f"Host '{self.name}' does not support starting a new"
@@ -1157,19 +1206,12 @@ class IWorkfileHost(AbstractHost):
             self.get_current_project_name(),
             folder_entity,
             task_entity,
+            host_name=self.name,
             prepared_data=prepared_data,
         )
 
-        workdir = get_workdir(
-            new_workfile_context.project_entity,
-            folder_entity,
-            task_entity,
-            self.name,
-            anatomy=new_workfile_context.anatomy,
-            project_settings=new_workfile_context.project_settings,
-        )
         # Set 'AYON_WORKDIR' environment variable
-        os.environ["AYON_WORKDIR"] = workdir
+        os.environ["AYON_WORKDIR"] = new_workfile_context.workdir
 
         if self.change_context_before_workfile_open:
             self.set_current_context(

@@ -636,7 +636,7 @@ def create_new_workfile(
             project_name, folder_entity["id"], context["task_name"]
         )
         new_workfile_context = get_new_workfile_context(
-            project_name, folder_entity, task_entity, None
+            project_name, folder_entity, task_entity, host.name, None
         )
 
     host.create_new_workfile_with_context(
@@ -646,6 +646,7 @@ def create_new_workfile(
             project_entity=new_workfile_context.project_entity,
             anatomy=new_workfile_context.anatomy,
             project_settings=new_workfile_context.project_settings,
+            workdir=new_workfile_context.workdir,
         ),
     )
 

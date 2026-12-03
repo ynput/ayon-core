@@ -462,6 +462,7 @@ def test_create_new_workfile_with_context(monkeypatch):
     assert new_workfile_context.folder_entity is folder_entity
     assert new_workfile_context.task_entity is task_entity
     assert new_workfile_context.project_entity == {"name": "test_project"}
+    assert new_workfile_context.workdir == "/work/sh020/comp"
 
     # Hosts storing context in the workfile get the context after
     host = _NewWorkfileHost()
@@ -470,6 +471,17 @@ def test_create_new_workfile_with_context(monkeypatch):
         folder_entity, task_entity, prepared_data=prepared_data
     )
     assert [call[0] for call in host.calls] == ["new", "context"]
+
+    # Prepared workdir is used as is
+    get_workdir.reset_mock()
+    prepared_data.workdir = "/custom/workdir"
+    host = _NewWorkfileHost()
+    host.create_new_workfile_with_context(
+        folder_entity, task_entity, prepared_data=prepared_data
+    )
+    get_workdir.assert_not_called()
+    assert host.calls[1][1].workdir == "/custom/workdir"
+    assert os.environ["AYON_WORKDIR"] == "/custom/workdir"
 
 
 def test_new_workfile(tmp_path):

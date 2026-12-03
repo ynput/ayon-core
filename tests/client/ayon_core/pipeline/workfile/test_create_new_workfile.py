@@ -39,6 +39,10 @@ def test_create_new_workfile_uses_current_context():
             return_value={"core": {}},
         ),
         mock.patch("ayon_core.pipeline.Anatomy", return_value=anatomy),
+        mock.patch(
+            "ayon_core.pipeline.workfile.path_resolving.get_workdir",
+            return_value="/work/sh020/comp",
+        ) as get_workdir,
     ):
         utils_api.get_folder_by_path.return_value = FOLDER_ENTITY
         utils_api.get_task_by_name.return_value = TASK_ENTITY
@@ -50,12 +54,21 @@ def test_create_new_workfile_uses_current_context():
     utils_api.get_task_by_name.assert_called_once_with(
         "test_project", "folder-1", "comp"
     )
+    get_workdir.assert_called_once_with(
+        {"name": "test_project"},
+        FOLDER_ENTITY,
+        TASK_ENTITY,
+        host.name,
+        anatomy=anatomy,
+        project_settings={"core": {}},
+    )
     args, kwargs = host.create_new_workfile_with_context.call_args
     assert args == (FOLDER_ENTITY, TASK_ENTITY)
     prepared_data = kwargs["prepared_data"]
     assert prepared_data.project_entity == {"name": "test_project"}
     assert prepared_data.anatomy is anatomy
     assert prepared_data.project_settings == {"core": {}}
+    assert prepared_data.workdir == "/work/sh020/comp"
 
 
 def test_create_new_workfile_with_passed_context():
@@ -68,6 +81,7 @@ def test_create_new_workfile_with_passed_context():
         task_entity=TASK_ENTITY,
         anatomy=mock.Mock(),
         project_settings={"core": {}},
+        workdir="/work/sh020/comp",
     )
     with (
         mock.patch(
@@ -90,3 +104,4 @@ def test_create_new_workfile_with_passed_context():
     assert prepared_data.project_settings is (
         new_workfile_context.project_settings
     )
+    assert prepared_data.workdir == new_workfile_context.workdir
