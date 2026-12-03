@@ -7,7 +7,7 @@ from unittest import mock
 import pytest
 
 from ayon_core.addon import IPluginPaths
-from ayon_core.host import HostBase, IWorkfileHost
+from ayon_core.host import ContextChangeReason, HostBase, IWorkfileHost
 from ayon_core.host.interfaces import NewWorkfileOptionalData
 from ayon_core.pipeline.actions import (
     WorkfileAreaType,
@@ -413,7 +413,7 @@ def test_create_new_workfile_with_context():
             self.calls = []
 
         def set_current_context(self, folder_entity, task_entity, **kwargs):
-            self.calls.append(("context", task_entity["name"]))
+            self.calls.append(("context", kwargs["reason"]))
 
         def create_new_workfile(self, new_workfile_context):
             self.calls.append(("new", new_workfile_context))
@@ -438,6 +438,7 @@ def test_create_new_workfile_with_context():
         folder_entity, task_entity, prepared_data=prepared_data
     )
     assert [call[0] for call in host.calls] == ["context", "new"]
+    assert host.calls[0][1] == ContextChangeReason.workfile_new
     new_workfile_context = host.calls[1][1]
     assert new_workfile_context.folder_entity is folder_entity
     assert new_workfile_context.task_entity is task_entity

@@ -1150,6 +1150,7 @@ class IWorkfileHost(AbstractHost):
             self.set_current_context(
                 folder_entity,
                 task_entity,
+                reason=ContextChangeReason.workfile_new,
                 project_entity=new_workfile_context.project_entity,
                 anatomy=new_workfile_context.anatomy,
             )
@@ -1160,6 +1161,7 @@ class IWorkfileHost(AbstractHost):
             self.set_current_context(
                 folder_entity,
                 task_entity,
+                reason=ContextChangeReason.workfile_new,
                 project_entity=new_workfile_context.project_entity,
                 anatomy=new_workfile_context.anatomy,
             )
