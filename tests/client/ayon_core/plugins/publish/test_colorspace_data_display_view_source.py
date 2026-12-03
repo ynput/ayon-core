@@ -160,7 +160,8 @@ def test_thumbnail_source(colorspace_data, expected):
         kwargs["source_view"],
     ) == expected
     # The target is the display and view of the representation when both
-    #   are set, else the thumbnail defaults (none here)
+    #   are set, else the thumbnail defaults, which for 'ThumbnailDef()' are
+    #   a colorspace and no display and view
     assert (kwargs["target_display"], kwargs["target_view"]) == (
         expected[1],
         expected[2],
