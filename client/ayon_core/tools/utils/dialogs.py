@@ -97,7 +97,7 @@ class ScrollMessageBox(QtWidgets.QDialog):
         btn_box.accepted.connect(self.accept)
 
         if cancelable:
-            btn_box.reject.connect(self.reject)
+            btn_box.rejected.connect(self.reject)
 
         btn = QtWidgets.QPushButton("Copy to clipboard")
         btn.clicked.connect(self._on_copy_click)
