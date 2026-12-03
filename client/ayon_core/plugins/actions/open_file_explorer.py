@@ -22,7 +22,17 @@ class OpenTaskPath(LauncherAction):
     def process(self, selection, **kwargs):
         from qtpy import QtCore, QtWidgets
 
-        path = self._get_workdir(selection)
+        anatomy = Anatomy(
+            selection.project_name,
+            project_entity=selection.project_entity
+        )
+        path = None
+        if selection.is_workfile_selected:
+            path = self._get_workfile_dir(selection, anatomy)
+
+        if not path:
+            path = self._get_workdir(selection, anatomy)
+
         if not path:
             return
 
@@ -53,17 +63,37 @@ class OpenTaskPath(LauncherAction):
             path = path.split(field, 1)[0]
         return path
 
-    def _get_workdir(self, selection):
+    def _get_workfile_dir(self, selection, anatomy):
+        """Directory of the selected workfile if it exists.
+
+        Returns:
+            Optional[str]: Existing directory of the workfile, or None.
+
+        """
+        workfile_entity = selection.workfile_entity
+        if not workfile_entity or not workfile_entity.get("path"):
+            return None
+
+        try:
+            workfile_path = anatomy.fill_root(workfile_entity["path"])
+        except Exception:
+            self.log.warning(
+                "Failed to fill root for workfile path", exc_info=True
+            )
+            return None
+
+        workfile_dir = os.path.dirname(os.path.normpath(workfile_path))
+        if os.path.isdir(workfile_dir):
+            return workfile_dir
+        return None
+
+    def _get_workdir(self, selection, anatomy):
         data = get_template_data(
             selection.project_entity,
             selection.folder_entity,
             selection.task_entity
         )
 
-        anatomy = Anatomy(
-            selection.project_name,
-            project_entity=selection.project_entity
-        )
         workdir = anatomy.get_template_item(
             "work", "default", "folder"
         ).format(data)

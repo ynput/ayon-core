@@ -1568,7 +1568,8 @@ def oiio_color_convert(
             (must follow format of 'input_path', eg. single file or
              sequence in 'file.FRAMESTART-FRAMEEND#.ext', `output.1-3#.tif`)
         config_path (str): path to OCIO config file
-        source_colorspace (str): ocio valid color space of source files
+        source_colorspace (Optional[str]): ocio valid color space of source
+            files. Required unless source_display and source_view are set.
         source_display (str, optional): name for source display-referred
             reference space (ocio valid). If provided, source_view must also be
             provided, and source_colorspace will be ignored
