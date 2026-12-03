@@ -944,6 +944,7 @@ class FoldersWidget(QtWidgets.QWidget):
         )
 
         main_layout = QtWidgets.QHBoxLayout(self)
+        main_layout.setSpacing(6)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.addWidget(folders_view, 1)
 

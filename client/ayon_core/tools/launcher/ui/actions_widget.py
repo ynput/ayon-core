@@ -519,6 +519,7 @@ class ActionMenuPopup(QtWidgets.QWidget):
         wrapper.setGraphicsEffect(effect)
 
         bg_layout = QtWidgets.QVBoxLayout(bg_frame)
+        bg_layout.setSpacing(6)
         bg_layout.setContentsMargins(sh_l, sh_t, sh_r, sh_b)
         bg_layout.addWidget(wrapper)
 
