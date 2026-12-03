@@ -1,6 +1,8 @@
 import os
 from string import Formatter
 
+import ayon_api
+
 from ayon_core.lib import open_in_file_browser
 from ayon_core.pipeline import (
     Anatomy,
@@ -28,7 +30,12 @@ class OpenTaskPath(LauncherAction):
         )
         path = None
         if selection.is_workfile_selected:
-            path = self._get_workfile_dir(selection, anatomy)
+            path = self._get_workfile_dir(
+                selection.workfile_entity, anatomy
+            )
+
+        if not path and selection.is_task_selected:
+            path = self._get_last_workfile_dir(selection, anatomy)
 
         if not path:
             path = self._get_workdir(selection, anatomy)
@@ -63,14 +70,48 @@ class OpenTaskPath(LauncherAction):
             path = path.split(field, 1)[0]
         return path
 
-    def _get_workfile_dir(self, selection, anatomy):
-        """Directory of the selected workfile if it exists.
+    def _get_last_workfile_dir(self, selection, anatomy):
+        """Directory of the last updated workfile of the selected task.
+
+        Workfiles are checked from the most recently updated and the first
+        one with an existing directory is used.
+
+        Returns:
+            Optional[str]: Existing directory of a workfile, or None.
+
+        """
+        workfile_entities = list(ayon_api.get_workfiles_info(
+            selection.project_name,
+            task_ids={selection.task_id},
+            fields={"id", "path", "updatedAt"},
+        ))
+        workfile_entities.sort(
+            key=lambda entity: entity.get("updatedAt") or "",
+            reverse=True,
+        )
+        checked_dirs = set()
+        for workfile_entity in workfile_entities:
+            workfile_dir = self._get_workfile_dir(
+                workfile_entity, anatomy, checked_dirs
+            )
+            if workfile_dir:
+                return workfile_dir
+        return None
+
+    def _get_workfile_dir(self, workfile_entity, anatomy, checked_dirs=None):
+        """Directory of the workfile if it exists.
+
+        Args:
+            workfile_entity (Optional[dict[str, Any]]): Workfile entity.
+            anatomy (Anatomy): Project anatomy.
+            checked_dirs (Optional[set[str]]): Directories that were already
+                checked and do not exist. Directories that do not exist are
+                added to it.
 
         Returns:
             Optional[str]: Existing directory of the workfile, or None.
 
         """
-        workfile_entity = selection.workfile_entity
         if not workfile_entity or not workfile_entity.get("path"):
             return None
 
@@ -83,6 +124,11 @@ class OpenTaskPath(LauncherAction):
             return None
 
         workfile_dir = os.path.dirname(os.path.normpath(workfile_path))
+        if checked_dirs is not None:
+            if workfile_dir in checked_dirs:
+                return None
+            checked_dirs.add(workfile_dir)
+
         if os.path.isdir(workfile_dir):
             return workfile_dir
         return None
