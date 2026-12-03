@@ -747,6 +747,7 @@ class ProjectsCombobox(QtWidgets.QWidget):
         combobox_delegate.set_thumbnails_painter(thumbnails_painter)
 
         main_layout = QtWidgets.QHBoxLayout(self)
+        main_layout.setSpacing(6)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.addWidget(projects_combobox, 1)
 
@@ -988,6 +989,7 @@ class ProjectsWidget(QtWidgets.QWidget):
         projects_view.setModel(projects_proxy_model)
 
         main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.setSpacing(6)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.addWidget(projects_view, 1)
 

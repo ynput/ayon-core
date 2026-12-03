@@ -1696,7 +1696,7 @@ class DetailsPopup(QtWidgets.QDialog):
         super().__init__(parent)
         self.setWindowTitle("Report Details")
         layout = QtWidgets.QHBoxLayout(self)
-        layout.setContentsMargins(9, 9, 9, 9)
+        layout.setContentsMargins(11, 11, 11, 11)
         layout.setSpacing(6)
 
         self._center_widget = center_widget

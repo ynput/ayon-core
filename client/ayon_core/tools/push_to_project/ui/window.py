@@ -138,12 +138,14 @@ class ErrorDetailDialog(QtWidgets.QDialog):
         close_btn = QtWidgets.QPushButton("Close", btns_widget)
 
         btns_layout = QtWidgets.QHBoxLayout(btns_widget)
+        btns_layout.setSpacing(6)
         btns_layout.setContentsMargins(0, 0, 0, 0)
         btns_layout.addStretch(1)
         btns_layout.addWidget(copy_btn, 0)
         btns_layout.addWidget(close_btn, 0)
 
         main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.setSpacing(6)
         main_layout.setContentsMargins(10, 10, 10, 10)
         main_layout.addWidget(title_label, 0)
         main_layout.addWidget(sep_1, 0)
@@ -213,6 +215,7 @@ class PushToContextSelectWindow(QtWidgets.QWidget):
         )
 
         header_layout = QtWidgets.QHBoxLayout(header_widget)
+        header_layout.setSpacing(6)
         header_layout.setContentsMargins(0, 0, 0, 0)
         header_layout.addWidget(header_label, 1)
 
@@ -238,6 +241,7 @@ class PushToContextSelectWindow(QtWidgets.QWidget):
         library_filter_layout = QtWidgets.QHBoxLayout(
             library_filter_widget
         )
+        library_filter_layout.setSpacing(6)
         library_filter_layout.setContentsMargins(0, 0, 0, 0)
         library_filter_layout.addWidget(library_only_label, 0)
         library_filter_layout.addWidget(library_only_checkbox, 0)
@@ -254,6 +258,7 @@ class PushToContextSelectWindow(QtWidgets.QWidget):
         context_splitter.addWidget(tasks_widget)
 
         context_layout = QtWidgets.QVBoxLayout(context_widget)
+        context_layout.setSpacing(6)
         context_layout.setContentsMargins(0, 0, 0, 0)
         context_layout.addWidget(projects_combobox, 0)
         context_layout.addWidget(library_filter_widget, 0)
@@ -280,6 +285,16 @@ class PushToContextSelectWindow(QtWidgets.QWidget):
         comment_input.setPlaceholderText("< Publish comment >")
 
         inputs_layout = QtWidgets.QFormLayout(inputs_widget)
+        inputs_layout.setHorizontalSpacing(6)
+        inputs_layout.setVerticalSpacing(6)
+        # Explicit policies, macOS style defaults differ
+        inputs_layout.setFieldGrowthPolicy(
+            QtWidgets.QFormLayout.AllNonFixedFieldsGrow
+        )
+        inputs_layout.setLabelAlignment(QtCore.Qt.AlignLeft)
+        inputs_layout.setFormAlignment(
+            QtCore.Qt.AlignLeft | QtCore.Qt.AlignTop
+        )
         inputs_layout.setContentsMargins(0, 0, 0, 0)
         inputs_layout.addRow("Create new folder", new_folder_checkbox)
         inputs_layout.addRow("New folder name", folder_name_input)
@@ -343,6 +358,7 @@ class PushToContextSelectWindow(QtWidgets.QWidget):
         )
 
         sources_layout = QtWidgets.QVBoxLayout(sources_widget)
+        sources_layout.setSpacing(6)
         sources_layout.setContentsMargins(0, 0, 0, 0)
         sources_layout.addWidget(sources_list, 1)
 
@@ -350,6 +366,8 @@ class PushToContextSelectWindow(QtWidgets.QWidget):
         sep_1 = SeparatorWidget(parent=main_context_widget)
         sep_2 = SeparatorWidget(parent=main_context_widget)
         main_context_layout = QtWidgets.QVBoxLayout(main_context_widget)
+        main_context_layout.setContentsMargins(9, 9, 9, 9)
+        main_context_layout.setSpacing(6)
         main_context_layout.addWidget(header_widget, 0)
         main_context_layout.addWidget(sep_0, 0)
         main_context_layout.addWidget(main_splitter, 1)
@@ -410,6 +428,8 @@ class PushToContextSelectWindow(QtWidgets.QWidget):
         overlay_btns_layout.addStretch(1)
 
         overlay_layout = QtWidgets.QVBoxLayout(overlay_widget)
+        overlay_layout.setContentsMargins(9, 9, 9, 9)
+        overlay_layout.setSpacing(6)
         overlay_layout.addWidget(overlay_label, 0)
         overlay_layout.addWidget(overlay_btns_widget, 0)
         overlay_layout.setAlignment(QtCore.Qt.AlignCenter)
