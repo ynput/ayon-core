@@ -709,15 +709,11 @@ class ExtractThumbnail(pyblish.api.ContextPlugin):
             repre_display = repre_view = None
 
         # Source is either display + view pair or colorspace
-        source_colorspace = colorspace_data.get("colorspace")
-        source_display = repre_display
-        source_view = repre_view
-        if source_display and source_view:
-            source_colorspace = None
-        else:
-            source_display = source_view = None
+        source_colorspace = None
+        if not repre_display:
+            source_colorspace = colorspace_data.get("colorspace")
             if not source_colorspace:
-                self.log.debug(
+                log.debug(
                     "Representation colorspace data has neither colorspace"
                     " nor display and view."
                 )
@@ -729,8 +725,8 @@ class ExtractThumbnail(pyblish.api.ContextPlugin):
                 dst_path,
                 ocio_config_path,
                 source_colorspace,
-                source_display=source_display,
-                source_view=source_view,
+                source_display=repre_display,
+                source_view=repre_view,
                 target_display=repre_display or oiio_default_display,
                 target_view=repre_view or oiio_default_view,
                 target_colorspace=oiio_default_colorspace,
