@@ -13,10 +13,9 @@ from ayon_core.lib import (
     Logger,
     get_local_site_id,
     StringTemplate,
-    CacheItem,
     NestedCacheItem,
 )
-from ayon_core.addon import AddonsManager
+from ayon_core.addon import get_addons_manager
 
 from .exceptions import RootCombinationError, ProjectNotSet
 from .roots import AnatomyRoots
@@ -420,7 +419,6 @@ class BaseAnatomy(object):
 
 class Anatomy(BaseAnatomy):
     _project_cache = NestedCacheItem(lifetime=10)
-    _sitesync_addon_cache = CacheItem(lifetime=60)
     _default_site_id_cache = NestedCacheItem(lifetime=60)
     _root_overrides_cache = NestedCacheItem(2, lifetime=60)
 
@@ -453,12 +451,7 @@ class Anatomy(BaseAnatomy):
 
     @classmethod
     def get_sitesync_addon(cls):
-        if not cls._sitesync_addon_cache.is_valid:
-            manager = AddonsManager()
-            cls._sitesync_addon_cache.update_data(
-                manager.get_enabled_addon("sitesync")
-            )
-        return cls._sitesync_addon_cache.get_data()
+        return get_addons_manager().get_enabled_addon("sitesync")
 
     @classmethod
     def _get_studio_roots_overrides(cls, project_name):
