@@ -164,6 +164,23 @@ def test_notice_without_increment_and_save(qtbot, notice, workfile):
     save_next_version.assert_not_called()
 
 
+def test_notice_offers_increment_and_save_of_workfile_opened_later(
+    qtbot, notice
+):
+    """Task was claimed before the application did open the workfile.
+
+    E.g. Blender opens the workfile of the launch after the host is
+    installed.
+    """
+    show, save_next_version = notice
+    dialog = show("C:/work/sh010/sh010_anim_v001.ma", notice_workfile=None)
+    assert _get_visible_buttons(dialog) == ["Increment and save", "OK"]
+    dialog.close()
+    qtbot.waitUntil(
+        lambda: notifier_module._notice_dialog is None, timeout=5000
+    )
+
+
 def test_notice_of_other_workfile_without_increment_and_save(qtbot, notice):
     """Notice context is not the current workfile of the application.
 

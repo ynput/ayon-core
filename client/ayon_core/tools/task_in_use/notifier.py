@@ -27,15 +27,23 @@ def _can_increment_and_save(notice: TaskInUseNotice) -> bool:
 
     The workfile of the notice context must be the current workfile, so
     'save_next_version' saves a new version of the right workfile, e.g.
-    in applications that have opened more workfiles.
+    in applications that have opened more workfiles. The context does not
+    have a workfile if the task was claimed before the application did
+    open it, e.g. Blender opens the workfile of the launch after the host
+    is installed, then the current workfile is used.
     """
-    if not notice.is_workfile_in_use():
-        return False
     host = registered_host()
     if not isinstance(host, IWorkfileHost):
         return False
     current = os.path.basename(host.get_current_workfile() or "").lower()
-    return current == (notice.context.get_workfile_filename() or "").lower()
+    if not current:
+        return False
+    notice_workfile = notice.context.get_workfile_filename()
+    if notice_workfile and notice_workfile.lower() != current:
+        return False
+    return any(
+        (item.workfile or "").lower() == current for item in notice.items
+    )
 
 
 def _save_next_version() -> None:
