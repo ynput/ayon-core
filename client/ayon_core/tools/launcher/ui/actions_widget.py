@@ -52,6 +52,12 @@ def _variant_label_sort_getter(action_item):
     return action_item.variant_label or ""
 
 
+def _get_action_tooltip(label: str, description: str | None) -> str:
+    if description:
+        return f"{label}\n{description}"
+    return label
+
+
 # --- Replacement for QAction for action variants ---
 class LauncherSettingsLabel(QtWidgets.QWidget):
     _settings_icon = None
@@ -305,8 +311,10 @@ class ActionsQtModel(QtGui.QStandardItemModel):
             if is_group:
                 has_configs = False
                 label = action_item.label
+                tooltip = label
             else:
                 label = action_item.full_label
+                tooltip = _get_action_tooltip(label, action_item.description)
                 has_configs = bool(action_item.config_fields)
 
             item = self._items_by_id.get(action_item.identifier)
@@ -317,7 +325,7 @@ class ActionsQtModel(QtGui.QStandardItemModel):
 
             item.setFlags(QtCore.Qt.ItemIsEnabled)
             item.setData(label, QtCore.Qt.DisplayRole)
-            item.setData(label, QtCore.Qt.ToolTipRole)
+            item.setData(tooltip, QtCore.Qt.ToolTipRole)
             item.setData(icon, QtCore.Qt.DecorationRole)
             item.setData(is_group, ACTION_IS_GROUP_ROLE)
             item.setData(has_configs, ACTION_HAS_CONFIGS_ROLE)
@@ -402,7 +410,12 @@ class ActionMenuPopupModel(QtGui.QStandardItemModel):
             item = QtGui.QStandardItem()
             item.setFlags(QtCore.Qt.ItemIsEnabled)
             item.setData(action_item.variant_label, QtCore.Qt.DisplayRole)
-            item.setData(action_item.full_label, QtCore.Qt.ToolTipRole)
+            item.setData(
+                _get_action_tooltip(
+                    action_item.full_label, action_item.description
+                ),
+                QtCore.Qt.ToolTipRole
+            )
             item.setData(icon, QtCore.Qt.DecorationRole)
             item.setData(action_item.identifier, ACTION_ID_ROLE)
             item.setData(
