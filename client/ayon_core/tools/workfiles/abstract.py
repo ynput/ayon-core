@@ -1107,20 +1107,23 @@ class AbstractWorkfilesFrontend(AbstractWorkfilesCommon):
         pass
 
     @abstractmethod
-    def get_task_in_use_sessions(self, task_id: str) -> list[TaskUsageItem]:
-        """Sessions of other running applications working on a task.
+    def get_tasks_in_use_sessions(
+        self, project_name: str, task_ids: list[str]
+    ) -> dict[str, list[TaskUsageItem]]:
+        """Sessions of other running applications working on tasks.
 
-        Used to show which workfiles of the task are in use. Does a request
+        Used to show which tasks and workfiles are in use. Does a request
         to the server, so the method should not be called from the main
         thread.
 
         Args:
-            task_id (str): Task id.
+            project_name (str): Project name.
+            task_ids (list[str]): Task ids.
 
         Returns:
-            list[TaskUsageItem]: Sessions working on the task. Empty list
-                if task in-use tracking is not used in the project or is
-                not supported by the server.
+            dict[str, list[TaskUsageItem]]: Sessions by task id, tasks
+                without sessions are not included. Empty if task in-use
+                tracking is not used in the project.
 
         """
         pass

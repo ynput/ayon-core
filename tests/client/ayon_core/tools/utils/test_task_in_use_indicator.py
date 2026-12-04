@@ -12,9 +12,9 @@ from ayon_core.pipeline.workfile.task_usage import (  # noqa: E402
 )
 from ayon_core.tools.utils import task_in_use_indicator  # noqa: E402
 from ayon_core.tools.utils.task_in_use_indicator import (  # noqa: E402
-    OTHER_USER_COLOR,
-    SAME_USER_COLOR,
+    IN_USE_COLOR,
     TaskInUseIndicator,
+    TasksInUseIndicator,
     group_items_by_workfile,
     is_in_use_by_user,
 )
@@ -85,7 +85,12 @@ def indicator(qtbot, monkeypatch):
         name_item.setData(username, USERNAME_ROLE)
         model.appendRow([name_item, QtGui.QStandardItem(username)])
     view.setModel(model)
-    return TaskInUseIndicator(view, 1, USERNAME_ROLE), model, requests
+    indicator = TaskInUseIndicator(view, USERNAME_ROLE)
+    # Avatars are not downloaded in tests
+    monkeypatch.setattr(
+        indicator._avatar_cache, "pixmap", lambda *args: None
+    )
+    return indicator, model, requests
 
 
 def test_indicator_requests_in_background(indicator, qtbot):
@@ -157,21 +162,155 @@ def test_indicator_failed_fetch_function(indicator, qtbot):
     assert requests[0].function() is None
 
 
-def test_indicator_ring_color(indicator):
+def test_indicator_badge_in_first_column(indicator):
     indicator, model, _ = indicator
-    indicator._items_by_filename = {
-        "sh010_anim_v001.ma": [_item("a", "artist1", "sh010_anim_v001.ma")],
-        "sh010_anim_v002.ma": [_item("b", "artist2", "sh010_anim_v002.ma")],
+    indicator._items_by_key = {
+        "sh010_anim_v001.ma": [_item("a", "artist2", "sh010_anim_v001.ma")],
     }
-    colors = []
-    indicator._get_ring_pixmap = lambda icon, color: (
-        colors.append(color) or QtGui.QPixmap(4, 4)
+    view = indicator._view
+    option = _option(view, "sh010_anim_v001.ma", 400)
+    assert indicator.get_reserved_width(option, model.index(0, 0)) > 0
+    assert indicator.get_reserved_width(option, model.index(0, 1)) == 0
+    assert indicator.get_reserved_width(option, model.index(1, 0)) == 0
+
+
+def test_indicator_popup_note(indicator):
+    indicator, model, _ = indicator
+    index = model.index(0, 1)
+    author_session = _item("a", "artist1", "sh010_anim_v001.ma")
+    other_session = _item("b", "artist2", "sh010_anim_v001.ma")
+    assert indicator._get_popup_note(index, [author_session]) is None
+    assert "artist1" in indicator._get_popup_note(index, [other_session])
+
+
+@pytest.fixture
+def tasks_indicator(qtbot, monkeypatch):
+    """Tasks indicator on a view with 2 tasks, without server requests."""
+    requests = []
+
+    class _TaskQueue:
+        def clear_context_tasks(self, context_id):
+            pass
+
+        def enqueue(self, task):
+            requests.append(task)
+
+    monkeypatch.setattr(
+        task_in_use_indicator, "get_task_queue", lambda: _TaskQueue()
     )
-    pixmap = QtGui.QPixmap(20, 20)
-    pixmap.fill(QtCore.Qt.black)
-    for row in range(2):
-        option = QtWidgets.QStyleOptionViewItem()
-        option.icon = QtGui.QIcon(pixmap)
-        indicator.decorate_avatar(option, model.index(row, 1))
-    # Workfile opened by its author, workfile opened by other user
-    assert colors == [SAME_USER_COLOR, OTHER_USER_COLOR]
+
+    view = QtWidgets.QTreeView()
+    qtbot.addWidget(view)
+    model = QtGui.QStandardItemModel()
+    for task_id in ("task-1", "task-2"):
+        item = QtGui.QStandardItem(task_id)
+        item.setData(task_id, TASK_ID_ROLE)
+        model.appendRow(item)
+    view.setModel(model)
+    indicator = TasksInUseIndicator(view, TASK_ID_ROLE)
+    # Avatars are not downloaded in tests
+    monkeypatch.setattr(
+        indicator._avatar_cache, "pixmap", lambda *args: None
+    )
+    return indicator, model, requests
+
+
+TASK_ID_ROLE = QtCore.Qt.UserRole + 2
+
+
+def _option(view, text, width):
+    option = QtWidgets.QStyleOptionViewItem()
+    option.rect = QtCore.QRect(0, 0, width, 24)
+    option.text = text
+    option.fontMetrics = view.fontMetrics()
+    return option
+
+
+def test_tasks_indicator_sessions_by_task(tasks_indicator, qtbot):
+    indicator, model, requests = tasks_indicator
+    first = _item("a", "artist1", None)
+    second = _item("b", "artist2", "sh010_anim_v001.ma")
+    # Second session of the same user
+    third = _item("c", "artist1", "sh010_anim_v002.ma")
+
+    indicator.set_context(
+        "folder-1",
+        lambda: {"task-2": [first, second, third]},
+    )
+    qtbot.waitUntil(lambda: len(requests) == 1, timeout=2000)
+    requests[0].callback(requests[0].function())
+
+    assert indicator.get_sessions(model.index(0, 0)) == []
+    assert indicator.get_sessions(model.index(1, 0)) == [
+        first, second, third
+    ]
+    # Each user only once
+    assert indicator._get_users(model.index(1, 0)) == [
+        ("artist1", "artist1"), ("artist2", "artist2")
+    ]
+    option = _option(indicator._view, "task", 400)
+    assert indicator.get_reserved_width(option, model.index(0, 0)) == 0
+    assert indicator.get_reserved_width(option, model.index(1, 0)) > 0
+
+
+def test_tasks_indicator_badge_grows_with_space(tasks_indicator):
+    indicator, model, _ = tasks_indicator
+    users = [("artist1", "Jane Doe"), ("artist2", "artist2")]
+    view = indicator._view
+    compact = indicator.badge_height + 2 * indicator.margin
+
+    wide_option = _option(view, "comp", 400)
+    assert indicator._get_badge_text(wide_option, users, 0) == "Jane +1"
+    assert indicator._get_badge_text(wide_option, users[:1], 0) == "Jane"
+
+    # Long task name, the badge shows only the avatar
+    narrow_option = _option(view, "compositing_and_cleanup", 160)
+    assert indicator._get_badge_text(narrow_option, users, 0) is None
+    # Width kept free for other content counts
+    wide_width = indicator._get_badge_width("Jane +1") + 2 * indicator.margin
+    assert indicator._get_badge_text(
+        wide_option, users, 400 - wide_width
+    ) is None
+
+    indicator._items_by_key = {
+        "task-1": [_item("a", "artist1", None), _item("b", "artist2", None)]
+    }
+    index = model.index(0, 0)
+    assert indicator.get_reserved_width(wide_option, index) == (
+        indicator._get_badge_width("artist1 +1") + 2 * indicator.margin
+    )
+    assert indicator.get_reserved_width(narrow_option, index) == compact
+
+
+def test_tasks_indicator_paint(tasks_indicator):
+    indicator, model, _ = tasks_indicator
+    indicator._items_by_key = {
+        "task-1": [_item("a", "artist1", None)],
+    }
+    index = model.index(0, 0)
+    view = indicator._view
+
+    image = QtGui.QImage(300, 24, QtGui.QImage.Format_ARGB32)
+    image.fill(QtCore.Qt.transparent)
+    painter = QtGui.QPainter(image)
+    # Long text, the badge is compact, left of 30 pixels of other content
+    option = _option(view, "x" * 200, 300)
+    indicator.paint(painter, option, index, 30)
+    indicator.paint(painter, option, model.index(1, 0), 30)
+    painter.end()
+
+    # Popup is shown where the badge was painted
+    popup_rect = indicator._painted_rects[indicator._get_key(index)]
+    assert popup_rect.right() == 300 - 1 - 30 - indicator.margin
+    assert popup_rect.width() == indicator.badge_height
+    assert indicator._get_key(model.index(1, 0)) not in (
+        indicator._painted_rects
+    )
+    # Dot on top right of the avatar, cut out of the badge
+    dot_center = QtCore.QPoint(
+        popup_rect.right() - indicator.dot_size // 2 + 1,
+        popup_rect.top() + indicator.dot_size // 2,
+    )
+    assert image.pixelColor(dot_center).name() == IN_USE_COLOR
+    assert image.pixelColor(popup_rect.center()).alpha() > 0
+    assert image.pixelColor(5, 12).alpha() == 0

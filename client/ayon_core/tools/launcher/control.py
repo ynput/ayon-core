@@ -237,13 +237,13 @@ class BaseLauncherController(
             task_id,
         )
 
-    def get_task_in_use_sessions(
+    def get_tasks_in_use_sessions(
         self,
         project_name: str,
-        task_id: str,
-    ) -> list[TaskUsageItem]:
-        return self._workfiles_model.get_task_in_use_sessions(
-            project_name, task_id
+        task_ids: list[str],
+    ) -> dict[str, list[TaskUsageItem]]:
+        return self._workfiles_model.get_tasks_in_use_sessions(
+            project_name, task_ids
         )
 
     def get_user_items_by_name(
