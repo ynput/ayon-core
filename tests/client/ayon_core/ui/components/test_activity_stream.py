@@ -5,15 +5,22 @@ from __future__ import annotations
 from qtpy import QtWidgets
 
 from ayon_core.ui.components.activity_stream import AYActivityStream
-from ayon_core.ui.components.comment import AYPublish, AYStatusChange
+from ayon_core.ui.components.comment import (
+    AYPublish,
+    AYStatusChange,
+    get_attachment_label,
+)
 from ayon_core.ui.data_models import (
     ActivityCategory,
     CommentModel,
+    FileModel,
+    ProjectData,
     StatusChangeModel,
     User,
     VersionPublishModel,
     relative_date,
 )
+from ayon_core.ui.utils import process_activity_data
 
 STATUSES = [
     {
@@ -578,6 +585,67 @@ def test_lazy_attachments_are_refreshed_by_file_id(
     assert attachment._thumb_path == str(image_path)
     assert attachment.image_path == str(image_path)
     assert not stream.refresh_attachment("unknown", "demo")
+
+
+def test_attachment_label_uses_filename_without_frame() -> None:
+    file_model = FileModel(
+        id="file1",
+        mime="image/png",
+        filename="puppy.jpg",
+    )
+
+    assert get_attachment_label(file_model) == "puppy.jpg"
+    assert (
+        get_attachment_label(
+            FileModel(
+                id="file2",
+                mime="image/png",
+                frame=10,
+                start_frame=1001,
+                filename="frame.png",
+            )
+        )
+        == "10"
+    )
+    assert (
+        get_attachment_label(
+            FileModel(
+                id="file3",
+                mime="image/png",
+                frame=10,
+                start_frame=0,
+                filename="frame.png",
+            )
+        )
+        == "10"
+    )
+
+
+def test_activity_parser_preserves_attachment_filename() -> None:
+    activities = process_activity_data(
+        {
+            "project": {
+                "activities": [
+                    {
+                        "activityId": "comment",
+                        "activityType": "comment",
+                        "activityData": {},
+                        "body": "See the attachment",
+                        "files": [
+                            {
+                                "id": "file1",
+                                "mime": "image/png",
+                                "name": "puppy.jpg",
+                            }
+                        ],
+                    }
+                ]
+            }
+        },
+        ProjectData.not_set(),
+    )
+
+    assert activities[0].files[0].filename == "puppy.jpg"
 
 
 def test_page_is_shown_instead_of_the_feed(qtbot) -> None:
