@@ -80,6 +80,15 @@ EXIT_TIMEOUT_SECONDS = 3.0
 _acknowledged_session_ids: dict[str, set[str]] = {}
 
 
+class AddonNotFoundError(RuntimeError):
+    """Addon with task in-use endpoints is not in the bundle.
+
+    Raised when a request is sent without PowerPack in the bundle. Use
+    'is_task_usage_enabled_in_project' first, it is enabled only when
+    PowerPack is in the bundle.
+    """
+
+
 @dataclass
 class TaskUsageSettings:
     """Task in-use settings for a context.
@@ -328,7 +337,7 @@ def _get_session_id() -> str:
 def _get_addon_version() -> str:
     version = get_studio_addon_versions().get(POWERPACK_ADDON_NAME)
     if not version:
-        raise RuntimeError(
+        raise AddonNotFoundError(
             f"Addon '{POWERPACK_ADDON_NAME}' is not in the bundle."
         )
     return version

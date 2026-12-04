@@ -970,7 +970,7 @@ def test_endpoint(monkeypatch):
     monkeypatch.setattr(
         task_usage, "get_studio_addon_versions", lambda: {"core": "1.0.0"}
     )
-    with pytest.raises(RuntimeError):
+    with pytest.raises(task_usage.AddonNotFoundError):
         task_usage._get_endpoint("my_project")
 
 
