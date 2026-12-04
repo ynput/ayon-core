@@ -9,7 +9,10 @@ from ayon_core.ui.components.task_queue import AsyncTask, get_task_queue
 from qtpy import QtCore, QtGui, QtWidgets
 
 from ayon_core.lib import Logger
-from ayon_core.tools.browser.ui.actions_utils import show_actions_menu
+from ayon_core.tools.browser.ui.actions_utils import (
+    show_actions_menu,
+    sort_indexes_by_view_order,
+)
 from ayon_core.tools.browser.ui.browser_controller import (
     BrowserWidgetController,
 )
@@ -213,12 +216,20 @@ class BrowserWidget(AYContainer):
         return None
 
     def _get_selected_rows(self) -> list[dict[str, Any]]:
-        """Return row data of the rows selected in the active view."""
+        """Return row data of the rows selected in the active view.
+
+        The rows are in the order the view lists them.
+        """
         selection_model = self._table.active_view.selectionModel()
+        # The card view selects only the first column of a row, so
+        #   'selectedRows()' would return nothing there
+        indexes = [
+            proxy_idx
+            for proxy_idx in selection_model.selectedIndexes()
+            if proxy_idx.column() == 0
+        ]
         rows: list[dict[str, Any]] = []
-        for proxy_idx in selection_model.selectedIndexes():
-            if proxy_idx.column() != 0:
-                continue
+        for proxy_idx in sort_indexes_by_view_order(indexes):
             row_dict = proxy_idx.data(QtCore.Qt.ItemDataRole.UserRole)
             if row_dict:
                 rows.append(row_dict)
@@ -269,7 +280,7 @@ class BrowserWidget(AYContainer):
 
     def _get_group_version_ids(
         self, group_rows: list[dict[str, Any]]
-    ) -> set[str] | None:
+    ) -> list[str] | None:
         """Return the version ids listed under group headers.
 
         Groups with all their versions loaded in the table use those,
@@ -284,7 +295,8 @@ class BrowserWidget(AYContainer):
             Version ids of the groups, or ``None`` when cancelled or the
             query failed.
         """
-        version_ids: set[str] = set()
+        # Ordered set
+        version_ids: dict[str, None] = {}
         query_group_ids: list[str] = []
         unknown_count = False
         query_count = 0
@@ -295,7 +307,7 @@ class BrowserWidget(AYContainer):
                 for child_row in child_rows:
                     version_id = self._get_row_version_id(child_row)
                     if version_id:
-                        version_ids.add(version_id)
+                        version_ids[version_id] = None
                 continue
             child_count = row_dict.get("child_count")
             if child_count is None:
@@ -320,9 +332,9 @@ class BrowserWidget(AYContainer):
             )
             try:
                 for group_id in query_group_ids:
-                    version_ids |= self._controller.get_group_version_ids(
-                        group_id
-                    )
+                    version_ids.update(dict.fromkeys(
+                        self._controller.get_group_version_ids(group_id)
+                    ))
             except Exception:
                 log.warning(
                     "Failed to query versions of groups", exc_info=True
@@ -341,7 +353,7 @@ class BrowserWidget(AYContainer):
             and not self._confirm_group_versions(len(version_ids))
         ):
             return None
-        return version_ids
+        return list(version_ids)
 
     def _get_selected_product_ids(self) -> set[str]:
         """Return product IDs of the rows selected in the active view.
@@ -447,7 +459,8 @@ class BrowserWidget(AYContainer):
         project_name = self._controller.current_project
         global_point = self._table.active_view.viewport().mapToGlobal(pos)
 
-        version_ids: set[str] = set()
+        # Ordered set, actions run in the order the view lists the rows
+        version_ids: dict[str, None] = {}
         group_rows: list[dict[str, Any]] = []
         for row_dict in self._get_selected_rows():
             if self._is_versions_group_row(row_dict):
@@ -455,13 +468,13 @@ class BrowserWidget(AYContainer):
                 continue
             version_id = self._get_row_version_id(row_dict)
             if version_id:
-                version_ids.add(version_id)
+                version_ids[version_id] = None
 
         if project_name and group_rows:
             group_version_ids = self._get_group_version_ids(group_rows)
             if group_version_ids is None:
                 return
-            version_ids |= group_version_ids
+            version_ids.update(dict.fromkeys(group_version_ids))
 
         if not version_ids or not project_name:
             log.debug("No version ids or project name")
@@ -469,7 +482,7 @@ class BrowserWidget(AYContainer):
 
         action_items = self._controller.get_action_items(
             project_name,
-            version_ids,
+            set(version_ids),
             "version",
             loaders_grouping=self._controller.loaders_grouping,
         )
@@ -491,7 +504,7 @@ class BrowserWidget(AYContainer):
         self._controller.trigger_action_item(
             identifier=action_item.identifier,
             project_name=project_name,
-            selected_ids=version_ids,
+            selected_ids=list(version_ids),
             selected_entity_type="version",
             data=action_item.data,
             options=options,

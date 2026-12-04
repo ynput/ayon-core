@@ -15,7 +15,7 @@ from ayon_core.tools.browser.columns import (
     BrowserColumnProvider,
     BrowserFilter,
 )
-from ayon_core.tools.browser.ui import browser_controller
+from ayon_core.tools.browser.ui import browser_controller, browser_widget
 from ayon_core.tools.browser.ui._browser_table import BrowserTable
 from ayon_core.tools.browser.ui.browser_controller import (
     BrowserWidgetController,
@@ -170,7 +170,7 @@ def test_group_version_ids_follow_all_pages(connection) -> None:
         f"grp:{GROUP_BY_STATUS_KEY}:Approved"
     )
 
-    assert version_ids == {f"v{idx}" for idx in range(5)}
+    assert version_ids == [f"v{idx}" for idx in range(5)]
     assert [call["after"] for call in connection.calls] == [None, "2", "4"]
     variables = connection.calls[0]
     assert variables["folderIds"] == ["folder_a"]
@@ -205,7 +205,7 @@ def test_unknown_product_group_does_not_query(connection) -> None:
         f"grp:{GROUP_BY_PRODUCT_KEY}:renderMain"
     )
 
-    assert version_ids == set()
+    assert version_ids == []
     assert connection.calls == []
 
 
@@ -215,7 +215,7 @@ def test_group_without_versions_does_not_query(connection) -> None:
     # The group of versions without a value, of an unknown axis.
     version_ids = controller.get_group_version_ids("grp:attr:unknown")
 
-    assert version_ids == set()
+    assert version_ids == []
     assert connection.calls == []
 
 
@@ -252,7 +252,7 @@ def test_group_version_ids_skip_providers_without_filter(connection) -> None:
         f"grp:{GROUP_BY_STATUS_KEY}:Approved"
     )
 
-    assert version_ids == {f"v{idx}" for idx in range(5)}
+    assert version_ids == [f"v{idx}" for idx in range(5)]
     assert provider.enriched == []
 
 
@@ -266,7 +266,7 @@ def test_group_version_ids_apply_provider_filters(connection) -> None:
         f"grp:{GROUP_BY_STATUS_KEY}:Approved"
     )
 
-    assert version_ids == {"v1", "v4"}
+    assert version_ids == ["v1", "v4"]
     # Each page of ids is checked by the provider as version rows.
     assert provider.enriched == [
         [
@@ -315,7 +315,7 @@ def test_group_version_ids_query_fields_providers_need(connection) -> None:
     )
 
     # Rows with the status are queried, so the provider can filter.
-    assert version_ids == {"v1", "v3"}
+    assert version_ids == ["v1", "v3"]
     assert set(connection.queries) == {"versions_query:status"}
 
 
@@ -416,3 +416,55 @@ def test_table_child_rows_leave_out_filtered_rows(qtbot) -> None:
     # Only the children the table's filter shows.
     assert [row["id"] for row in rows] == ["v1", "v3"]
     assert BrowserTable.get_all_child_rows(table, "grp:missing") is None
+
+
+class WidgetStub:
+    """Just enough of the Browser widget to show its context menu."""
+
+    BrowserWidget = browser_widget.BrowserWidget
+    _get_row_version_id = staticmethod(BrowserWidget._get_row_version_id)
+    _is_versions_group_row = staticmethod(
+        BrowserWidget._is_versions_group_row
+    )
+    _get_group_version_ids = BrowserWidget._get_group_version_ids
+    _on_context_menu = BrowserWidget._on_context_menu
+    group_versions_confirm_limit = BrowserWidget.group_versions_confirm_limit
+
+
+def test_context_menu_runs_versions_in_view_order(monkeypatch) -> None:
+    group_id = f"grp:{GROUP_BY_STATUS_KEY}:Approved"
+    triggered = {}
+    widget = WidgetStub()
+    widget._controller = SimpleNamespace(
+        current_project="project",
+        loaders_grouping=None,
+        get_action_items=lambda *args, **kwargs: ["action"],
+        get_group_version_ids=lambda group_id: ["v5", "v2"],
+        trigger_action_item=lambda **kwargs: triggered.update(kwargs),
+    )
+    widget._table = SimpleNamespace(
+        active_view=SimpleNamespace(
+            viewport=lambda: SimpleNamespace(mapToGlobal=lambda pos: pos)
+        ),
+        # The versions of the group header are not loaded
+        get_all_child_rows=lambda group_id: None,
+    )
+    # Selected rows, in the order the view lists them
+    widget._get_selected_rows = lambda: [
+        {"id": "v3"},
+        {"id": group_id, "child_count": 2},
+        {"id": "v2"},
+        {"id": "v1"},
+    ]
+    monkeypatch.setattr(
+        browser_widget,
+        "show_actions_menu",
+        lambda *args: (
+            SimpleNamespace(identifier="action", data={}), {}, None
+        ),
+    )
+
+    widget._on_context_menu(None)
+
+    # Versions of group headers follow the selected rows, each once
+    assert triggered["selected_ids"] == ["v3", "v2", "v1", "v5"]

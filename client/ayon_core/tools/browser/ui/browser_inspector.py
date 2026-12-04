@@ -14,7 +14,10 @@ from ayon_core.ui.image_cache import ImageCache
 from qtpy import QtCore, QtGui, QtWidgets, shiboken
 
 from ayon_core.tools.browser.abstract import LoadersGrouping, RepreItem
-from ayon_core.tools.browser.ui.actions_utils import show_actions_menu
+from ayon_core.tools.browser.ui.actions_utils import (
+    show_actions_menu,
+    sort_indexes_by_view_order,
+)
 from ayon_core.tools.browser.ui.browser_controller import (
     BrowserWidgetController,
 )
@@ -556,11 +559,13 @@ class Representations(AYContainer):
     def _on_project_change(self, project_name: str) -> None:
         self._current_project_name = project_name
 
-    def _get_selected_ids(self) -> set[str]:
-        selected_ids = set()
-        for midx in self._table.selectedIndexes():
-            if midx.column() > 0:
-                continue
+    def _get_selected_ids(self) -> list[str]:
+        """Return the selected representation ids in view order."""
+        # Ordered set
+        selected_ids: dict[str, None] = {}
+        for midx in sort_indexes_by_view_order(
+            self._table.selectionModel().selectedRows()
+        ):
             user_data = midx.data(QtCore.Qt.ItemDataRole.UserRole) or {}
             if user_data.get("is_group", False):
                 # If this is a group row, include all its children.
@@ -570,11 +575,11 @@ class Representations(AYContainer):
                     child_user_data = (
                         child_idx.data(QtCore.Qt.ItemDataRole.UserRole) or {}
                     )
-                    selected_ids.add(child_user_data.get("id", ""))
+                    selected_ids[child_user_data.get("id", "")] = None
             else:
-                selected_ids.add(user_data.get("id", ""))
-        selected_ids.discard("")
-        return selected_ids
+                selected_ids[user_data.get("id", "")] = None
+        selected_ids.pop("", None)
+        return list(selected_ids)
 
     def _on_context_menu(self, pos: QtCore.QPoint) -> None:
         selected_ids = self._get_selected_ids()
@@ -582,7 +587,7 @@ class Representations(AYContainer):
         #   list in a submenu per loader
         action_items = self._controller.get_action_items(
             self._current_project_name,
-            selected_ids,
+            set(selected_ids),
             "representation",
             LoadersGrouping.UNGROUPED,
         )
