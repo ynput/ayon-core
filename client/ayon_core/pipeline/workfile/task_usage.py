@@ -344,8 +344,10 @@ def _get_addon_version() -> str:
 
 
 def _get_endpoint(project_name: str, *subpaths: str) -> str:
-    # NOTE 'ayon_api.get_addon_endpoint' can't be used, it fails when
-    #   subpaths are passed
+    # TODO: Use 'ayon_api.get_addon_endpoint' once 'package.py' requires
+    #   AYON launcher 1.6.3 or newer. The function fails when subpaths are
+    #   passed in 'ayon_api' 1.0.11 to 1.2.21, fixed in 1.2.22 by
+    #   ynput/ayon-python-api#342, launcher 1.6.3 is the first with it.
     return "/".join((
         "addons", POWERPACK_ADDON_NAME, _get_addon_version(),
         "projects", project_name, "taskInUse",
