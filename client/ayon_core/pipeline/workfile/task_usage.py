@@ -336,6 +336,10 @@ def _get_session_id() -> str:
 
 def _get_addon_version() -> str:
     version = get_studio_addon_versions().get(POWERPACK_ADDON_NAME)
+    # Requests are sent only for an enabled profile from PowerPack settings,
+    #   and the settings and addon versions come from the same bundle. Only
+    #   a direct call that skips 'is_task_usage_enabled_in_project' gets
+    #   here, fail clearly instead of requesting an invalid endpoint.
     if not version:
         raise AddonNotFoundError(
             f"Addon '{POWERPACK_ADDON_NAME}' is not in the bundle."
