@@ -895,8 +895,14 @@ class ExtractReview(pyblish.api.InstancePlugin):
             ])
 
         # Change output's duration and start point if should not contain
-        # handles
-        if temp_data.without_handles and temp_data.handles_are_set:
+        # handles or if a video is made from an image sequence
+        if (
+            (temp_data.without_handles and temp_data.handles_are_set)
+            or (
+                temp_data.input_is_sequence
+                and not temp_data.output_is_sequence
+            )
+        ):
             # Set output duration in seconds
             ffmpeg_output_args.extend([
                 "-t", "{:0.10}".format(duration_seconds)
