@@ -307,6 +307,10 @@ class PublisherWindow(QtWidgets.QDialog):
             "create.model.reset", self._on_create_model_reset
         )
         controller.register_event_callback(
+            "create.model.unsaved.changes.changed",
+            self._on_unsaved_changes_changed
+        )
+        controller.register_event_callback(
             "create.context.added.instance",
             self._event_callback_validate_instances
         )
@@ -421,6 +425,7 @@ class PublisherWindow(QtWidgets.QDialog):
 
         self._create_context_valid: bool = True
         self._blocked_by_crashed_paths: bool = False
+        self._has_unsaved_changes: bool = False
 
         self._error_messages_to_show = collections.deque()
         self._errors_dialog_message_timer = errors_dialog_message_timer
@@ -511,11 +516,12 @@ class PublisherWindow(QtWidgets.QDialog):
         self._update_create_overlay_size()
 
     def closeEvent(self, event) -> None:
+        if not self._handle_unsaved_changes_on_close():
+            event.ignore()
+            return
+
         self._window_is_visible = False
         self._uninstall_app_event_listener()
-        # TODO capture changes and ask user if wants to save changes on close
-        if not self._controller.host_context_has_changed():
-            self._save_changes(False)
         self._comment_input.setText("")  # clear comment
         self._reset_on_show = True
         self._controller.clear_thumbnail_temp_dir_path()
@@ -667,6 +673,46 @@ class PublisherWindow(QtWidgets.QDialog):
             QtWidgets.QMessageBox.Save | QtWidgets.QMessageBox.Cancel
         )
         return result == QtWidgets.QMessageBox.Save
+
+    def _handle_unsaved_changes_on_close(self) -> bool:
+        """Ask user what to do with unsaved changes when window is closing.
+
+        Changes are not saved when host context did change since last
+            reset, to avoid storing them to a different workfile.
+
+        Returns:
+            bool: Window can be closed.
+
+        """
+        if (
+            not self.isVisible()
+            or self._controller.host_context_has_changed()
+            or not self._controller.has_unsaved_changes()
+        ):
+            return True
+
+        # Changes can't be made in Create tab during publishing, keep them
+        #   and don't bother user with a dialog
+        if self._controller.publish_has_started():
+            self._save_changes(False)
+            return True
+
+        result = QtWidgets.QMessageBox.question(
+            self,
+            "Unsaved changes",
+            "There are unsaved changes in Publisher.\n\n"
+            "Do you want to save them before closing?",
+            (
+                QtWidgets.QMessageBox.Save
+                | QtWidgets.QMessageBox.Discard
+                | QtWidgets.QMessageBox.Cancel
+            ),
+            QtWidgets.QMessageBox.Save
+        )
+        if result == QtWidgets.QMessageBox.Save:
+            # Keep window opened if save failed so user can see the error
+            return self._save_changes(False)
+        return result == QtWidgets.QMessageBox.Discard
 
     def _save_changes(self, explicit_save: bool) -> bool:
         """Save changes of Creation part.
@@ -951,9 +997,7 @@ class PublisherWindow(QtWidgets.QDialog):
             not self._blocked_by_crashed_paths
             and self._create_context_valid
         )
-        save_enabled = not self._blocked_by_crashed_paths
-
-        self._save_btn.setEnabled(save_enabled)
+        self._update_save_btn_state()
         self._reset_btn.setEnabled(True)
         self._stop_btn.setEnabled(False)
         self._validate_btn.setEnabled(enabled)
@@ -1059,6 +1103,16 @@ class PublisherWindow(QtWidgets.QDialog):
                 all_valid = True
 
         self._set_create_context_valid(bool(all_valid))
+
+    def _update_save_btn_state(self) -> None:
+        self._save_btn.setEnabled(
+            not self._blocked_by_crashed_paths
+            and self._has_unsaved_changes
+        )
+
+    def _on_unsaved_changes_changed(self, event) -> None:
+        self._has_unsaved_changes = event["has_unsaved_changes"]
+        self._update_save_btn_state()
 
     def _on_create_model_reset(self) -> None:
         self._validate_create_instances()

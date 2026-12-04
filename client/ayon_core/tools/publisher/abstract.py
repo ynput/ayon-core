@@ -438,6 +438,19 @@ class AbstractPublisherCommon(ABC):
         pass
 
     @abstractmethod
+    def has_unsaved_changes(self) -> bool:
+        """Creation phase values changed since last reset or save.
+
+        Event 'create.model.unsaved.changes.changed' is emitted when
+            the state changes.
+
+        Returns:
+            bool: There are unsaved changes.
+
+        """
+        pass
+
+    @abstractmethod
     def reset(self, force: bool = False) -> None:
         """Reset whole controller.
 
