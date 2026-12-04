@@ -2105,6 +2105,7 @@ DEFAULT_PUBLISH_VALUES = {
             "harmony",
             "hiero",
             "houdini",
+            "max",
             "maya",
             "nuke",
             "photoshop",
