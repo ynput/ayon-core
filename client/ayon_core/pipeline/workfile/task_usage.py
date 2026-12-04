@@ -555,6 +555,7 @@ class TaskInUseNotice:
     data, so the host can pass it to another process that shows it.
 
     Attributes:
+        project_name (str): Project of the claimed task.
         task_id (str): Id of the claimed task.
         context (TaskUsageContext): Context of the application that
             claimed the task.
@@ -562,6 +563,7 @@ class TaskInUseNotice:
             the task.
 
     """
+    project_name: str
     task_id: str
     context: TaskUsageContext
     items: list[TaskUsageItem]
@@ -576,6 +578,7 @@ class TaskInUseNotice:
 
     def to_data(self) -> dict[str, Any]:
         return {
+            "project_name": self.project_name,
             "task_id": self.task_id,
             "context": self.context.to_data(),
             "items": [item.to_data() for item in self.items],
@@ -584,6 +587,7 @@ class TaskInUseNotice:
     @classmethod
     def from_data(cls, data: dict[str, Any]) -> TaskInUseNotice:
         return cls(
+            project_name=data["project_name"],
             task_id=data["task_id"],
             context=TaskUsageContext.from_data(data["context"]),
             items=[
@@ -913,7 +917,12 @@ class TaskUsageTracker:
         )
         if other_items:
             self._notify(
-                TaskInUseNotice(context.task_id, host_context, other_items)
+                TaskInUseNotice(
+                    context.project_name,
+                    context.task_id,
+                    host_context,
+                    other_items,
+                )
             )
 
     def _notify(self, notice: TaskInUseNotice) -> None:

@@ -961,6 +961,7 @@ def test_tracker_notifies_about_task_of_host_context(
     ]
     _sync(tracker)
     (notice,) = host.notices
+    assert notice.project_name == "project"
     assert notice.task_id == "in-use"
     assert notice.context == _context("in-use", "/path/sh010_anim_v001.ma")
     assert notice.is_workfile_in_use()
@@ -1016,6 +1017,7 @@ def test_workfile_host_default_implementation(monkeypatch):
 
 def test_notice_data_roundtrip():
     notice = task_usage.TaskInUseNotice(
+        "project",
         "task-id",
         _context("anim", "/path/sh010_anim_v002.ma"),
         [_item("other-user", username="artist2")],

@@ -24,6 +24,7 @@ _PLACEHOLDER = object()
 
 def _notice(workfile: str | None = None) -> TaskInUseNotice:
     return TaskInUseNotice(
+        "project",
         "task-id",
         TaskUsageContext("project", "/shots/sh010", "anim", workfile),
         _items(),
