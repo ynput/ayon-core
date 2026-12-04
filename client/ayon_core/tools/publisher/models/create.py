@@ -498,6 +498,8 @@ class CreateModel:
         )
         # State flags to prevent executing method which is already in progress
         self._creator_items = None
+        # Values did change since last reset or save
+        self._has_unsaved_changes = False
 
     @property
     def log(self) -> logging.Logger:
@@ -541,6 +543,15 @@ class CreateModel:
     def host_context_has_changed(self) -> bool:
         return self._create_context.context_has_changed
 
+    def has_unsaved_changes(self) -> bool:
+        """Values changed since last reset or save.
+
+        Returns:
+            bool: There are unsaved changes.
+
+        """
+        return self._has_unsaved_changes
+
     def reset(self):
         self._create_context.reset_preparation()
 
@@ -552,6 +563,7 @@ class CreateModel:
         self._creator_items = None
 
         self._reset_instances()
+        self._set_has_unsaved_changes(False)
 
         self._emit_event("create.model.reset")
 
@@ -853,6 +865,7 @@ class CreateModel:
 
         try:
             self._create_context.save_changes()
+            self._set_has_unsaved_changes(False)
             if show_message:
                 self._controller.emit_card_message("Saved changes..")
             return True
@@ -1084,6 +1097,19 @@ class CreateModel:
     ):
         self._controller.emit_event(topic, data, CREATE_EVENT_SOURCE)
 
+    def _set_has_unsaved_changes(self, has_changes: bool) -> None:
+        # Changes can't be saved if host is not valid
+        if not self._create_context.host_is_valid:
+            has_changes = False
+
+        if has_changes is self._has_unsaved_changes:
+            return
+        self._has_unsaved_changes = has_changes
+        self._emit_event(
+            "create.model.unsaved.changes.changed",
+            {"has_unsaved_changes": has_changes},
+        )
+
     def _get_current_project_settings(self) -> Dict[str, Any]:
         """Current project settings.
 
@@ -1271,6 +1297,7 @@ class CreateModel:
         )
 
     def _cc_value_changed(self, event):
+        self._set_has_unsaved_changes(True)
         if event.source == CREATE_EVENT_SOURCE:
             return
 

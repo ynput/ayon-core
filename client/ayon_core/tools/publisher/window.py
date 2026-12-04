@@ -307,6 +307,10 @@ class PublisherWindow(QtWidgets.QDialog):
             "create.model.reset", self._on_create_model_reset
         )
         controller.register_event_callback(
+            "create.model.unsaved.changes.changed",
+            self._on_unsaved_changes_changed
+        )
+        controller.register_event_callback(
             "create.context.added.instance",
             self._event_callback_validate_instances
         )
@@ -511,11 +515,9 @@ class PublisherWindow(QtWidgets.QDialog):
         self._update_create_overlay_size()
 
     def closeEvent(self, event) -> None:
+        self._save_changes_on_close()
         self._window_is_visible = False
         self._uninstall_app_event_listener()
-        # TODO capture changes and ask user if wants to save changes on close
-        if not self._controller.host_context_has_changed():
-            self._save_changes(False)
         self._comment_input.setText("")  # clear comment
         self._reset_on_show = True
         self._controller.clear_thumbnail_temp_dir_path()
@@ -667,6 +669,43 @@ class PublisherWindow(QtWidgets.QDialog):
             QtWidgets.QMessageBox.Save | QtWidgets.QMessageBox.Cancel
         )
         return result == QtWidgets.QMessageBox.Save
+
+    def _save_changes_on_close(self) -> None:
+        """Ask user if unsaved changes should be saved on window close.
+
+        Window is closed in any case, changes are saved only if user
+            confirms it. Changes are not saved when host context did change
+            since last reset, to avoid storing them to a different workfile.
+
+        """
+        if (
+            not self.isVisible()
+            or self._controller.host_context_has_changed()
+            or not self._controller.has_unsaved_changes()
+        ):
+            return
+
+        # Changes can't be made in Create tab during publishing, keep them
+        #   and don't bother user with a dialog
+        if self._controller.publish_has_started():
+            self._save_changes(False)
+            return
+
+        dialog = QtWidgets.QMessageBox(
+            QtWidgets.QMessageBox.Question,
+            "Unsaved changes",
+            (
+                "There are unsaved changes in Publisher.\n\n"
+                "Do you want to save them before closing?"
+            ),
+            QtWidgets.QMessageBox.Save | QtWidgets.QMessageBox.Discard,
+            self
+        )
+        dialog.setDefaultButton(QtWidgets.QMessageBox.Save)
+        # Closing the dialog does not save changes
+        dialog.setEscapeButton(QtWidgets.QMessageBox.Discard)
+        if dialog.exec_() == QtWidgets.QMessageBox.Save:
+            self._save_changes(False)
 
     def _save_changes(self, explicit_save: bool) -> bool:
         """Save changes of Creation part.
@@ -1059,6 +1098,9 @@ class PublisherWindow(QtWidgets.QDialog):
                 all_valid = True
 
         self._set_create_context_valid(bool(all_valid))
+
+    def _on_unsaved_changes_changed(self, event) -> None:
+        self._save_btn.set_highlighted(event["has_unsaved_changes"])
 
     def _on_create_model_reset(self) -> None:
         self._validate_create_instances()
