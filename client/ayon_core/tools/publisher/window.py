@@ -803,6 +803,8 @@ class PublisherWindow(QtWidgets.QDialog):
             self._install_app_event_listener()
         else:
             self._uninstall_app_event_listener()
+            self._help_dialog.close()
+        self._help_btn.setVisible(is_create)
         self._create_overlay_button.set_visible(is_create)
 
     def _on_context_or_active_change(self) -> None:
