@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import logging
 import os
-import typing
 
 from qtpy import QtWidgets, QtCore
 
@@ -11,13 +10,10 @@ from ayon_core.host import IWorkfileHost
 from ayon_core.pipeline import registered_host
 from ayon_core.pipeline.workfile import save_next_version
 from ayon_core.pipeline.workfile.task_usage import (
-    register_task_in_use_notice_callback,
+    TaskInUseNotice,
 )
 
 from .dialog import TaskInUseDialog
-
-if typing.TYPE_CHECKING:
-    from ayon_core.pipeline.workfile.task_usage import TaskUsageItem
 
 log = logging.getLogger(__name__)
 
@@ -26,15 +22,20 @@ log = logging.getLogger(__name__)
 _notice_dialog: TaskInUseDialog | None = None
 
 
-def _is_current_workfile_in_use(items: list[TaskUsageItem]) -> bool:
-    """Other user has opened the workfile opened in the application."""
+def _can_increment_and_save(notice: TaskInUseNotice) -> bool:
+    """Other user has opened the current workfile of the application.
+
+    The workfile of the notice context must be the current workfile, so
+    'save_next_version' saves a new version of the right workfile, e.g.
+    in applications that have opened more workfiles.
+    """
+    if not notice.is_workfile_in_use():
+        return False
     host = registered_host()
     if not isinstance(host, IWorkfileHost):
         return False
-    filename = os.path.basename(host.get_current_workfile() or "").lower()
-    return bool(filename) and any(
-        (item.workfile or "").lower() == filename for item in items
-    )
+    current = os.path.basename(host.get_current_workfile() or "").lower()
+    return current == (notice.context.get_workfile_filename() or "").lower()
 
 
 def _save_next_version() -> None:
@@ -50,7 +51,7 @@ def _save_next_version() -> None:
 
 
 def show_task_in_use_notice(
-    items: list[TaskUsageItem],
+    notice: TaskInUseNotice,
     delay: int = 1000,
 ) -> None:
     """Inform user that other users are working on the current task.
@@ -63,7 +64,7 @@ def show_task_in_use_notice(
     user can save a new version of the workfile.
 
     Args:
-        items (list[TaskUsageItem]): Sessions of other users working on
+        notice (TaskInUseNotice): Sessions of other users working on
             the task.
         delay (int): Delay in milliseconds before the dialog is shown.
 
@@ -88,9 +89,9 @@ def show_task_in_use_notice(
         if _notice_dialog is not None:
             _notice_dialog.close()
         dialog = TaskInUseDialog(
-            items,
+            notice.items,
             notice_only=True,
-            increment_and_save=_is_current_workfile_in_use(items),
+            increment_and_save=_can_increment_and_save(notice),
         )
         dialog.setWindowFlag(QtCore.Qt.WindowStaysOnTopHint, True)
         # The notice does not keep the application running when its main
@@ -105,11 +106,11 @@ def show_task_in_use_notice(
     QtCore.QTimer.singleShot(delay, _show)
 
 
-class TaskInUseNotifier(QtCore.QObject):
+class _TaskInUseNotifier(QtCore.QObject):
     """Show notices about task in use requested from other threads.
 
     Task in-use tracking does requests to the server in a background
-    thread, where UI can't be shown. The sessions are passed with a queued
+    thread, where UI can't be shown. The notice is passed with a queued
     signal to the thread of this object, which should be the thread of Qt
     application. The notice is shown when the event loop of the
     application is processed.
@@ -122,43 +123,46 @@ class TaskInUseNotifier(QtCore.QObject):
             self._on_notice_request, QtCore.Qt.QueuedConnection
         )
 
-    def request_notice(self, items: list[TaskUsageItem]) -> None:
+    def request_notice(self, notice: TaskInUseNotice) -> None:
         """Request to show a notice, can be called from any thread."""
-        self._notice_requested.emit(items)
+        self._notice_requested.emit(notice)
 
-    def _on_notice_request(self, items: list[TaskUsageItem]) -> None:
+    def _on_notice_request(self, notice: TaskInUseNotice) -> None:
         try:
-            show_task_in_use_notice(items)
+            show_task_in_use_notice(notice)
         except Exception:
             log.warning("Failed to show task in-use notice.", exc_info=True)
 
 
-_notifier = None
+_notifier: _TaskInUseNotifier | None = None
 
 
-def install_task_in_use_notifier() -> TaskInUseNotifier:
-    """Show notices of task in-use tracking in the application.
+def request_task_in_use_notice(notice: TaskInUseNotice) -> bool:
+    """Show a notice in Qt UI of the application.
 
-    Is called by host integrations based on Qt, e.g. in 'install' of the
-    host, so the notice can be shown when the tracking is started.
+    Default way how 'IWorkfileHost.show_task_in_use_notice' shows the
+    notice. Can be called from any thread, the notice is shown in the
+    thread of Qt application when its event loop is processed.
 
-    Must be called from the main thread of the application, the notices
-    are shown in the thread of Qt application.
+    Args:
+        notice (TaskInUseNotice): Notice to show.
 
     Returns:
-        TaskInUseNotifier: Object that is showing the notices.
+        bool: The notice will be shown. False if the application does not
+            have Qt UI.
 
     """
     global _notifier
 
-    if _notifier is not None:
-        return _notifier
+    app = QtWidgets.QApplication.instance()
+    # 'QCoreApplication' is returned in applications without UI
+    if not isinstance(app, QtWidgets.QApplication):
+        return False
 
-    notifier = TaskInUseNotifier()
-    app = QtCore.QCoreApplication.instance()
-    if app is not None and notifier.thread() is not app.thread():
-        notifier.moveToThread(app.thread())
-
-    register_task_in_use_notice_callback(notifier.request_notice)
-    _notifier = notifier
-    return notifier
+    if _notifier is None:
+        notifier = _TaskInUseNotifier()
+        if notifier.thread() is not app.thread():
+            notifier.moveToThread(app.thread())
+        _notifier = notifier
+    _notifier.request_notice(notice)
+    return True

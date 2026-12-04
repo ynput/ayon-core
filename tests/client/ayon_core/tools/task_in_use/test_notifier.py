@@ -12,11 +12,22 @@ from qtpy import QtCore, QtWidgets  # noqa: E402
 
 from ayon_core.host import IWorkfileHost  # noqa: E402
 
-from ayon_core.pipeline.workfile import task_usage  # noqa: E402
 from ayon_core.pipeline.workfile.task_usage import (  # noqa: E402
+    TaskInUseNotice,
+    TaskUsageContext,
     TaskUsageItem,
 )
 from ayon_core.tools.task_in_use import notifier as notifier_module  # noqa: E402, E501
+
+_PLACEHOLDER = object()
+
+
+def _notice(workfile: str | None = None) -> TaskInUseNotice:
+    return TaskInUseNotice(
+        "task-id",
+        TaskUsageContext("project", "/shots/sh010", "anim", workfile),
+        _items(),
+    )
 
 
 def _items() -> list[TaskUsageItem]:
@@ -39,10 +50,10 @@ def shown(monkeypatch):
     """Calls of the function that shows the notice."""
     calls = []
 
-    def _show_task_in_use_notice(items, delay=1000):
+    def _show_task_in_use_notice(notice, delay=1000):
         calls.append({
             "thread": QtCore.QThread.currentThread(),
-            "items": items,
+            "notice": notice,
         })
 
     monkeypatch.setattr(
@@ -54,10 +65,10 @@ def shown(monkeypatch):
 def test_notice_is_shown_in_thread_of_notifier(qtbot, shown):
     """Notice requested from other thread is not shown in that thread."""
     calls = shown
-    notifier = notifier_module.TaskInUseNotifier()
-    items = _items()
+    notifier = notifier_module._TaskInUseNotifier()
+    notice = _notice()
 
-    thread = threading.Thread(target=notifier.request_notice, args=(items,))
+    thread = threading.Thread(target=notifier.request_notice, args=(notice,))
     thread.start()
     thread.join(5)
     # Nothing is shown until the event loop is processed
@@ -67,12 +78,12 @@ def test_notice_is_shown_in_thread_of_notifier(qtbot, shown):
     (call,) = calls
     assert call["thread"] is notifier.thread()
     assert call["thread"] is QtCore.QThread.currentThread()
-    assert call["items"] == items
+    assert call["notice"] == notice
 
 
 def test_notice_does_not_keep_application_running(qtbot):
     """Application quits when its main window is closed."""
-    notifier_module.show_task_in_use_notice(_items(), delay=0)
+    notifier_module.show_task_in_use_notice(_notice(), delay=0)
     qtbot.waitUntil(
         lambda: notifier_module._notice_dialog is not None, timeout=5000
     )
@@ -103,9 +114,13 @@ def notice(qtbot, monkeypatch):
         notifier_module, "save_next_version", save_next_version
     )
 
-    def _show(workfile):
+    def _show(workfile, notice_workfile=_PLACEHOLDER):
+        if notice_workfile is _PLACEHOLDER:
+            notice_workfile = workfile
         host.get_current_workfile.return_value = workfile
-        notifier_module.show_task_in_use_notice(_items(), delay=0)
+        notifier_module.show_task_in_use_notice(
+            _notice(notice_workfile), delay=0
+        )
         qtbot.waitUntil(
             lambda: notifier_module._notice_dialog is not None, timeout=5000
         )
@@ -148,12 +163,68 @@ def test_notice_without_increment_and_save(qtbot, notice, workfile):
     save_next_version.assert_not_called()
 
 
-def test_install_notifier(qtbot, monkeypatch):
-    monkeypatch.setattr(task_usage, "_notice_callbacks", [])
+def test_notice_of_other_workfile_without_increment_and_save(qtbot, notice):
+    """Notice context is not the current workfile of the application.
+
+    E.g. the application has opened more workfiles, a new version would be
+    saved from another workfile.
+    """
+    show, save_next_version = notice
+    dialog = show(
+        "C:/work/sh010/sh010_anim_v002.ma",
+        notice_workfile="C:/work/sh010/sh010_anim_v001.ma",
+    )
+    assert _get_visible_buttons(dialog) == ["OK"]
+    dialog.close()
+    qtbot.waitUntil(
+        lambda: notifier_module._notice_dialog is None, timeout=5000
+    )
+    save_next_version.assert_not_called()
+
+
+def test_host_shows_notice_in_qt_by_default(qtbot, shown, monkeypatch):
+    """Default host implementation shows the notice in Qt application.
+
+    The notice is requested from the background thread of the tracker,
+    but is shown in the thread of Qt application.
+    """
+    monkeypatch.setattr(notifier_module, "_notifier", None)
+    host = mock.Mock(spec=IWorkfileHost)
+    notice = _notice()
+    results = []
+
+    thread = threading.Thread(
+        target=lambda: results.append(
+            IWorkfileHost.show_task_in_use_notice(host, notice)
+        )
+    )
+    thread.start()
+    thread.join(5)
+    assert results == [True]
+    assert notifier_module._notifier is not None
+
+    qtbot.waitUntil(lambda: bool(shown), timeout=5000)
+    (call,) = shown
+    assert call["thread"] is QtCore.QThread.currentThread()
+    assert call["notice"] == notice
+
+
+def test_request_notice_reuses_notifier(qtbot, shown, monkeypatch):
     monkeypatch.setattr(notifier_module, "_notifier", None)
 
-    notifier = notifier_module.install_task_in_use_notifier()
-
-    assert notifier_module.install_task_in_use_notifier() is notifier
-    assert task_usage._notice_callbacks == [notifier.request_notice]
+    assert notifier_module.request_task_in_use_notice(_notice())
+    notifier = notifier_module._notifier
+    assert notifier_module.request_task_in_use_notice(_notice())
+    assert notifier_module._notifier is notifier
     assert notifier.thread() is QtCore.QCoreApplication.instance().thread()
+    qtbot.waitUntil(lambda: len(shown) == 2, timeout=5000)
+
+
+def test_request_notice_without_qt_ui(monkeypatch):
+    """Nothing is shown in application without UI."""
+    monkeypatch.setattr(notifier_module, "_notifier", None)
+    monkeypatch.setattr(
+        notifier_module.QtWidgets.QApplication, "instance", lambda: None
+    )
+    assert not notifier_module.request_task_in_use_notice(_notice())
+    assert notifier_module._notifier is None

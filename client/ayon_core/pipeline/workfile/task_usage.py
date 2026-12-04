@@ -19,18 +19,23 @@ A session must report itself to the server (heartbeat) to stay alive.
 The heartbeat is sent a few times per the time to live, so sessions of
 crashed applications expire on their own.
 
-Host integration starts the tracking with 'install_task_usage_tracker'
-when the user works in the application interactively. The session follows
-the current context and workfile of the host integration. It is released
-when the context changes to a different task and when the application is
-closed.
+Host integration starts the tracking with 'IWorkfileHost.install_task_usage'
+(or 'install_task_usage_tracker') when the user works in the application
+interactively. The host decides which contexts it works on, see
+'IWorkfileHost.get_task_usage_contexts'. By default it is only current
+context and workfile, applications that have opened more workfiles at the
+same time can report more contexts. Each task of the contexts is claimed
+by a session, which is released when the host does not report the task
+anymore and when the application is closed.
 
-Callbacks of the application do not wait for the server. Session of the
-application is handled by 'TaskUsageTracker' in a background thread, the
-main thread only passes current context to it. A notice about other users
-is passed to callbacks registered by the host integration, which shows it
-in its own thread, see 'register_task_in_use_notice_callback'. Without
-a callback the user is asked in the Workfiles tool.
+Callbacks of the application do not wait for the server. Sessions of the
+application are handled by 'TaskUsageTracker' in a background thread, the
+main thread only passes current contexts to it. A notice about other users
+is passed to the host with 'IWorkfileHost.show_task_in_use_notice'. By
+default it is shown in Qt UI of the application, the host can change
+how it is shown, e.g. pass it to another process that shows its UI,
+the notice is plain data. Without a notice the user is asked in the
+Workfiles tool.
 """
 from __future__ import annotations
 
@@ -42,11 +47,10 @@ import socket
 import threading
 import time
 from dataclasses import asdict, dataclass, replace
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any
 
 import ayon_api
 
-from ayon_core.host import AbstractHost
 from ayon_core.lib import (
     filter_profiles,
     get_ayon_username,
@@ -54,6 +58,9 @@ from ayon_core.lib import (
 from ayon_core.lib.events import register_event_callback
 from ayon_core.settings import get_project_settings
 from ayon_core.settings.lib import get_studio_addon_versions
+
+if TYPE_CHECKING:
+    from ayon_core.host import IWorkfileHost
 
 log = logging.getLogger(__name__)
 
@@ -502,6 +509,90 @@ def release_task(
     _request("delete", _get_endpoint(project_name, task_id, session_id))
 
 
+@dataclass(frozen=True)
+class TaskUsageContext:
+    """Context the application works on, reported by host integration.
+
+    Host integration reports all contexts it has opened at the moment, see
+    'IWorkfileHost.get_task_usage_contexts'. Most applications have opened
+    only one workfile, so they report only current context and workfile.
+    Applications that can have opened more workfiles at the same time,
+    e.g. more compositions, can report a context for each of them.
+
+    Attributes:
+        project_name (str | None): Project name.
+        folder_path (str | None): Folder path.
+        task_name (str | None): Task name.
+        workfile (str | None): Path to the workfile opened in the context.
+            Only filename is sent to the server.
+
+    """
+    project_name: str | None
+    folder_path: str | None
+    task_name: str | None
+    workfile: str | None = None
+
+    def get_workfile_filename(self) -> str | None:
+        """Filename of the workfile, as is sent to the server."""
+        if not self.workfile:
+            return None
+        return os.path.basename(self.workfile)
+
+    def to_data(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_data(cls, data: dict[str, Any]) -> TaskUsageContext:
+        return cls(**data)
+
+
+@dataclass
+class TaskInUseNotice:
+    """Other users are working on a task the application has claimed.
+
+    The notice is passed to host integration with
+    'IWorkfileHost.show_task_in_use_notice'. It does contain only plain
+    data, so the host can pass it to another process that shows it.
+
+    Attributes:
+        task_id (str): Id of the claimed task.
+        context (TaskUsageContext): Context of the application that
+            claimed the task.
+        items (list[TaskUsageItem]): Sessions of other users working on
+            the task.
+
+    """
+    task_id: str
+    context: TaskUsageContext
+    items: list[TaskUsageItem]
+
+    def is_workfile_in_use(self) -> bool:
+        """Other user has opened the workfile of the context."""
+        filename = (self.context.get_workfile_filename() or "").lower()
+        return bool(filename) and any(
+            (item.workfile or "").lower() == filename
+            for item in self.items
+        )
+
+    def to_data(self) -> dict[str, Any]:
+        return {
+            "task_id": self.task_id,
+            "context": self.context.to_data(),
+            "items": [item.to_data() for item in self.items],
+        }
+
+    @classmethod
+    def from_data(cls, data: dict[str, Any]) -> TaskInUseNotice:
+        return cls(
+            task_id=data["task_id"],
+            context=TaskUsageContext.from_data(data["context"]),
+            items=[
+                TaskUsageItem.from_data(item_data)
+                for item_data in data["items"]
+            ],
+        )
+
+
 @dataclass
 class _TaskContext:
     project_name: str
@@ -509,97 +600,54 @@ class _TaskContext:
     settings: TaskUsageSettings
 
 
-@dataclass(frozen=True)
-class _HostContext:
-    """Context and workfile of the application, captured in main thread."""
-    project_name: str | None
-    folder_path: str | None
-    task_name: str | None
-    workfile: str | None
-
-
 @dataclass
 class _ClaimedSession:
-    """Session of the application registered on the server."""
+    """Session of the application registered on the server for a task."""
     context: _TaskContext
+    host_context: TaskUsageContext
     item: TaskUsageItem
     last_update: float
     last_activity: float
 
 
-_notice_callbacks: list[Callable[[list[TaskUsageItem]], None]] = []
-
-
-def register_task_in_use_notice_callback(
-    callback: Callable[[list[TaskUsageItem]], None]
-) -> None:
-    """Register callback called when the claimed task is in use.
-
-    The callback is a way how a frontend can show a notice to the user.
-    It receives sessions of other users working on the task. The task is
-    already in use by current process at this point, e.g. the application
-    was launched with a workfile, so the user can only be informed.
-
-    Sessions passed to a callback are not passed again and the user is not
-    asked about them in the Workfiles tool, until the process works on
-    another task.
-
-    Host integration should register the callback before it starts the
-    tracking with 'install_task_usage_tracker'. Integrations based on Qt
-    can use 'install_task_in_use_notifier' from
-    'ayon_core.tools.task_in_use'.
-
-    Warning:
-        The callback is called from a background thread. It must not
-        block and must not touch the application or its UI directly. It
-        has to pass the sessions to the thread where it can show them
-        on its own, e.g. with a queued Qt signal.
-
-    Args:
-        callback (Callable[[list[TaskUsageItem]], None]): Callback to
-            register.
-
-    """
-    if callback not in _notice_callbacks:
-        _notice_callbacks.append(callback)
-
-
 class TaskUsageTracker:
-    """Keep the task of the application registered as in use.
+    """Keep the tasks of the application registered as in use.
 
-    The tracker follows the current context and workfile of the host
-    integration. The task is claimed when the context changes to it, e.g.
-    when a workfile is opened, and is released when the context changes
-    to a different task or the process ends. The claimed task is kept
-    alive on the server with heartbeats.
+    The tracker follows contexts reported by the host integration, see
+    'IWorkfileHost.get_task_usage_contexts'. Each task of the contexts
+    is claimed by a separate session on the server. A task is claimed when
+    the host starts to work on it, e.g. when a workfile is opened, and is
+    released when the host does not report it anymore or the process ends.
+    Claimed tasks are kept alive on the server with heartbeats.
 
     Callbacks of the application must not wait for the server, so the work
     is split to 2 parts:
         - 'sync' is called from the callbacks in the main thread. It only
-            reads current context and workfile from the host integration
-            and schedules them, without any request to the server.
+            reads current contexts from the host integration and schedules
+            them, without any request to the server.
         - 'process' does all requests to the server. It is called from
             a background thread, see 'start'. The thread sleeps most of
-            the time and never touches the host integration.
+            the time and does not touch the host integration, except of
+            'show_task_in_use_notice', which is documented to be called
+            from the thread.
 
-    When a task is claimed and other users are working on it, callbacks
-    registered with 'register_task_in_use_notice_callback' are called,
-    unless the user did already confirm the sessions, e.g. in the Workfiles
-    tool.
+    When a task is claimed and other users are working on it, the host
+    integration is asked to show a notice, unless the user did already
+    confirm the sessions, e.g. in the Workfiles tool.
 
     Failures are only logged. The tracker must never break host callbacks.
 
     Args:
-        host (AbstractHost): Host integration.
+        host (IWorkfileHost): Host integration.
 
     """
-    def __init__(self, host: AbstractHost):
+    def __init__(self, host: IWorkfileHost):
         self._host = host
         self._host_name: str = host.name
 
-        # Context scheduled in main thread for the background thread
+        # Contexts scheduled in main thread for the background thread
         self._lock = threading.Lock()
-        self._scheduled: _HostContext | None = None
+        self._scheduled: tuple[TaskUsageContext, ...] | None = None
         self._is_scheduled: bool = False
         self._scheduled_at: float = 0.0
 
@@ -610,20 +658,20 @@ class TaskUsageTracker:
         # Only one thread can talk to the server at a time
         self._process_lock = threading.Lock()
         # Attributes below are changed only during the processing
-        self._state: _HostContext | None = None
-        self._session: _ClaimedSession | None = None
+        self._state: tuple[TaskUsageContext, ...] | None = None
+        self._sessions: dict[tuple[str, str], _ClaimedSession] = {}
         self._failed: bool = False
         self._context_cache: dict[tuple, _TaskContext | None] = {}
 
     def sync(self) -> None:
-        """Schedule synchronization with current context of the host.
+        """Schedule synchronization with current contexts of the host.
 
         Should be called from the main thread of the application, e.g.
         from callbacks of the host integration. Does not wait for the
-        server, the context is processed in the background thread.
+        server, the contexts are processed in the background thread.
         """
         try:
-            state = self._get_host_context()
+            state = tuple(self._host.get_task_usage_contexts())
         except Exception:
             log.warning(
                 "Failed to receive context for task in-use tracking.",
@@ -633,7 +681,7 @@ class TaskUsageTracker:
         self._schedule(state)
 
     def process(self) -> None:
-        """Apply scheduled context on the server and keep session alive.
+        """Apply scheduled contexts on the server and keep sessions alive.
 
         Does requests to the server, so it is called from the background
         thread. Can be called from any thread, e.g. if the thread is not
@@ -669,12 +717,12 @@ class TaskUsageTracker:
         thread.start()
 
     def stop(self) -> None:
-        """Release the claimed task and stop the background thread.
+        """Release the claimed tasks and stop the background thread.
 
         Can be called by the host integration on exit of the application.
-        The task is released by the thread, which is awaited only for
-        a moment, so a slow server does not block the exit. It is released
-        in current thread if the thread was not started.
+        The tasks are released by the thread, which is awaited only for
+        a moment, so a slow server does not block the exit. They are
+        released in current thread if the thread was not started.
         """
         thread, self._thread = self._thread, None
         with self._lock:
@@ -689,7 +737,7 @@ class TaskUsageTracker:
         elif thread is not threading.current_thread():
             thread.join(EXIT_TIMEOUT_SECONDS)
 
-    def _schedule(self, state: _HostContext | None) -> None:
+    def _schedule(self, state: tuple[TaskUsageContext, ...] | None) -> None:
         now = time.monotonic()
         with self._lock:
             # Background threads are not processed in some applications
@@ -723,48 +771,80 @@ class TaskUsageTracker:
 
     def _get_wait_seconds(self) -> float:
         """Seconds until the next heartbeat or next try after a failure."""
-        session = self._session
-        if session is None:
+        if not self._sessions:
             return TaskUsageSettings().heartbeat_interval
-        interval = session.context.settings.heartbeat_interval
-        if self._failed:
-            return interval
-        return max(1.0, interval - (time.monotonic() - session.last_update))
+        now = time.monotonic()
+        output = None
+        for session in self._sessions.values():
+            interval = session.context.settings.heartbeat_interval
+            if not self._failed:
+                interval = max(
+                    1.0, interval - (now - session.last_update)
+                )
+            if output is None or interval < output:
+                output = interval
+        return output
+
+    def _get_target_contexts(
+        self, state: tuple[TaskUsageContext, ...] | None
+    ) -> dict[tuple[str, str], tuple[_TaskContext, TaskUsageContext]]:
+        """Tasks with enabled tracking the host is working on.
+
+        A task is claimed only once, with the first context of the task,
+        if the host has opened more workfiles of the same task.
+        """
+        output = {}
+        for host_context in state or ():
+            context = self._get_task_context(host_context)
+            if context is not None:
+                output.setdefault(
+                    (context.project_name, context.task_id),
+                    (context, host_context),
+                )
+        return output
 
     def _process(self) -> None:
         is_activity = False
         with self._lock:
             if self._is_scheduled:
-                # Callback of the application without a change of context
-                #   or workfile is an activity, e.g. a saved workfile
+                # Callback of the application without a change of contexts
+                #   or workfiles is an activity, e.g. a saved workfile
                 is_activity = self._scheduled == self._state
                 self._state = self._scheduled
                 self._scheduled = None
                 self._is_scheduled = False
 
-        state = self._state
-        context = None
-        if state is not None:
-            context = self._get_task_context(state)
+        targets = self._get_target_contexts(self._state)
 
-        # Release task of the session if the context changed
-        session = self._session
-        if session is not None and (
-            context is None
-            or context.project_name != session.context.project_name
-            or context.task_id != session.context.task_id
-        ):
-            self._release_session()
-            session = None
+        # Release tasks the host does not work on anymore
+        for key in tuple(self._sessions):
+            if key not in targets:
+                self._release_session(key)
 
-        if context is None:
-            return
+        # Failure of one task does not stop processing of other tasks
+        error = None
+        for key, (context, host_context) in targets.items():
+            try:
+                session = self._sessions.get(key)
+                if session is None:
+                    self._claim(context, host_context)
+                else:
+                    self._update_session(session, host_context, is_activity)
+            except Exception as exc:
+                if error is None:
+                    error = exc
+        if error is not None:
+            raise error
 
-        workfile = state.workfile
-        if session is None:
-            self._claim(context, workfile)
-            return
-
+    def _update_session(
+        self,
+        session: _ClaimedSession,
+        host_context: TaskUsageContext,
+        is_activity: bool,
+    ) -> None:
+        context = session.context
+        workfile = host_context.get_workfile_filename()
+        session.host_context = host_context
         now = time.monotonic()
         item = session.item
         ttl = context.settings.ttl_seconds
@@ -791,8 +871,8 @@ class TaskUsageTracker:
             )
             session.last_update = now
 
-    def _release_session(self) -> None:
-        session, self._session = self._session, None
+    def _release_session(self, key: tuple[str, str]) -> None:
+        session = self._sessions.pop(key, None)
         if session is None:
             return
         try:
@@ -807,9 +887,13 @@ class TaskUsageTracker:
         # The user is notified again when comes back to the task
         _acknowledged_session_ids.pop(session.context.task_id, None)
 
-    def _claim(self, context: _TaskContext, workfile: str | None) -> None:
+    def _claim(
+        self, context: _TaskContext, host_context: TaskUsageContext
+    ) -> None:
         item = create_session_item(
-            workfile, self._host_name, _get_session_id()
+            host_context.get_workfile_filename(),
+            self._host_name,
+            _get_session_id(),
         )
         other_items = claim_task(
             context.project_name,
@@ -818,7 +902,9 @@ class TaskUsageTracker:
             context.settings.ttl_seconds,
         )
         now = time.monotonic()
-        self._session = _ClaimedSession(context, item, now, now)
+        self._sessions[(context.project_name, context.task_id)] = (
+            _ClaimedSession(context, host_context, item, now, now)
+        )
 
         other_items = filter_other_users_items(
             other_items,
@@ -826,56 +912,32 @@ class TaskUsageTracker:
             _acknowledged_session_ids.get(context.task_id),
         )
         if other_items:
-            self._notify(context.task_id, other_items)
+            self._notify(
+                TaskInUseNotice(context.task_id, host_context, other_items)
+            )
 
-    def _notify(self, task_id: str, items: list[TaskUsageItem]) -> None:
-        """Notify user that other users are working on the claimed task.
+    def _notify(self, notice: TaskInUseNotice) -> None:
+        """Notify user that other users are working on a claimed task.
 
-        Is called from the background thread, so the sessions are only
-        passed to registered callbacks. Sessions are acknowledged when
-        a callback did receive them, the user is asked about them when
+        Is called from the background thread, the host integration has to
+        show the notice in its own thread. Sessions are acknowledged when
+        the host did show the notice, the user is asked about them when
         opens a workfile of the task otherwise.
         """
         log.warning(
             "Task is in use by other users: %s",
-            ", ".join(sorted({item.username for item in items})),
+            ", ".join(sorted({item.username for item in notice.items})),
         )
-        received = False
-        for callback in list(_notice_callbacks):
-            try:
-                callback(list(items))
-                received = True
-            except Exception:
-                log.debug(
-                    "Failed to pass task in-use notice.", exc_info=True
-                )
-        if received:
-            acknowledge_task_usage_items(task_id, items)
-
-    def _get_workfile_filepath(self) -> str | None:
-        get_current_workfile = getattr(
-            self._host, "get_current_workfile", None
-        )
-        if get_current_workfile is None:
-            return None
-        return get_current_workfile() or None
-
-    def _get_host_context(self) -> _HostContext:
-        """Current context and workfile of the application.
-
-        Is called from the main thread.
-        """
-        context = self._host.get_current_context()
-        filepath = self._get_workfile_filepath()
-        return _HostContext(
-            context["project_name"],
-            context["folder_path"],
-            context["task_name"],
-            os.path.basename(filepath) if filepath else None,
-        )
+        try:
+            shown = bool(self._host.show_task_in_use_notice(notice))
+        except Exception:
+            log.debug("Failed to show task in-use notice.", exc_info=True)
+            shown = False
+        if shown:
+            acknowledge_task_usage_items(notice.task_id, notice.items)
 
     def _get_task_context(
-        self, host_context: _HostContext
+        self, host_context: TaskUsageContext
     ) -> _TaskContext | None:
         """Task of the context with enabled in-use tracking."""
         project_name = host_context.project_name
@@ -936,12 +998,22 @@ def _on_exit() -> None:
         _tracker.stop()
 
 
-def _is_used_in_host_project(host: AbstractHost) -> bool:
-    """Project of the host integration has an enabled profile."""
+def _is_used_in_host_project(host: IWorkfileHost) -> bool:
+    """Project of the host integration has an enabled profile.
+
+    Projects of all contexts reported by the host are checked, the host
+    may work on more projects at the same time.
+    """
     try:
-        project_name = host.get_current_context()["project_name"]
-        return bool(project_name) and is_task_usage_enabled_in_project(
-            project_name
+        project_names = {
+            context.project_name
+            for context in host.get_task_usage_contexts()
+        }
+        project_names.add(host.get_current_context()["project_name"])
+        return any(
+            is_task_usage_enabled_in_project(project_name)
+            for project_name in project_names
+            if project_name
         )
     except Exception:
         log.debug(
@@ -952,9 +1024,12 @@ def _is_used_in_host_project(host: AbstractHost) -> bool:
 
 
 def install_task_usage_tracker(
-    host: AbstractHost,
+    host: IWorkfileHost,
 ) -> TaskUsageTracker | None:
     """Start tracking of task in-use for the host integration.
+
+    Host integrations based on 'IWorkfileHost' should call
+    'IWorkfileHost.install_task_usage' instead.
 
     Host integration calls it from the main thread of the application when
     the user works in the application interactively, e.g. in 'install'
@@ -962,18 +1037,22 @@ def install_task_usage_tracker(
     farm jobs or background processes of the application, those would
     register sessions as well.
 
+    The tracker follows default events of host integrations. A host that
+    changes its contexts without those events, e.g. opens another
+    workfile next to the current one, calls 'sync_task_usage'.
+
     Nothing is started if project of the host integration does not have
     any enabled profile of task in-use notification, so the feature does
     not cost anything when it is not used. Failures are only logged, so
     the tracking never breaks startup of the application.
 
-    The task is released on exit with 'atexit'. Host integration of an
+    The tasks are released on exit with 'atexit'. Host integration of an
     application that does not call 'atexit' callbacks on exit, e.g. Maya,
     should call 'uninstall_task_usage_tracker' on exit of the application.
-    Otherwise the session expires after the session timeout.
+    Otherwise the sessions expire after the session timeout.
 
     Args:
-        host (AbstractHost): Installed host integration.
+        host (IWorkfileHost): Installed host integration.
 
     Returns:
         TaskUsageTracker | None: Tracker or None if tracking is skipped.
@@ -1010,8 +1089,20 @@ def install_task_usage_tracker(
     return tracker
 
 
+def sync_task_usage() -> None:
+    """Tell the tracker that contexts of the host did change.
+
+    Host integration calls it from the main thread when its contexts did
+    change without events the tracker follows, e.g. when the application
+    opened another workfile next to the current one. Nothing happens if
+    the tracking is not installed.
+    """
+    if _tracker is not None:
+        _tracker.sync()
+
+
 def uninstall_task_usage_tracker() -> None:
-    """Release claimed task and stop the tracking."""
+    """Release claimed tasks and stop the tracking."""
     global _tracker
 
     tracker, _tracker = _tracker, None

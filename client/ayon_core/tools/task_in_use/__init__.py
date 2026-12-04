@@ -1,9 +1,8 @@
 """Dialogs of task in-use notification."""
 from .dialog import TaskInUseDialog
-from .notifier import TaskInUseNotifier, install_task_in_use_notifier
+from .notifier import request_task_in_use_notice
 
 __all__ = (
     "TaskInUseDialog",
-    "TaskInUseNotifier",
-    "install_task_in_use_notifier",
+    "request_task_in_use_notice",
 )

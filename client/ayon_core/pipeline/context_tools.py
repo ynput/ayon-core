@@ -278,6 +278,10 @@ def uninstall_host():
 
     host = registered_host()
 
+    uninstall_task_usage = getattr(host, "uninstall_task_usage", None)
+    if uninstall_task_usage is not None:
+        uninstall_task_usage()
+    # Make sure the tracking is stopped if the host did override it
     uninstall_task_usage_tracker()
 
     try:
