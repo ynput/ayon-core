@@ -208,6 +208,31 @@ class WorkfilesDelegate(TreeViewItemDelegate):
     def __init__(self, avatar_cache, parent=None, style_model=None):
         super().__init__(parent=parent, style_model=style_model)
         self._avatar_cache = avatar_cache
+        self._in_use_indicator = None
+
+    def set_in_use_indicator(self, in_use_indicator):
+        """Show which workfiles are in use next to the filename.
+
+        Args:
+            in_use_indicator (TaskInUseIndicator): Object that knows which
+                workfiles are opened in a running application.
+        """
+        self._in_use_indicator = in_use_indicator
+
+    def paint(self, painter, option, index):
+        super().paint(painter, option, index)
+        if (
+            self._in_use_indicator is not None
+            and self._in_use_indicator.get_sessions(index)
+        ):
+            opt = QtWidgets.QStyleOptionViewItem(option)
+            self.initStyleOption(opt, index)
+            self._in_use_indicator.paint(painter, opt, index)
+
+    def _get_reserved_right_width(self, option, index):
+        if self._in_use_indicator is None:
+            return 0
+        return self._in_use_indicator.get_reserved_width(option, index)
 
     def initStyleOption(self, option, index):
         super().initStyleOption(option, index)

@@ -24,6 +24,7 @@ from .entity_thumbnails import (
     EntityThumbnailsPainter,
     EntityThumbnailDelegate,
 )
+from .task_in_use_indicator import TasksInUseIndicator
 
 TASKS_MODEL_SENDER_NAME = "qt_tasks_model"
 ITEM_ID_ROLE = QtCore.Qt.UserRole + 1
@@ -458,6 +459,35 @@ class TasksProxyModel(QtCore.QSortFilterProxyModel):
         return super().filterAcceptsRow(row, parent_index)
 
 
+class _TasksDelegate(EntityThumbnailDelegate):
+    """Paints badge of users working on a task left of the thumbnail."""
+
+    def __init__(
+        self,
+        thumbnails_painter: EntityThumbnailsPainter,
+        in_use_indicator: TasksInUseIndicator,
+        **kwargs,
+    ) -> None:
+        super().__init__(thumbnails_painter, **kwargs)
+        self._in_use_indicator = in_use_indicator
+
+    def _get_reserved_right_width(self, option, index) -> int:
+        width = super()._get_reserved_right_width(option, index)
+        return width + self._in_use_indicator.get_reserved_width(
+            option, index, width
+        )
+
+    def paint(self, painter, option, index):
+        super().paint(painter, option, index)
+        if not self._in_use_indicator.get_sessions(index):
+            return
+        opt = QtWidgets.QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        self._in_use_indicator.paint(
+            painter, opt, index, super()._get_reserved_right_width(opt, index)
+        )
+
+
 class TasksWidget(QtWidgets.QWidget):
     """Tasks widget.
 
@@ -512,15 +542,22 @@ class TasksWidget(QtWidgets.QWidget):
         thumbnails_painter = EntityThumbnailsPainter(
             tasks_view, controller, "task", ITEM_ID_ROLE
         )
-        tasks_view.setItemDelegateForColumn(
-            0,
-            EntityThumbnailDelegate(
-                thumbnails_painter,
-                parent=tasks_view,
-                style_model=get_ayon_style().model,
-                variant=QTreeViewVariants.Default.value,
+        delegate_kwargs = {
+            "parent": tasks_view,
+            "style_model": get_ayon_style().model,
+            "variant": QTreeViewVariants.Default.value,
+        }
+        in_use_indicator = None
+        if hasattr(controller, "get_tasks_in_use_sessions"):
+            in_use_indicator = TasksInUseIndicator(tasks_view, ITEM_ID_ROLE)
+            delegate = _TasksDelegate(
+                thumbnails_painter, in_use_indicator, **delegate_kwargs
             )
-        )
+        else:
+            delegate = EntityThumbnailDelegate(
+                thumbnails_painter, **delegate_kwargs
+            )
+        tasks_view.setItemDelegateForColumn(0, delegate)
 
         main_layout = QtWidgets.QHBoxLayout(self)
         main_layout.setSpacing(6)
@@ -551,6 +588,7 @@ class TasksWidget(QtWidgets.QWidget):
         self._tasks_model = tasks_model
         self._tasks_proxy_model = tasks_proxy_model
         self._thumbnails_painter = thumbnails_painter
+        self._in_use_indicator = in_use_indicator
 
         self._selected_folder_id = None
 
@@ -701,7 +739,28 @@ class TasksWidget(QtWidgets.QWidget):
         self._thumbnails_painter.set_project_name(
             self._tasks_model.get_last_project_name()
         )
+        if self._in_use_indicator is not None:
+            self._update_in_use_context()
         self.refreshed.emit()
+
+    def _update_in_use_context(self):
+        """Request sessions of shown tasks after the tasks are shown."""
+        project_name = self._tasks_model.get_last_project_name()
+        task_ids = [
+            self._tasks_model.index(row, 0).data(ITEM_ID_ROLE)
+            for row in range(self._tasks_model.rowCount())
+        ]
+        task_ids = [task_id for task_id in task_ids if task_id]
+        if not project_name or not task_ids:
+            self._in_use_indicator.set_context(None)
+            return
+        controller = self._controller
+        self._in_use_indicator.set_context(
+            (project_name, self._tasks_model.get_last_folder_id()),
+            lambda: controller.get_tasks_in_use_sessions(
+                project_name, task_ids
+            ),
+        )
 
     def _on_tasks_project_change(self):
         self._update_task_type_sorting()

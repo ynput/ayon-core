@@ -16,6 +16,7 @@ from ayon_core.tools.common_models import (
 )
 
 if typing.TYPE_CHECKING:
+    from ayon_core.pipeline.workfile.task_usage import TaskUsageItem
     from ayon_core.tools.common_models.settings import TaskSortMode
 
 
@@ -648,6 +649,30 @@ class AbstractLauncherFrontEnd(AbstractLauncherCommon):
 
         Returns:
             list[WorkfileItem]: List of workfile items.
+
+        """
+        pass
+
+    @abstractmethod
+    def get_tasks_in_use_sessions(
+        self,
+        project_name: str,
+        task_ids: list[str],
+    ) -> dict[str, list[TaskUsageItem]]:
+        """Sessions of running applications working on tasks.
+
+        Used to show which tasks and workfiles are in use. Does a request
+        to the server, so the method should not be called from the main
+        thread.
+
+        Args:
+            project_name (str): Project name.
+            task_ids (list[str]): Task ids.
+
+        Returns:
+            dict[str, list[TaskUsageItem]]: Sessions by task id, tasks
+                without sessions are not included. Empty if task in-use
+                tracking is not used in the project.
 
         """
         pass
