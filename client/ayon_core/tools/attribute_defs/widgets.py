@@ -698,6 +698,8 @@ class EnumAttrWidget(BaseAttrDefWidget):
             input_widget.setItemDelegate(combo_delegate)
             self._combo_delegate = combo_delegate
 
+        input_widget.setMinimumContentsLength(1)
+
         if self.attr_def.tooltip:
             input_widget.setToolTip(self.attr_def.tooltip)
 
