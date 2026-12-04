@@ -14,7 +14,7 @@ from ayon_core.lib import (
     Logger,
     is_func_signature_supported,
 )
-from ayon_core.lib.path_templates import TemplateResult
+from ayon_core.lib.path_templates import TemplateResult, TemplateUnsolved
 from ayon_core.settings import get_project_settings
 
 from .constants import DEFAULT_PRODUCT_TEMPLATE
@@ -183,12 +183,8 @@ def _get_product_name_old(
             template=template,
             data=prepare_template_data(fill_pairs)
         )
-    except KeyError as exp:
-        msg = (
-            f"Value for {exp} key is missing in template '{template}'."
-            f" Available values are {fill_pairs}"
-        )
-        raise TemplateFillError(msg) from exp
+    except TemplateUnsolved as exp:
+        raise TemplateFillError(str(exp)) from exp
 
 
 def _backwards_compatibility_product_name(func):
@@ -498,9 +494,5 @@ def get_product_name(
             template=template,
             data=prepare_template_data(fill_pairs)
         )
-    except KeyError as exp:
-        msg = (
-            f"Value for {exp} key is missing in template '{template}'."
-            f" Available values are {fill_pairs}"
-        )
-        raise TemplateFillError(msg)
+    except TemplateUnsolved as exp:
+        raise TemplateFillError(str(exp)) from exp
