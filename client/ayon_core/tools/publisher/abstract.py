@@ -203,6 +203,8 @@ class UIPublishErrorItem:
         title (str | None): Error title.
         description (str | None): Error description.
         detail (str): Error detail.
+        description_is_markdown (bool): Description is Markdown, otherwise
+            plain text.
 
     """
     instance_id: str | None
@@ -213,6 +215,7 @@ class UIPublishErrorItem:
     title: str | None
     description: str | None
     detail: str | None
+    description_is_markdown: bool = True
 
     @classmethod
     def from_error_item(
@@ -232,6 +235,7 @@ class UIPublishErrorItem:
             title=error_info.title,
             description=error_info.description,
             detail=error_info.detail,
+            description_is_markdown=error_info.description_is_markdown,
         )
 
     def to_data(self) -> dict[str, str | bool | None]:
@@ -250,6 +254,7 @@ class UIPublishErrorItem:
             title=self.title,
             description=self.description,
             detail=self.detail,
+            description_is_markdown=self.description_is_markdown,
         )
 
     @classmethod
