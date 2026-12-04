@@ -11,13 +11,17 @@ import qtawesome
 from ayon_core.pipeline.create import (
     PRODUCT_NAME_ALLOWED_SYMBOLS,
     TaskNotSetError,
+    TemplateFillError,
 )
 from ayon_core.tools.utils import (
     PlaceholderLineEdit,
     BaseClickableFrame,
     set_style_property,
 )
-from ayon_core.tools.publisher.abstract import AbstractPublisherFrontend
+from ayon_core.tools.publisher.abstract import (
+    AbstractPublisherFrontend,
+    CardMessageTypes,
+)
 from ayon_core.tools.publisher.constants import (
     VARIANT_TOOLTIP,
     INPUTS_LAYOUT_HSPACING,
@@ -755,6 +759,7 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
 
         product_names = set()
         invalid_tasks = False
+        template_error = None
         folder_paths = []
         changes_by_id = {}
         for item in self._current_instances_by_id.values():
@@ -796,6 +801,11 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
                 product_names.add(item.product_name)
                 continue
 
+            except TemplateFillError as exc:
+                template_error = str(exc)
+                product_names.add(item.product_name)
+                continue
+
             product_names.add(new_product_name)
             if item.product_name != new_product_name:
                 instance_changes["productName"] = new_product_name
@@ -819,6 +829,12 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
 
         self._controller.set_instances_context_info(changes_by_id)
         self._refresh_items()
+
+        if template_error:
+            self._refresh_content()
+            self._controller.emit_card_message(
+                template_error, CardMessageTypes.error
+            )
 
     def _has_pending_changes(self) -> bool:
         return (

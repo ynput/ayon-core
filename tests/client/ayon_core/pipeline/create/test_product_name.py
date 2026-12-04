@@ -245,22 +245,31 @@ class TestGetProductName:
         assert result == "mdl_Main"
 
     @patch("ayon_core.pipeline.create.product_name.get_product_name_template")
-    @patch("ayon_core.pipeline.create.product_name.StringTemplate."
-           "format_strict_template")
-    @patch("ayon_core.pipeline.create.product_name.prepare_template_data")
-    def test_template_fill_error_translated(
-        self, mock_prepare, mock_format, mock_get_tmpl
-    ):
+    def test_template_fill_error_translated(self, mock_get_tmpl):
         mock_get_tmpl.return_value = "{missing_key}_{variant}"
-        mock_prepare.return_value = {"variant": "Main"}
-        mock_format.side_effect = KeyError("missing_key")
-        with pytest.raises(TemplateFillError):
+        with pytest.raises(TemplateFillError, match="missing_key"):
             get_product_name(
                 project_name="proj",
                 task_name="modeling",
                 task_type="Modeling",
                 host_name="maya",
                 product_type="model",
+                variant="Main",
+            )
+
+    @patch("ayon_core.pipeline.create.product_name.get_product_name_template")
+    def test_template_fill_error_with_entities(self, mock_get_tmpl):
+        mock_get_tmpl.return_value = (
+            "{product[baseType]}_{product[type]}{Variant}"
+        )
+        with pytest.raises(TemplateFillError, match=r"product\[baseType\]"):
+            get_product_name(
+                project_name="proj",
+                folder_entity={"name": "sh010", "folderType": "Shot"},
+                task_entity={"name": "comp", "taskType": "Compositing"},
+                product_base_type="render",
+                product_type="render",
+                host_name="nuke",
                 variant="Main",
             )
 
