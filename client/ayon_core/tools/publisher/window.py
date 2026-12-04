@@ -425,7 +425,6 @@ class PublisherWindow(QtWidgets.QDialog):
 
         self._create_context_valid: bool = True
         self._blocked_by_crashed_paths: bool = False
-        self._has_unsaved_changes: bool = False
 
         self._error_messages_to_show = collections.deque()
         self._errors_dialog_message_timer = errors_dialog_message_timer
@@ -991,7 +990,9 @@ class PublisherWindow(QtWidgets.QDialog):
             not self._blocked_by_crashed_paths
             and self._create_context_valid
         )
-        self._update_save_btn_state()
+        save_enabled = not self._blocked_by_crashed_paths
+
+        self._save_btn.setEnabled(save_enabled)
         self._reset_btn.setEnabled(True)
         self._stop_btn.setEnabled(False)
         self._validate_btn.setEnabled(enabled)
@@ -1098,15 +1099,8 @@ class PublisherWindow(QtWidgets.QDialog):
 
         self._set_create_context_valid(bool(all_valid))
 
-    def _update_save_btn_state(self) -> None:
-        self._save_btn.setEnabled(
-            not self._blocked_by_crashed_paths
-            and self._has_unsaved_changes
-        )
-
     def _on_unsaved_changes_changed(self, event) -> None:
-        self._has_unsaved_changes = event["has_unsaved_changes"]
-        self._update_save_btn_state()
+        self._save_btn.set_highlighted(event["has_unsaved_changes"])
 
     def _on_create_model_reset(self) -> None:
         self._validate_create_instances()
