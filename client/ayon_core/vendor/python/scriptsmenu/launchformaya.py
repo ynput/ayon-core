@@ -20,7 +20,12 @@ def register_repeat_last(action):
 
     """
     command = action.process_command()
-    command = command.replace("\n", "; ")
+    command = (
+        command.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+    )
     # Register command to Maya (mel)
     cmds.repeatLast(addCommand='python("{}")'.format(command),
                     addCommandLabel=action.label)
