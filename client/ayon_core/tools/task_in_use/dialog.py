@@ -105,7 +105,7 @@ class _SessionWidget(QtWidgets.QWidget):
     ):
         super().__init__(parent)
 
-        user_label = item.full_name or item.username
+        user_label = item.user_full_name or item.username
         avatar_label = _UserAvatarLabel(item.username, user_label, self)
 
         info_widget = QtWidgets.QWidget(self)

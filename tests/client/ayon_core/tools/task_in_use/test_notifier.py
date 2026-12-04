@@ -29,7 +29,7 @@ def _items() -> list[TaskUsageItem]:
             workfile="sh010_anim_v001.ma",
             opened_at="2026-01-01T12:00:00+00:00",
             updated_at="2026-01-01T12:00:00+00:00",
-            full_name="Artist Two",
+            user_full_name="Artist Two",
         )
     ]
 

@@ -56,7 +56,7 @@ def _server_data(item: TaskUsageItem) -> dict[str, Any]:
         "workfile": item.workfile,
         "openedAt": item.opened_at,
         "updatedAt": item.updated_at,
-        "fullName": item.full_name,
+        "fullName": item.user_full_name,
     }
 
 

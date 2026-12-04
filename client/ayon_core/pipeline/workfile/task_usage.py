@@ -119,7 +119,7 @@ class TaskUsageItem:
             to work on the task. Filled by the server.
         updated_at (str): UTC time in ISO format of the last activity,
             e.g. opened or saved workfile. Filled by the server.
-        full_name (str | None): Full name of the user. Filled by the
+        user_full_name (str | None): Full name of the user. Filled by the
             server.
 
     """
@@ -130,7 +130,7 @@ class TaskUsageItem:
     workfile: str | None
     opened_at: str
     updated_at: str
-    full_name: str | None = None
+    user_full_name: str | None = None
 
     def to_data(self) -> dict[str, Any]:
         return asdict(self)
@@ -150,7 +150,7 @@ class TaskUsageItem:
             workfile=data["workfile"],
             opened_at=data["openedAt"],
             updated_at=data["updatedAt"],
-            full_name=data["fullName"],
+            user_full_name=data["fullName"],
         )
 
     def to_server_data(self) -> dict[str, Any]:
