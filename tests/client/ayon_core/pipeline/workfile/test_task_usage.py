@@ -204,6 +204,15 @@ class _MockServer:
             return _Response(self.status_code)
         return _Response(data={"sessions": self._task_sessions(task_id)})
 
+    def post(self, endpoint, **kwargs):
+        (subpath,) = self._subpaths("post", endpoint, kwargs)
+        assert subpath == "query"
+        return _Response(data={"tasks": {
+            task_id: self._task_sessions(task_id)
+            for task_id in kwargs["taskIds"]
+            if self._task_sessions(task_id)
+        }})
+
     def put(self, endpoint, **kwargs):
         task_id, session_id = self._subpaths("put", endpoint, kwargs)
         if self.status_code != 200:
@@ -258,7 +267,7 @@ def server(monkeypatch):
             return getattr(mock_server, method)(endpoint, **(json or {}))
         return _request
 
-    for method in ("get", "put", "delete"):
+    for method in ("get", "post", "put", "delete"):
         monkeypatch.setattr(
             task_usage.ayon_api, f"raw_{method}", _raw_request(method)
         )
@@ -314,6 +323,26 @@ def test_get_task_usage_items(server):
         mine, other
     ]
     assert task_usage.get_task_usage_items("project", "unused") == []
+
+
+def test_get_tasks_usage_items(server):
+    first = _item("first")
+    second = _item("second", username="artist2")
+    server.add("task-1", first)
+    server.add("task-2", second)
+
+    assert task_usage.get_tasks_usage_items(
+        "project", ["task-1", "task-2", "unused"]
+    ) == {"task-1": [first], "task-2": [second]}
+    # One request for all tasks
+    assert server.requests == [(
+        "post",
+        f"{ENDPOINT}/query",
+        {"taskIds": ["task-1", "task-2", "unused"]},
+    )]
+    # Nothing is requested without tasks
+    assert task_usage.get_tasks_usage_items("project", []) == {}
+    assert len(server.requests) == 1
 
 
 def test_other_users_task_usage_items(server):

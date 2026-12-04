@@ -323,7 +323,7 @@ class WorkAreaFilesWidget(AYContainer):
         view.setItemDelegate(work_files_delegate)
 
         in_use_indicator = TaskInUseIndicator(
-            view, 1, USERNAME_ROLE, AUTHOR_ROLE
+            view, USERNAME_ROLE, AUTHOR_ROLE
         )
         work_files_delegate.set_in_use_indicator(in_use_indicator)
 
@@ -477,7 +477,9 @@ class WorkAreaFilesWidget(AYContainer):
             return
         self._in_use_indicator.set_context(
             task_id,
-            lambda: self._controller.get_task_in_use_sessions(task_id),
+            lambda: self._controller.get_tasks_in_use_sessions(
+                self._controller.get_current_project_name(), [task_id]
+            ).get(task_id, []),
         )
 
     def _on_model_refresh(self):

@@ -37,7 +37,7 @@ from ayon_core.pipeline.workfile import (
 )
 from ayon_core.pipeline.context_tools import get_process_id
 from ayon_core.pipeline.workfile.task_usage import (
-    get_task_usage_items,
+    get_tasks_usage_items,
     is_task_usage_enabled_in_project,
     acknowledge_task_usage_items,
     get_task_usage_settings,
@@ -147,37 +147,44 @@ class WorkfilesModel:
             )
         return []
 
-    def get_task_in_use_sessions(self, task_id: str) -> list[TaskUsageItem]:
-        """Sessions of other running applications working on a task.
+    def get_tasks_in_use_sessions(
+        self, project_name: str, task_ids: list[str]
+    ) -> dict[str, list[TaskUsageItem]]:
+        """Sessions of other running applications working on tasks.
 
         Sessions of current process are skipped.
 
         Args:
-            task_id (str): Task id.
+            project_name (str): Project name.
+            task_ids (list[str]): Task ids.
 
         Returns:
-            list[TaskUsageItem]: Sessions working on the task. Empty list
-                if task in-use tracking is not used in the project.
+            dict[str, list[TaskUsageItem]]: Sessions by task id. Empty if
+                task in-use tracking is not used in the project.
 
         """
-        project_name = self._controller.get_current_project_name()
         try:
             if not is_task_usage_enabled_in_project(
                 project_name,
                 project_settings=self._controller.project_settings,
             ):
-                return []
+                return {}
             process_id = get_process_id()
-            return [
-                item
-                for item in get_task_usage_items(project_name, task_id)
-                if item.session_id != process_id
-            ]
+            output = {}
+            for task_id, items in get_tasks_usage_items(
+                project_name, task_ids
+            ).items():
+                items = [
+                    item for item in items if item.session_id != process_id
+                ]
+                if items:
+                    output[task_id] = items
+            return output
         except Exception:
             self._log.debug(
                 "Failed to receive task in-use sessions.", exc_info=True
             )
-        return []
+        return {}
 
     def confirm_task_usage_items(
         self, task_id: str, items: list[TaskUsageItem]

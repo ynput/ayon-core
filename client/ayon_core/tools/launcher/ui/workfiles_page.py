@@ -475,7 +475,7 @@ class WorkfilesDelegate(TreeViewItemDelegate):
     def set_in_use_indicator(
         self, in_use_indicator: TaskInUseIndicator
     ) -> None:
-        """Show which workfiles are in use on the avatars."""
+        """Show which workfiles are in use next to the filename."""
         self._in_use_indicator = in_use_indicator
 
     def initStyleOption(self, option, index):
@@ -499,8 +499,6 @@ class WorkfilesDelegate(TreeViewItemDelegate):
                 index.data(UPDATED_BY_ROLE),
                 index.data(UPDATED_BY_LABEL_ROLE),
             )
-            if self._in_use_indicator is not None:
-                self._in_use_indicator.decorate_avatar(option, index)
 
         elif index.column() == 2:
             # Column 2 exposes size in bytes through DisplayRole.
@@ -519,8 +517,25 @@ class WorkfilesDelegate(TreeViewItemDelegate):
         super().paint(painter, option, index)
         if self._show_description_icon(index):
             self._paint_description_icon(painter, option)
+        if (
+            self._in_use_indicator is not None
+            and self._in_use_indicator.get_sessions(index)
+        ):
+            opt = QtWidgets.QStyleOptionViewItem(option)
+            self.initStyleOption(opt, index)
+            self._in_use_indicator.paint(
+                painter, opt, index, self._get_description_width(index)
+            )
 
     def _get_reserved_right_width(self, option, index) -> int:
+        width = self._get_description_width(index)
+        if self._in_use_indicator is not None:
+            width += self._in_use_indicator.get_reserved_width(
+                option, index, width
+            )
+        return width
+
+    def _get_description_width(self, index) -> int:
         if self._show_description_icon(index):
             return DESCRIPTION_ICON_SIZE + 6  # padding
         return 0
@@ -575,7 +590,7 @@ class WorkfilesPage(AYContainer):
         workfiles_view.setItemDelegate(workfiles_delegate)
 
         in_use_indicator = TaskInUseIndicator(
-            workfiles_view, 1, UPDATED_BY_ROLE, UPDATED_BY_LABEL_ROLE
+            workfiles_view, UPDATED_BY_ROLE, UPDATED_BY_LABEL_ROLE
         )
         workfiles_delegate.set_in_use_indicator(in_use_indicator)
 
@@ -670,9 +685,9 @@ class WorkfilesPage(AYContainer):
             return
         self._in_use_indicator.set_context(
             (project_name, task_id),
-            lambda: self._controller.get_task_in_use_sessions(
-                project_name, task_id
-            ),
+            lambda: self._controller.get_tasks_in_use_sessions(
+                project_name, [task_id]
+            ).get(task_id, []),
         )
 
     def _on_avatar_updated(self, _username: str) -> None:
