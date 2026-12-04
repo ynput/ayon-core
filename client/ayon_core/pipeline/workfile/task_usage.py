@@ -159,7 +159,7 @@ class TaskUsageItem:
             workfile=data["workfile"],
             opened_at=data["openedAt"],
             updated_at=data["updatedAt"],
-            user_full_name=data["fullName"],
+            user_full_name=data["userFullName"],
         )
 
     def to_server_data(self) -> dict[str, Any]:

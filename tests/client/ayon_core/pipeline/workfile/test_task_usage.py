@@ -56,7 +56,7 @@ def _server_data(item: TaskUsageItem) -> dict[str, Any]:
         "workfile": item.workfile,
         "openedAt": item.opened_at,
         "updatedAt": item.updated_at,
-        "fullName": item.user_full_name,
+        "userFullName": item.user_full_name,
     }
 
 
@@ -221,7 +221,7 @@ class _MockServer:
             "workfile": kwargs["workfile"],
             "openedAt": opened_at,
             "updatedAt": updated_at,
-            "fullName": None,
+            "userFullName": None,
         }
         return _Response(data={
             "sessions": self._task_sessions(task_id),
