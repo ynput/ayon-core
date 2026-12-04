@@ -4,11 +4,14 @@ from __future__ import annotations
 import ast
 import datetime
 import inspect
+import json
 import threading
 from typing import Any
+from unittest import mock
 
 import pytest
 
+from ayon_core.host import ITaskInUseHost, IWorkfileHost
 from ayon_core.pipeline.workfile import task_usage
 from ayon_core.pipeline.workfile.task_usage import (
     TaskUsageItem,
@@ -344,12 +347,14 @@ def test_server_error_is_raised(server):
     assert len(server.requests) == 2
 
 
-class _MockHost:
+class _MockHost(ITaskInUseHost):
     name = "maya"
 
     def __init__(self):
         self.task_name = "anim"
         self.workfile = "/path/sh010_anim_v001.ma"
+        self.notices = []
+        self.notice_shown = True
 
     def get_current_context(self):
         return {
@@ -360,6 +365,14 @@ class _MockHost:
 
     def get_current_workfile(self):
         return self.workfile
+
+    def show_task_in_use_notice(self, notice):
+        self.notices.append(notice)
+        return self.notice_shown
+
+
+# Only task in-use methods are used
+_MockHost.__abstractmethods__ = frozenset()
 
 
 def _mock_task_context(tracker, monkeypatch):
@@ -411,7 +424,7 @@ def tracker_calls(server, monkeypatch):
     host = _MockHost()
     tracker = TaskUsageTracker(host)
     other_user = _item("other-user", username="artist2")
-    notices = []
+    notices = host.notices
     claimed = set()
 
     def _claim_task(project_name, task_id, item, ttl, heartbeat=False):
@@ -426,7 +439,6 @@ def tracker_calls(server, monkeypatch):
         calls.append(("release", task_id, session_id))
 
     _mock_task_context(tracker, monkeypatch)
-    monkeypatch.setattr(task_usage, "_notice_callbacks", [notices.append])
     monkeypatch.setattr(task_usage, "claim_task", _claim_task)
     monkeypatch.setattr(task_usage, "release_task", _release_task)
     return host, tracker, calls, notices
@@ -540,23 +552,25 @@ def test_tracker_notifies_about_other_users(tracker_calls):
     host.workfile = "/path/sh010_anim_v002.ma"
     _sync(tracker)
     assert calls == [("claim", "in-use", "sh010_anim_v002.ma")]
-    (items,) = notices
-    assert [item.session_id for item in items] == ["other-user"]
+    (notice,) = notices
+    assert notice.task_id == "in-use"
+    assert notice.context.workfile == "/path/sh010_anim_v002.ma"
+    assert [item.session_id for item in notice.items] == ["other-user"]
     # User is not notified or asked about the sessions again
     assert task_usage._acknowledged_session_ids == {
         "in-use": {"other-user"}
     }
 
 
-def test_tracker_notice_without_frontend(tracker_calls, monkeypatch):
-    """User is asked in the Workfiles tool if nothing shows the notice."""
-    host, tracker, calls, notices = tracker_calls
+def test_tracker_notice_not_shown(tracker_calls, monkeypatch):
+    """User is asked in the Workfiles tool if the host did not show it."""
+    host, tracker, calls, _ = tracker_calls
 
-    def _failing(items):
+    def _failing(notice):
         raise RuntimeError("Frontend is broken")
 
-    for callbacks in ([], [_failing]):
-        monkeypatch.setattr(task_usage, "_notice_callbacks", callbacks)
+    for show in (lambda notice: False, _failing):
+        monkeypatch.setattr(host, "show_task_in_use_notice", show)
         host.task_name = "in-use"
         _sync(tracker)
         assert calls[-1] == ("claim", "in-use", "sh010_anim_v001.ma")
@@ -564,15 +578,6 @@ def test_tracker_notice_without_frontend(tracker_calls, monkeypatch):
         assert not tracker._failed
         host.task_name = "disabled"
         _sync(tracker)
-
-
-def test_notice_callbacks_registration(monkeypatch):
-    monkeypatch.setattr(task_usage, "_notice_callbacks", [])
-    notices = []
-
-    task_usage.register_task_in_use_notice_callback(notices.append)
-    task_usage.register_task_in_use_notice_callback(notices.append)
-    assert len(task_usage._notice_callbacks) == 1
 
 
 def test_tracker_skips_acknowledged_users(tracker_calls):
@@ -862,7 +867,154 @@ def test_tracker_skips_queries_if_not_used_in_project(monkeypatch):
     tracker = TaskUsageTracker(_MockHost())
     tracker.sync()
     tracker._process()
-    assert tracker._session is None
+    assert tracker._sessions == {}
+
+
+class _MultiContextHost(_MockHost):
+    """Host that has opened more workfiles at the same time."""
+    def __init__(self):
+        super().__init__()
+        self.contexts = []
+
+    def get_task_usage_contexts(self):
+        return list(self.contexts)
+
+
+def _context(task_name, workfile=None):
+    return task_usage.TaskUsageContext(
+        "project", "/shots/sh010", task_name, workfile
+    )
+
+
+def test_tracker_follows_host_contexts(tracker_calls, monkeypatch):
+    """Host decides which tasks it works on, each is claimed."""
+    _, _, calls, _ = tracker_calls
+    host = _MultiContextHost()
+    tracker = TaskUsageTracker(host)
+    _mock_task_context(tracker, monkeypatch)
+
+    host.contexts = [
+        _context("anim", "/path/sh010_anim_v001.ma"),
+        _context("layout", "/path/sh010_layout_v001.ma"),
+        # Other workfile of the same task does not claim it again
+        _context("anim", "/path/sh010_anim_v002.ma"),
+        _context("disabled", "/path/sh010_disabled_v001.ma"),
+    ]
+    _sync(tracker)
+    assert calls == [
+        ("claim", "anim", "sh010_anim_v001.ma"),
+        ("claim", "layout", "sh010_layout_v001.ma"),
+    ]
+
+    # Closed workfile of one task, the other task is kept
+    host.contexts = [_context("layout", "/path/sh010_layout_v002.ma")]
+    _sync(tracker)
+    assert calls[2:] == [
+        ("release", "anim", "mine"),
+        ("update", "layout", "sh010_layout_v002.ma"),
+    ]
+
+    # Nothing is opened
+    host.contexts = []
+    _sync(tracker)
+    assert calls[4:] == [("release", "layout", "mine")]
+    assert tracker._sessions == {}
+
+
+def test_tracker_failed_task_does_not_block_others(
+    tracker_calls, monkeypatch
+):
+    _, _, calls, _ = tracker_calls
+    host = _MultiContextHost()
+    tracker = TaskUsageTracker(host)
+    _mock_task_context(tracker, monkeypatch)
+    claim_task = task_usage.claim_task
+
+    def _claim_task(project_name, task_id, *args, **kwargs):
+        if task_id == "broken":
+            raise RuntimeError("Server error")
+        return claim_task(project_name, task_id, *args, **kwargs)
+
+    monkeypatch.setattr(task_usage, "claim_task", _claim_task)
+    host.contexts = [_context("broken"), _context("anim")]
+    _sync(tracker)
+    assert calls == [("claim", "anim", None)]
+    assert tracker._failed
+
+
+def test_tracker_notifies_about_task_of_host_context(
+    tracker_calls, monkeypatch
+):
+    """Notice contains the context of the host that claimed the task."""
+    host = _MultiContextHost()
+    tracker = TaskUsageTracker(host)
+    _mock_task_context(tracker, monkeypatch)
+    host.contexts = [
+        _context("anim"), _context("in-use", "/path/sh010_anim_v001.ma")
+    ]
+    _sync(tracker)
+    (notice,) = host.notices
+    assert notice.project_name == "project"
+    assert notice.task_id == "in-use"
+    assert notice.context == _context("in-use", "/path/sh010_anim_v001.ma")
+    assert notice.is_workfile_in_use()
+    assert task_usage._acknowledged_session_ids == {
+        "in-use": {"other-user"}
+    }
+
+
+def test_task_in_use_host_default_implementation():
+    """Workfile host works with default implementation of the interface."""
+    class _Host(IWorkfileHost, ITaskInUseHost):
+        name = "maya"
+        workfile = "/path/sh010_anim_v001.ma"
+
+        def get_current_context(self):
+            return {
+                "project_name": "project",
+                "folder_path": "/shots/sh010",
+                "task_name": "anim",
+            }
+
+        def save_workfile(self, dst_path=None):
+            pass
+
+        def open_workfile(self, filepath):
+            pass
+
+        def get_current_workfile(self):
+            return self.workfile
+
+    # Only task in-use methods are tested
+    _Host.__abstractmethods__ = frozenset()
+    host = _Host()
+    assert host.get_task_usage_contexts() == [
+        _context("anim", "/path/sh010_anim_v001.ma")
+    ]
+
+
+def test_sync_task_usage(monkeypatch):
+    """Host tells the tracker that its contexts did change."""
+    monkeypatch.setattr(task_usage, "_tracker", None)
+    # Nothing happens without installed tracking
+    task_usage.sync_task_usage()
+
+    tracker = mock.Mock()
+    monkeypatch.setattr(task_usage, "_tracker", tracker)
+    task_usage.sync_task_usage()
+    tracker.sync.assert_called_once_with()
+
+
+def test_notice_data_roundtrip():
+    notice = task_usage.TaskInUseNotice(
+        "project",
+        "task-id",
+        _context("anim", "/path/sh010_anim_v002.ma"),
+        [_item("other-user", username="artist2")],
+    )
+    data = json.loads(json.dumps(notice.to_data()))
+    assert task_usage.TaskInUseNotice.from_data(data) == notice
+    assert not notice.is_workfile_in_use()
 
 
 def _prepare_install(monkeypatch):
@@ -992,6 +1144,17 @@ def test_nothing_is_used_without_powerpack(monkeypatch):
         "project", "maya", "Animation", "anim"
     ) == TaskUsageSettings(enabled=False)
     assert task_usage.install_task_usage_tracker(_MockHost()) is None
+
+
+def test_tracker_install_skipped_without_interface(monkeypatch):
+    """Host integration has to implement 'ITaskInUseHost'."""
+    started = _prepare_install(monkeypatch)
+
+    class _Host:
+        name = "maya"
+
+    assert task_usage.install_task_usage_tracker(_Host()) is None
+    assert started == []
 
 
 def test_tracker_install_skipped_if_not_used_in_project(monkeypatch):
