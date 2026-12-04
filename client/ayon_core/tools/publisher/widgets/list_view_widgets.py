@@ -1168,10 +1168,6 @@ class InstanceListView(AbstractInstanceView):
 
         self._toggle_active_state(active, instance_ids=instance_ids)
 
-        proxy_index = self._proxy_model.mapFromSource(group_item.index())
-        if not self._instance_view.isExpanded(proxy_index):
-            self._instance_view.expand(proxy_index)
-
     def has_items(self) -> bool:
         if self._convertor_group_widget is not None:
             return True
