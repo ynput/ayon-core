@@ -904,51 +904,6 @@ class IWorkfileHost(AbstractHost):
         return []
 
     # --- Task in-use notification ---
-    def install_task_usage(self) -> None:
-        """Start task in-use tracking of the host integration.
-
-        Call it from 'install' of the host integration when the user works
-        in the application interactively. Must not be called in batch
-        processes, farm jobs or background processes of the application.
-        Nothing is started if the project does not use the feature.
-
-        How the user is notified is decided by 'show_task_in_use_notice'.
-
-        """
-        from ayon_core.pipeline.workfile.task_usage import (
-            install_task_usage_tracker,
-        )
-
-        install_task_usage_tracker(self)
-
-    def uninstall_task_usage(self) -> None:
-        """Release claimed tasks and stop task in-use tracking.
-
-        Called by 'uninstall_host'. Host integration of an application
-        that does not call 'atexit' callbacks on exit, e.g. Maya, should
-        call it on exit of the application.
-
-        """
-        from ayon_core.pipeline.workfile.task_usage import (
-            uninstall_task_usage_tracker,
-        )
-
-        uninstall_task_usage_tracker()
-
-    def update_task_usage(self) -> None:
-        """Contexts of the host did change.
-
-        The tracker follows default events of host integrations, e.g.
-        'taskChanged', 'workfile.opened' or 'save'. Host integration calls
-        it from the main thread when result of 'get_task_usage_contexts'
-        did change without those events, e.g. when the application did
-        open another workfile next to the current one.
-
-        """
-        from ayon_core.pipeline.workfile.task_usage import sync_task_usage
-
-        sync_task_usage()
-
     def get_task_usage_contexts(self) -> list[TaskUsageContext]:
         """Contexts the application is working on.
 
@@ -957,7 +912,8 @@ class IWorkfileHost(AbstractHost):
         workfile. Host integrations of applications that can have opened
         more workfiles at the same time, e.g. more compositions or
         projects, can return a context for each of them. A task is released
-        when it is not returned anymore.
+        when it is not returned anymore. Such host calls 'sync_task_usage'
+        when the contexts change without events the tracker follows.
 
         Is called from the main thread of the application.
 

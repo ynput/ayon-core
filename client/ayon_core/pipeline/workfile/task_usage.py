@@ -19,14 +19,14 @@ A session must report itself to the server (heartbeat) to stay alive.
 The heartbeat is sent a few times per the time to live, so sessions of
 crashed applications expire on their own.
 
-Host integration starts the tracking with 'IWorkfileHost.install_task_usage'
-(or 'install_task_usage_tracker') when the user works in the application
-interactively. The host decides which contexts it works on, see
-'IWorkfileHost.get_task_usage_contexts'. By default it is only current
-context and workfile, applications that have opened more workfiles at the
-same time can report more contexts. Each task of the contexts is claimed
-by a session, which is released when the host does not report the task
-anymore and when the application is closed.
+Host integration starts the tracking with 'install_task_usage_tracker'
+when the user works in the application interactively. The host decides
+which contexts it works on, see 'IWorkfileHost.get_task_usage_contexts'.
+By default it is only current context and workfile, applications that
+have opened more workfiles at the same time can report more contexts and
+call 'sync_task_usage' when they change. Each task of the contexts is
+claimed by a session, which is released when the host does not report
+the task anymore and when the application is closed.
 
 Callbacks of the application do not wait for the server. Sessions of the
 application are handled by 'TaskUsageTracker' in a background thread, the
@@ -1036,9 +1036,6 @@ def install_task_usage_tracker(
     host: IWorkfileHost,
 ) -> TaskUsageTracker | None:
     """Start tracking of task in-use for the host integration.
-
-    Host integrations based on 'IWorkfileHost' should call
-    'IWorkfileHost.install_task_usage' instead.
 
     Host integration calls it from the main thread of the application when
     the user works in the application interactively, e.g. in 'install'

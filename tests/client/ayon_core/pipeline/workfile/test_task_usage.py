@@ -970,7 +970,7 @@ def test_tracker_notifies_about_task_of_host_context(
     }
 
 
-def test_workfile_host_default_implementation(monkeypatch):
+def test_workfile_host_default_contexts():
     """Host based on 'IWorkfileHost' works without any implementation."""
     from ayon_core.host import IWorkfileHost
 
@@ -1001,18 +1001,17 @@ def test_workfile_host_default_implementation(monkeypatch):
         _context("anim", "/path/sh010_anim_v001.ma")
     ]
 
-    installed = []
-    monkeypatch.setattr(
-        task_usage, "install_task_usage_tracker", installed.append
-    )
-    synced = []
-    monkeypatch.setattr(
-        task_usage, "_tracker", mock.Mock(sync=lambda: synced.append(1))
-    )
-    host.install_task_usage()
-    host.update_task_usage()
-    assert installed == [host]
-    assert synced == [1]
+
+def test_sync_task_usage(monkeypatch):
+    """Host tells the tracker that its contexts did change."""
+    monkeypatch.setattr(task_usage, "_tracker", None)
+    # Nothing happens without installed tracking
+    task_usage.sync_task_usage()
+
+    tracker = mock.Mock()
+    monkeypatch.setattr(task_usage, "_tracker", tracker)
+    task_usage.sync_task_usage()
+    tracker.sync.assert_called_once_with()
 
 
 def test_notice_data_roundtrip():
