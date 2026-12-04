@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     )
     from ayon_core.pipeline.create import CreateContext
 
+    from .logic import PublishIterTask
     from .report import PublishReport
     from .typing import PluginType
 
@@ -1202,10 +1203,33 @@ def get_instance_expected_output_path(
     return os.path.normpath(template_filled)
 
 
+def _print_publish_progress(task: PublishIterTask) -> None:
+    """Print progress line of publish task that is about to be processed.
+
+    Farm managers can parse it from stdout, e.g. the AYON Deadline plugin
+    shows the percentage as job progress.
+
+    Example output: 'Progress: 42% | Extract Review | renderMain'
+
+    Args:
+        task (PublishIterTask): Publish task to be processed next.
+
+    """
+    logic = task.logic
+    percent = logic.get_progress() * 100 // logic.get_max_progress()
+    label = task.plugin.label or task.plugin.__name__
+    line = f"Progress: {percent}% | {label}"
+    if task.instance is not None:
+        line += f" | {task.item_label}"
+    # Flush, otherwise stdout piped to a farm manager arrives in bursts
+    print(line, flush=True)
+
+
 def main_cli_publish(
     path: str,
     targets: list[str] | None = None,
     addons_manager: AddonsManager | None = None,
+    print_progress: bool = False,
 ) -> None:
     """Start headless publishing.
 
@@ -1215,6 +1239,8 @@ def main_cli_publish(
         path (str): Path to JSON.
         targets (list[str] | None): List of pyblish targets.
         addons_manager (AddonsManager | None): Addons manager instance.
+        print_progress (bool): Print progress line before each processed
+            publish plugin, see '_print_publish_progress'.
 
     Raises:
         RuntimeError: When there is no path to process or when executed with
@@ -1303,7 +1329,11 @@ def main_cli_publish(
         )
         sys.exit(1)
 
-    logic.publish()
+    for task in logic.publish_iter():
+        if print_progress:
+            _print_publish_progress(task)
+        task()
+
     if logic.has_failed():
         sys.exit(1)
 

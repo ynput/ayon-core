@@ -257,6 +257,7 @@ class DeliveryOptionsDialog(QtWidgets.QDialog):
 
         paths_widget = QtWidgets.QWidget(self)
         paths_layout = QtWidgets.QVBoxLayout(paths_widget)
+        paths_layout.setSpacing(6)
         paths_layout.setContentsMargins(10, 0, 5, 5)
         paths_layout.addWidget(paths_toggle, 0)
         paths_layout.addWidget(paths_view, 1)
@@ -295,6 +296,8 @@ class DeliveryOptionsDialog(QtWidgets.QDialog):
         #   platform (macOS centers it) and Qt 5 keeps spacing of hidden rows
         input_widget = QtWidgets.QWidget(self)
         input_layout = QtWidgets.QGridLayout(input_widget)
+        input_layout.setHorizontalSpacing(6)
+        input_layout.setVerticalSpacing(6)
         input_layout.setContentsMargins(10, 15, 5, 5)
         input_layout.setColumnStretch(1, 1)
         for row, (label, widget) in enumerate((
@@ -349,6 +352,8 @@ class DeliveryOptionsDialog(QtWidgets.QDialog):
         text_area.setMinimumHeight(100)
 
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(11, 11, 11, 11)
+        layout.setSpacing(6)
 
         layout.addWidget(input_widget)
         layout.addWidget(paths_widget, 0)
