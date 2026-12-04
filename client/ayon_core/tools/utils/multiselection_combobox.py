@@ -5,6 +5,7 @@ from ayon_core.style import get_objected_colors
 from .lib import (
     checkstate_int_to_enum,
     checkstate_enum_to_int,
+    fit_combobox_popup_to_items,
 )
 from .constants import (
     CHECKED_INT,
@@ -195,6 +196,7 @@ class MultiSelectionComboBox(QtWidgets.QComboBox):
         self._update_chips()
 
     def showPopup(self):
+        fit_combobox_popup_to_items(self)
         super().showPopup()
         view = self.view()
         view.installEventFilter(self)
