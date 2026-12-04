@@ -57,7 +57,7 @@ from ayon_core.settings.lib import get_studio_addon_versions
 
 log = logging.getLogger(__name__)
 
-ADDON_NAME = "powerpack"
+POWERPACK_ADDON_NAME = "powerpack"
 
 DEFAULT_SESSION_TIMEOUT_MINUTES = 5.0
 # Session survives a few missed heartbeats, e.g. when the application is
@@ -191,7 +191,7 @@ def _get_profiles(project_settings: dict[str, Any]) -> list[dict[str, Any]]:
     # Settings are available only if PowerPack is in the bundle
     return (
         project_settings
-        .get(ADDON_NAME, {})
+        .get(POWERPACK_ADDON_NAME, {})
         .get("task_in_use", {})
         .get("profiles", [])
     )
@@ -326,9 +326,11 @@ def _get_session_id() -> str:
 
 
 def _get_addon_version() -> str:
-    version = get_studio_addon_versions().get(ADDON_NAME)
+    version = get_studio_addon_versions().get(POWERPACK_ADDON_NAME)
     if not version:
-        raise RuntimeError(f"Addon '{ADDON_NAME}' is not in the bundle.")
+        raise RuntimeError(
+            f"Addon '{POWERPACK_ADDON_NAME}' is not in the bundle."
+        )
     return version
 
 
@@ -336,7 +338,7 @@ def _get_endpoint(project_name: str, *subpaths: str) -> str:
     # NOTE 'ayon_api.get_addon_endpoint' can't be used, it fails when
     #   subpaths are passed
     return "/".join((
-        "addons", ADDON_NAME, _get_addon_version(),
+        "addons", POWERPACK_ADDON_NAME, _get_addon_version(),
         "projects", project_name, "taskInUse",
         *subpaths
     ))
