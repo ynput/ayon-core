@@ -919,7 +919,8 @@ class FoldersWidget(QtWidgets.QWidget):
         header.setSectionResizeMode(
             1, QtWidgets.QHeaderView.ResizeMode.Fixed
         )
-        header.resizeSection(1, 30)
+        header.setMinimumSectionSize(28)
+        header.resizeSection(1, 28)
         folders_view.setColumnHidden(1, True)
         folders_view.setItemDelegateForColumn(
             1,

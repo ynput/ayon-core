@@ -498,7 +498,8 @@ class TasksWidget(QtWidgets.QWidget):
         header.setSectionResizeMode(
             1, QtWidgets.QHeaderView.ResizeMode.Fixed
         )
-        header.resizeSection(1, 30)
+        header.setMinimumSectionSize(28)
+        header.resizeSection(1, 28)
         tasks_view.setColumnHidden(1, True)
         tasks_view.setItemDelegateForColumn(
             1,
