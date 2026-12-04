@@ -19,19 +19,20 @@ A session must report itself to the server (heartbeat) to stay alive.
 The heartbeat is sent a few times per the time to live, so sessions of
 crashed applications expire on their own.
 
-Host integration starts the tracking with 'install_task_usage_tracker'
-when the user works in the application interactively. The host decides
-which contexts it works on, see 'IWorkfileHost.get_task_usage_contexts'.
-By default it is only current context and workfile, applications that
-have opened more workfiles at the same time can report more contexts and
-call 'sync_task_usage' when they change. Each task of the contexts is
-claimed by a session, which is released when the host does not report
-the task anymore and when the application is closed.
+Host integration that implements 'ITaskInUseHost' starts the tracking
+with 'install_task_usage_tracker' when the user works in the application
+interactively. The host decides which contexts it works on, see
+'ITaskInUseHost.get_task_usage_contexts'. By default it is only current
+context and workfile, applications that have opened more workfiles at the
+same time can report more contexts and call 'sync_task_usage' when they
+change. Each task of the contexts is claimed by a session, which is
+released when the host does not report the task anymore and when the
+application is closed.
 
 Callbacks of the application do not wait for the server. Sessions of the
 application are handled by 'TaskUsageTracker' in a background thread, the
 main thread only passes current contexts to it. A notice about other users
-is passed to the host with 'IWorkfileHost.show_task_in_use_notice'. By
+is passed to the host with 'ITaskInUseHost.show_task_in_use_notice'. By
 default it is shown in Qt UI of the application, the host can change
 how it is shown, e.g. pass it to another process that shows its UI,
 the notice is plain data. Without a notice the user is asked in the
@@ -47,10 +48,11 @@ import socket
 import threading
 import time
 from dataclasses import asdict, dataclass, replace
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import ayon_api
 
+from ayon_core.host import ITaskInUseHost
 from ayon_core.lib import (
     filter_profiles,
     get_ayon_username,
@@ -58,9 +60,6 @@ from ayon_core.lib import (
 from ayon_core.lib.events import register_event_callback
 from ayon_core.settings import get_project_settings
 from ayon_core.settings.lib import get_studio_addon_versions
-
-if TYPE_CHECKING:
-    from ayon_core.host import IWorkfileHost
 
 log = logging.getLogger(__name__)
 
@@ -514,7 +513,7 @@ class TaskUsageContext:
     """Context the application works on, reported by host integration.
 
     Host integration reports all contexts it has opened at the moment, see
-    'IWorkfileHost.get_task_usage_contexts'. Most applications have opened
+    'ITaskInUseHost.get_task_usage_contexts'. Most applications have opened
     only one workfile, so they report only current context and workfile.
     Applications that can have opened more workfiles at the same time,
     e.g. more compositions, can report a context for each of them.
@@ -551,7 +550,7 @@ class TaskInUseNotice:
     """Other users are working on a task the application has claimed.
 
     The notice is passed to host integration with
-    'IWorkfileHost.show_task_in_use_notice'. It does contain only plain
+    'ITaskInUseHost.show_task_in_use_notice'. It does contain only plain
     data, so the host can pass it to another process that shows it.
 
     Attributes:
@@ -618,7 +617,7 @@ class TaskUsageTracker:
     """Keep the tasks of the application registered as in use.
 
     The tracker follows contexts reported by the host integration, see
-    'IWorkfileHost.get_task_usage_contexts'. Each task of the contexts
+    'ITaskInUseHost.get_task_usage_contexts'. Each task of the contexts
     is claimed by a separate session on the server. A task is claimed when
     the host starts to work on it, e.g. when a workfile is opened, and is
     released when the host does not report it anymore or the process ends.
@@ -642,10 +641,10 @@ class TaskUsageTracker:
     Failures are only logged. The tracker must never break host callbacks.
 
     Args:
-        host (IWorkfileHost): Host integration.
+        host (ITaskInUseHost): Host integration.
 
     """
-    def __init__(self, host: IWorkfileHost):
+    def __init__(self, host: ITaskInUseHost):
         self._host = host
         self._host_name: str = host.name
 
@@ -1007,7 +1006,7 @@ def _on_exit() -> None:
         _tracker.stop()
 
 
-def _is_used_in_host_project(host: IWorkfileHost) -> bool:
+def _is_used_in_host_project(host: ITaskInUseHost) -> bool:
     """Project of the host integration has an enabled profile.
 
     Projects of all contexts reported by the host are checked, the host
@@ -1033,7 +1032,7 @@ def _is_used_in_host_project(host: IWorkfileHost) -> bool:
 
 
 def install_task_usage_tracker(
-    host: IWorkfileHost,
+    host: ITaskInUseHost,
 ) -> TaskUsageTracker | None:
     """Start tracking of task in-use for the host integration.
 
@@ -1058,7 +1057,7 @@ def install_task_usage_tracker(
     Otherwise the sessions expire after the session timeout.
 
     Args:
-        host (IWorkfileHost): Installed host integration.
+        host (ITaskInUseHost): Installed host integration.
 
     Returns:
         TaskUsageTracker | None: Tracker or None if tracking is skipped.
@@ -1068,6 +1067,14 @@ def install_task_usage_tracker(
 
     if _tracker is not None:
         return _tracker
+
+    if not isinstance(host, ITaskInUseHost):
+        log.warning(
+            "Host '%s' does not implement 'ITaskInUseHost',"
+            " task in-use tracking is not installed.",
+            host.name,
+        )
+        return None
 
     if not _is_used_in_host_project(host):
         return None

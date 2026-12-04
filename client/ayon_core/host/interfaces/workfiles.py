@@ -20,10 +20,6 @@ from ayon_core.host.constants import ContextChangeReason
 
 if typing.TYPE_CHECKING:
     from ayon_core.pipeline import Anatomy
-    from ayon_core.pipeline.workfile.task_usage import (
-        TaskInUseNotice,
-        TaskUsageContext,
-    )
 
 
 def deprecated(reason):
@@ -902,75 +898,6 @@ class IWorkfileHost(AbstractHost):
 
         """
         return []
-
-    # --- Task in-use notification ---
-    def get_task_usage_contexts(self) -> list[TaskUsageContext]:
-        """Contexts the application is working on.
-
-        Each task of the contexts is registered as in use by the
-        application. Default implementation returns current context and
-        workfile. Host integrations of applications that can have opened
-        more workfiles at the same time, e.g. more compositions or
-        projects, can return a context for each of them. A task is released
-        when it is not returned anymore. Such host calls 'sync_task_usage'
-        when the contexts change without events the tracker follows.
-
-        Is called from the main thread of the application.
-
-        Returns:
-            list[TaskUsageContext]: Contexts the application works on.
-
-        """
-        from ayon_core.pipeline.workfile.task_usage import TaskUsageContext
-
-        context = self.get_current_context()
-        return [
-            TaskUsageContext(
-                context["project_name"],
-                context["folder_path"],
-                context["task_name"],
-                self.get_current_workfile() or None,
-            )
-        ]
-
-    def show_task_in_use_notice(self, notice: TaskInUseNotice) -> bool:
-        """Inform the user that other users work on a claimed task.
-
-        Host integration can override it to decide how and where the
-        notice is shown, e.g. pass it to another process that shows UI of
-        the integration. The notice contains only plain data, see
-        'TaskInUseNotice.to_data'.
-
-        Default implementation shows the notice in Qt UI of this process
-        with 'request_task_in_use_notice' from 'ayon_core.tools.task_in_use',
-        if the application has Qt UI.
-
-        Warning:
-            Is called from a background thread. It must not block and must
-            not touch the application or its UI directly.
-
-        Args:
-            notice (TaskInUseNotice): Sessions of other users working on
-                the task and context of the application that claimed it.
-
-        Returns:
-            bool: The notice was or will be shown to the user. The user
-                is asked about the sessions in the Workfiles tool
-                otherwise.
-
-        """
-        # Qt and tools are imported only when a notice is shown
-        try:
-            from ayon_core.tools.task_in_use import (
-                request_task_in_use_notice,
-            )
-
-            return request_task_in_use_notice(notice)
-        except Exception:
-            self.log.debug(
-                "Failed to show task in-use notice.", exc_info=True
-            )
-        return False
 
     def get_workfile_save_extensions(self) -> list[str]:
         """Extensions the current workfile can be saved as.

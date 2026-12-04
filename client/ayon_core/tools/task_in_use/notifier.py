@@ -140,7 +140,7 @@ _notifier: _TaskInUseNotifier | None = None
 def request_task_in_use_notice(notice: TaskInUseNotice) -> bool:
     """Show a notice in Qt UI of the application.
 
-    Default way how 'IWorkfileHost.show_task_in_use_notice' shows the
+    Default way how 'ITaskInUseHost.show_task_in_use_notice' shows the
     notice. Can be called from any thread, the notice is shown in the
     thread of Qt application when its event loop is processed.
 

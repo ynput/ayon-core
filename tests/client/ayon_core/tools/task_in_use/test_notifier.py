@@ -10,7 +10,7 @@ pytest.importorskip("pytestqt")
 
 from qtpy import QtCore, QtWidgets  # noqa: E402
 
-from ayon_core.host import IWorkfileHost  # noqa: E402
+from ayon_core.host import ITaskInUseHost, IWorkfileHost  # noqa: E402
 
 from ayon_core.pipeline.workfile.task_usage import (  # noqa: E402
     TaskInUseNotice,
@@ -190,13 +190,13 @@ def test_host_shows_notice_in_qt_by_default(qtbot, shown, monkeypatch):
     but is shown in the thread of Qt application.
     """
     monkeypatch.setattr(notifier_module, "_notifier", None)
-    host = mock.Mock(spec=IWorkfileHost)
+    host = mock.Mock(spec=ITaskInUseHost)
     notice = _notice()
     results = []
 
     thread = threading.Thread(
         target=lambda: results.append(
-            IWorkfileHost.show_task_in_use_notice(host, notice)
+            ITaskInUseHost.show_task_in_use_notice(host, notice)
         )
     )
     thread.start()

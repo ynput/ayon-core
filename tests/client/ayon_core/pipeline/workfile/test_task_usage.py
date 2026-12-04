@@ -11,6 +11,7 @@ from unittest import mock
 
 import pytest
 
+from ayon_core.host import ITaskInUseHost, IWorkfileHost
 from ayon_core.pipeline.workfile import task_usage
 from ayon_core.pipeline.workfile.task_usage import (
     TaskUsageItem,
@@ -346,7 +347,7 @@ def test_server_error_is_raised(server):
     assert len(server.requests) == 2
 
 
-class _MockHost:
+class _MockHost(ITaskInUseHost):
     name = "maya"
 
     def __init__(self):
@@ -365,21 +366,13 @@ class _MockHost:
     def get_current_workfile(self):
         return self.workfile
 
-    # Same as default implementation of 'IWorkfileHost'
-    def get_task_usage_contexts(self):
-        context = self.get_current_context()
-        return [
-            task_usage.TaskUsageContext(
-                context["project_name"],
-                context["folder_path"],
-                context["task_name"],
-                self.get_current_workfile(),
-            )
-        ]
-
     def show_task_in_use_notice(self, notice):
         self.notices.append(notice)
         return self.notice_shown
+
+
+# Only task in-use methods are used
+_MockHost.__abstractmethods__ = frozenset()
 
 
 def _mock_task_context(tracker, monkeypatch):
@@ -970,11 +963,9 @@ def test_tracker_notifies_about_task_of_host_context(
     }
 
 
-def test_workfile_host_default_contexts():
-    """Host based on 'IWorkfileHost' works without any implementation."""
-    from ayon_core.host import IWorkfileHost
-
-    class _Host(IWorkfileHost):
+def test_task_in_use_host_default_implementation():
+    """Workfile host works with default implementation of the interface."""
+    class _Host(IWorkfileHost, ITaskInUseHost):
         name = "maya"
         workfile = "/path/sh010_anim_v001.ma"
 
@@ -1153,6 +1144,17 @@ def test_nothing_is_used_without_powerpack(monkeypatch):
         "project", "maya", "Animation", "anim"
     ) == TaskUsageSettings(enabled=False)
     assert task_usage.install_task_usage_tracker(_MockHost()) is None
+
+
+def test_tracker_install_skipped_without_interface(monkeypatch):
+    """Host integration has to implement 'ITaskInUseHost'."""
+    started = _prepare_install(monkeypatch)
+
+    class _Host:
+        name = "maya"
+
+    assert task_usage.install_task_usage_tracker(_Host()) is None
+    assert started == []
 
 
 def test_tracker_install_skipped_if_not_used_in_project(monkeypatch):
