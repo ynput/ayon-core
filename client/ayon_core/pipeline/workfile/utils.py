@@ -772,8 +772,9 @@ def find_workfile_rootless_path(
         root_key, root_value = next(iter(used_root.items()))
         if platform.system().lower() == "windows":
             root_value = root_value.replace("\\", "/")
+        root_value = root_value.rstrip("/")
 
-    if root_value and rootless_path.startswith(root_value):
+    if root_value and rootless_path.startswith(f"{root_value}/"):
         rootless_path = rootless_path[len(root_value):].lstrip("/")
         rootless_path = f"{{root[{root_key}]}}/{rootless_path}"
     else:
