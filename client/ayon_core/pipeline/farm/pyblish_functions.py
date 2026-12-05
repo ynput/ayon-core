@@ -1146,7 +1146,12 @@ def _create_instances_for_aov(
         # if extending frames from existing version, copy files from there
         # into our destination directory
         if new_instance.get("extendFrames", False):
-            copy_extend_frames(new_instance, rep)
+            copy_extend_frames(
+                new_instance,
+                rep,
+                instance.context.data["projectName"],
+                anatomy,
+            )
         instances.append(new_instance)
         log.debug("instances:{}".format(instances))
     return instances
@@ -1471,95 +1476,98 @@ def create_instances_for_cache(instance, skeleton):
         # if extending frames from existing version, copy files from there
         # into our destination directory
         if new_instance.get("extendFrames", False):
-            copy_extend_frames(new_instance, rep)
+            copy_extend_frames(
+                new_instance,
+                rep,
+                instance.context.data["projectName"],
+                anatomy,
+            )
         instances.append(new_instance)
         log.debug("instances:{}".format(instances))
     return instances
 
 
-def copy_extend_frames(instance, representation):
+def copy_extend_frames(
+    instance_data, representation, project_name, anatomy
+):
     """Copy existing frames from latest version.
 
-    This will copy all existing frames from product's latest version back
-    to render directory and rename them to what renderer is expecting.
+    Copy frames of the product's latest version to the render directory,
+    renamed to what the renderer outputs, and add them to the
+    representation files so they are published with the new frames.
 
     Arguments:
-        instance (pyblish.plugin.Instance): instance to get required
-            data from
-        representation (dict): presentation to operate on
+        instance_data (dict): Data of new instance.
+        representation (dict): Representation to operate on.
+        project_name (str): Project name.
+        anatomy (Anatomy): Project anatomy.
 
     """
-
-    R_FRAME_NUMBER = re.compile(
-        r".+\.(?P<frame>[0-9]+)\..+")
-
-    log.info("Preparing to copy ...")
-    start = instance.data.get("frameStart")
-    end = instance.data.get("frameEnd")
-    project_name = instance.context.data["project"]
-    anatomy = instance.context.data["anatomy"]
-
     folder_entity = ayon_api.get_folder_by_path(
-        project_name, instance.data.get("folderPath")
+        project_name, instance_data["folderPath"], fields={"id"}
     )
-
-    # get latest version of product
-    # this will stop if product wasn't published yet
-
     version_entity = ayon_api.get_last_version_by_product_name(
         project_name,
-        instance.data.get("productName"),
-        folder_entity["id"]
+        instance_data["productName"],
+        folder_entity["id"],
+        fields={"id"},
     )
+    if not version_entity:
+        log.info("No previous version to extend frames from.")
+        return
 
-    # get its files based on extension
-    product_resources = get_resources(
-        project_name, version_entity, representation.get("ext")
+    ext = representation["ext"]
+    src_repre_entity = next(
+        (
+            repre_entity
+            for repre_entity in ayon_api.get_representations(
+                project_name, version_ids={version_entity["id"]}
+            )
+            if repre_entity["context"].get("ext") == ext
+        ),
+        None
     )
-    r_col, _ = clique.assemble(product_resources)
+    if src_repre_entity is None:
+        log.info(f"Previous version has no '{ext}' representation.")
+        return
 
-    # if override remove all frames we are expecting to be rendered,
-    # so we'll copy only those missing from current render
-    if instance.data.get("overrideExistingFrame"):
-        for frame in range(start, end + 1):
-            if frame not in r_col.indexes:
-                continue
-            r_col.indexes.remove(frame)
+    src_paths = [
+        anatomy.fill_root(file_info["path"])
+        for file_info in src_repre_entity["files"]
+    ]
+    src_collections, _ = clique.assemble(
+        src_paths, patterns=[clique.PATTERNS["frames"]]
+    )
+    files = representation["files"]
+    dst_collections, _ = clique.assemble(
+        files, patterns=[clique.PATTERNS["frames"]]
+    )
+    if not src_collections or not dst_collections:
+        log.warning("Previous or new frames are not a sequence.")
+        return
+    src_collection = src_collections[0]
+    dst_collection = dst_collections[0]
 
-    # now we need to translate published names from representation
-    # back. This is tricky, right now we'll just use same naming
-    # and only switch frame numbers
-    resource_files = []
-    r_filename = os.path.basename(
-        representation.get("files")[0])  # first file
-    op = re.search(R_FRAME_NUMBER, r_filename)
-    pre = r_filename[:op.start("frame")]
-    post = r_filename[op.end("frame"):]
-    assert op is not None, "padding string wasn't found"
-    for frame in list(r_col):
-        fn = re.search(R_FRAME_NUMBER, frame)
-        # silencing linter as we need to compare to True, not to
-        # type
-        assert fn is not None, "padding string wasn't found"
-        # list of tuples (source, destination)
-        staging = representation.get("stagingDir")
-        staging = anatomy.fill_root(staging)
-        resource_files.append(
-            (frame, os.path.join(
-                staging, "{}{}{}".format(pre, fn["frame"], post)))
-        )
+    # Frames rendered now replace previous frames if override is enabled
+    override_existing = instance_data.get("overrideExistingFrame")
+    staging_dir = anatomy.fill_root(representation["stagingDir"])
+    os.makedirs(staging_dir, exist_ok=True)
 
-    # test if destination dir exists and create it if not
-    output_dir = os.path.dirname(representation.get("files")[0])
-    if not os.path.isdir(output_dir):
-        os.makedirs(output_dir)
+    log.info("Preparing to copy ...")
+    copied = 0
+    for src_path, frame in zip(src_collection, src_collection.indexes):
+        if override_existing and frame in dst_collection.indexes:
+            continue
+        dst_filename = dst_collection.format("{head}{padding}{tail}") % frame
+        copyfile(src_path, os.path.join(staging_dir, dst_filename))
+        dst_collection.add(dst_filename)
+        log.info(f"  > {dst_filename}")
+        copied += 1
 
-    # copy files
-    for source in resource_files:
-        copyfile(source[0], source[1])
-        log.info("  > {}".format(source[1]))
-
-    log.info("Finished copying %i files" % len(resource_files))
+    representation["files"] = list(dst_collection)
+    representation["frameStart"] = min(dst_collection.indexes)
+    representation["frameEnd"] = max(dst_collection.indexes)
+    log.info(f"Finished copying {copied} files")
 
 
 def attach_instances_to_product(attach_to, instances):
