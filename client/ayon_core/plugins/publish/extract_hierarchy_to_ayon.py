@@ -1,6 +1,7 @@
 import collections
 import copy
 import json
+import re
 import uuid
 import pyblish.api
 
@@ -13,8 +14,18 @@ from ayon_core.pipeline.template_data import (
 )
 
 
+# Entity name rule of the AYON server
+_NAME_REGEX = re.compile(r"[a-zA-Z0-9_]([a-zA-Z0-9_.\-]*[a-zA-Z0-9_])?")
+
+
 def _default_json_parse(value):
     return str(value)
+
+
+def _get_entity_name(label):
+    if _NAME_REGEX.fullmatch(label):
+        return label
+    return slugify_string(label)
 
 
 class ExtractHierarchyToAYON(pyblish.api.ContextPlugin):
@@ -145,7 +156,7 @@ class ExtractHierarchyToAYON(pyblish.api.ContextPlugin):
             # Create tasks if are not available
             for task_info in tasks_info:
                 task_label = task_info["name"]
-                task_name = slugify_string(task_label)
+                task_name = _get_entity_name(task_label)
                 if task_name == task_label:
                     task_label = None
                 task_entity = children_by_low_name.get(task_name.lower())
@@ -166,7 +177,7 @@ class ExtractHierarchyToAYON(pyblish.api.ContextPlugin):
             # Create/Update sub-folders
             for child_info in children_info:
                 child_label = child_info["name"]
-                child_name = slugify_string(child_label)
+                child_name = _get_entity_name(child_label)
                 if child_name == child_label:
                     child_label = None
                 # TODO check if existing entity have 'folder' type
