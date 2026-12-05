@@ -354,7 +354,7 @@ class ProductsModel(QtGui.QStandardItemModel):
             self._group_items_by_name[group_name] = model_item
         return model_item
 
-    def _get_merged_model_item(self, path, count, hex_color):
+    def _get_merged_model_item(self, path, product_name, count, hex_color):
         model_item = self._merged_items_by_id.get(path)
         if model_item is None:
             model_item = QtGui.QStandardItem()
@@ -363,7 +363,7 @@ class ProductsModel(QtGui.QStandardItemModel):
             model_item.setEditable(False)
             model_item.setColumnCount(self.columnCount())
             self._merged_items_by_id[path] = model_item
-        label = "{} ({})".format(path, count)
+        label = "{} ({})".format(product_name, count)
         model_item.setData(label, QtCore.Qt.DisplayRole)
         return model_item
 
@@ -633,14 +633,15 @@ class ProductsModel(QtGui.QStandardItemModel):
                 )
                 new_items.append(item)
 
-            for path_info in merged_product_items.values():
+            for path, path_info in merged_product_items.items():
                 product_name, product_items = path_info
                 (merged_color_hex, merged_color_qt) = self._get_next_color()
                 merged_color = qtawesome.icon(
                     "fa.circle", color=merged_color_qt
                 )
                 merged_item = self._get_merged_model_item(
-                    product_name, len(product_items), merged_color_hex)
+                    path, product_name, len(product_items), merged_color_hex
+                )
                 merged_item.setData(merged_color, QtCore.Qt.DecorationRole)
                 new_items.append(merged_item)
 
