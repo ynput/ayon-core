@@ -6,6 +6,7 @@ import pytest
 
 from ayon_core.pipeline.farm.pyblish_functions import (
     _collect_expected_files_for_aov,
+    convert_frames_str_to_list,
 )
 
 
@@ -57,3 +58,20 @@ def test_collect_expected_files_for_aov_rejects_invalid_files(
     """Reject unrelated files and multiple sequences as before."""
     with pytest.raises(ValueError, match=message):
         _collect_expected_files_for_aov(files)
+
+
+@pytest.mark.parametrize(
+    ("frames", "expected"),
+    [
+        ("1001", [1001]),
+        ("1002,1004", [1002, 1004]),
+        ("1003-1005", [1003, 1004, 1005]),
+        ("1001-1021x5", [1001, 1006, 1011, 1016, 1021]),
+        ("-2-2x1", [-2, -1, 0, 1, 2]),
+        ("-5--3", [-5, -4, -3]),
+        ("1001-1011x5,1020-1022", [1001, 1006, 1011, 1020, 1021, 1022]),
+    ],
+)
+def test_convert_frames_str_to_list(frames: str, expected: list[int]) -> None:
+    """Negative ranges work and a step applies only to its own range."""
+    assert convert_frames_str_to_list(frames) == expected
