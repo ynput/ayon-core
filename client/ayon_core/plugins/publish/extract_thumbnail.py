@@ -400,6 +400,7 @@ class ExtractThumbnail(pyblish.api.ContextPlugin):
 
         oiio_supported = is_oiio_supported()
         thumbnail_created = False
+        failed_repre_names = []
         project_settings = instance.context.data["project_settings"]
         review_layers = get_default_reviewable_layers(project_settings)
         for repre in filtered_repres:
@@ -497,6 +498,7 @@ class ExtractThumbnail(pyblish.api.ContextPlugin):
                 )
 
             if not repre_thumb_created:
+                failed_repre_names.append(repre["name"])
                 continue
 
             thumbnail_created = True
@@ -540,8 +542,15 @@ class ExtractThumbnail(pyblish.api.ContextPlugin):
                 # There is no need to create more then one thumbnail
                 break
 
-        if not thumbnail_created:
-            log.warning("Thumbnail has not been created.")
+        # Each explicit representation needs its own thumbnail, otherwise
+        #   a thumbnail of any representation is enough
+        if failed_repre_names and (explicit_repres or not thumbnail_created):
+            log.warning(
+                "Thumbnail has not been created for representations: {}."
+                " See the debug log for details.".format(
+                    ", ".join(failed_repre_names)
+                )
+            )
 
     def _is_review_instance(self, instance):
         # TODO: We should probably handle "not creating" of thumbnail
@@ -735,7 +744,7 @@ class ExtractThumbnail(pyblish.api.ContextPlugin):
                 logger=log,
             )
         except Exception:
-            log.warning(
+            log.debug(
                 "Failed to create thumbnail using oiiotool",
                 exc_info=True
             )
@@ -771,7 +780,7 @@ class ExtractThumbnail(pyblish.api.ContextPlugin):
                 "oiiotool", src_path, thumbnail_def, review_layers, log
             )
         except RuntimeError:
-            log.warning(
+            log.debug(
                 "Failed to create thumbnail using oiio", exc_info=True
             )
             return False
@@ -807,7 +816,7 @@ class ExtractThumbnail(pyblish.api.ContextPlugin):
             run_subprocess(oiio_cmd, logger=log)
             return True
         except Exception:
-            log.warning(
+            log.debug(
                 "Failed to create thumbnail using oiiotool",
                 exc_info=True
             )
@@ -839,7 +848,7 @@ class ExtractThumbnail(pyblish.api.ContextPlugin):
                 "ffmpeg", src_path, thumbnail_def, review_layers, log
             )
         except RuntimeError:
-            log.warning(
+            log.debug(
                 "Failed to create thumbnail using ffmpeg", exc_info=True
             )
             return False
@@ -879,7 +888,7 @@ class ExtractThumbnail(pyblish.api.ContextPlugin):
             )
             return True
         except Exception:
-            log.warning(
+            log.debug(
                 "Failed to create thumbnail using ffmpeg",
                 exc_info=True
             )
@@ -951,7 +960,7 @@ class ExtractThumbnail(pyblish.api.ContextPlugin):
                 log.debug(
                     "Thumbnail created: {}".format(output_thumb_file_path))
                 return output_thumb_file_path
-            log.warning("Output file was not created or is empty")
+            log.debug("Output file was not created or is empty")
 
             # Try to create thumbnail without offset
             # - skip if offset did not happen
