@@ -252,7 +252,7 @@ class BrowserWidget(AYContainer):
             and event.key() == QtCore.Qt.Key.Key_Space
             and event.modifiers() == QtCore.Qt.KeyboardModifier.NoModifier
         ):
-            version_id = self._get_focused_version_id(obj)
+            version_id = self._get_focused_version_id()
             if event_type == QtCore.QEvent.Type.ShortcutOverride:
                 # Space bar is a hotkey in most hosts (e.g. Maya, Nuke),
                 #   claim it so the key press is delivered to the view
@@ -274,31 +274,18 @@ class BrowserWidget(AYContainer):
         index = index.sibling(index.row(), 0)
         return index.data(QtCore.Qt.ItemDataRole.UserRole) or {}
 
-    def _get_focused_version_id(
-        self, view: QtWidgets.QAbstractItemView
-    ) -> str | None:
+    def _get_focused_version_id(self) -> str | None:
         """Return version ID of the row keyboard actions should apply to.
 
-        That is the current row, or the selected row when the view has
-        no current version row (e.g. selection was not made by a click).
-        Group headers that stand for versions of more products, e.g. a
-        Product header of same-named products in multiple folders, have
-        no single version to act on.
+        That is the only selected row, keyboard actions do nothing when
+        more rows or none are selected. Group headers that stand for
+        versions of more products, e.g. a Product header of same-named
+        products in multiple folders, have no single version to act on.
         """
-        row_dict = self._get_index_row(view.currentIndex())
-        if not self._is_versions_group_row(row_dict):
-            version_id = self._get_row_version_id(row_dict)
-            if version_id:
-                return version_id
-        version_ids = {
-            self._get_row_version_id(row_dict)
-            for row_dict in self._get_selected_rows()
-            if not self._is_versions_group_row(row_dict)
-        }
-        version_ids.discard(None)
-        if len(version_ids) == 1:
-            return version_ids.pop()
-        return None
+        rows = self._get_selected_rows()
+        if len(rows) != 1 or self._is_versions_group_row(rows[0]):
+            return None
+        return self._get_row_version_id(rows[0])
 
     def _on_double_click(self, index: QtCore.QModelIndex) -> None:
         row_dict = self._get_index_row(index)

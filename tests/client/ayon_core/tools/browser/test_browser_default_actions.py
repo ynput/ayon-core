@@ -398,16 +398,6 @@ def test_double_click_row(
     assert widget.triggered == expected
 
 
-class ViewStub:
-    """View with a current index."""
-
-    def __init__(self, index: QtCore.QModelIndex) -> None:
-        self._index = index
-
-    def currentIndex(self) -> QtCore.QModelIndex:
-        return self._index
-
-
 VERSION_ROW = {"id": "v1", "entityType": "Version"}
 PRODUCT_HEADER_ROW = {
     "id": "grp:product:p1",
@@ -424,33 +414,23 @@ MERGED_PRODUCT_HEADER_ROW = {
 
 
 @pytest.mark.parametrize(
-    "current_row, selected_rows, expected",
+    "selected_rows, expected",
     [
-        (VERSION_ROW, [], "v1"),
+        ([VERSION_ROW], "v1"),
         # Product header acts on its featured version, hero if featured
-        (PRODUCT_HEADER_ROW, [], "hero1"),
+        ([PRODUCT_HEADER_ROW], "hero1"),
         # Header of products in more folders has no single version
-        (MERGED_PRODUCT_HEADER_ROW, [MERGED_PRODUCT_HEADER_ROW], None),
-        # Without a current row the single selected version is used
-        (None, [VERSION_ROW], "v1"),
-        (None, [MERGED_PRODUCT_HEADER_ROW], None),
-        (None, [VERSION_ROW, {"id": "v2", "entityType": "Version"}], None),
+        ([MERGED_PRODUCT_HEADER_ROW], None),
+        # The current row does not count when it is not selected
+        ([], None),
+        ([VERSION_ROW, {"id": "v2", "entityType": "Version"}], None),
+        ([VERSION_ROW, PRODUCT_HEADER_ROW], None),
     ],
 )
 def test_focused_version_id(
-    qtbot,
-    current_row: dict[str, Any] | None,
-    selected_rows: list[dict[str, Any]],
-    expected: str | None,
+    selected_rows: list[dict[str, Any]], expected: str | None
 ) -> None:
-    model = QtGui.QStandardItemModel()
-    index = QtCore.QModelIndex()
-    if current_row is not None:
-        item = QtGui.QStandardItem()
-        item.setData(current_row, QtCore.Qt.ItemDataRole.UserRole)
-        model.appendRow(item)
-        index = model.index(0, 0)
     widget = BrowserWidgetStub()
     widget.selected_rows = selected_rows
 
-    assert widget._get_focused_version_id(ViewStub(index)) == expected
+    assert widget._get_focused_version_id() == expected
