@@ -37,3 +37,35 @@ def test_filter_representations_invalid_type(representations) -> None:
     instance = _create_instance(representations)
     with pytest.raises(TypeError):
         IntegrateAsset().filter_representations(instance)
+
+
+def test_process_skips_instances_disabled_for_publishing(monkeypatch) -> None:
+    """Instances with 'publish' set to False must not be integrated.
+
+    Pyblish skips such instances for instance plugins, the integrator is a
+    context plugin and has to filter them itself.
+    """
+    context = pyblish.api.Context()
+    enabled = context.create_instance("enabled")
+    disabled = context.create_instance("disabled")
+    for instance in (enabled, disabled):
+        instance.data["productType"] = "model"
+        instance.data["representations"] = [
+            {"name": "abc", "ext": "abc", "files": "a.abc", "tags": []}
+        ]
+    disabled.data["publish"] = False
+
+    integrated = []
+
+    class _Stop(Exception):
+        pass
+
+    def _prepare_instances(_context, instances, _file_transactions):
+        integrated.extend(instance.name for instance, _ in instances)
+        raise _Stop()
+
+    plugin = IntegrateAsset()
+    monkeypatch.setattr(plugin, "_prepare_instances", _prepare_instances)
+    with pytest.raises(_Stop):
+        plugin.process(context)
+    assert integrated == ["enabled"]
