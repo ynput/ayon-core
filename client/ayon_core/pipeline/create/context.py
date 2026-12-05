@@ -868,8 +868,8 @@ class CreateContext:
 
             elif not plugin.__instanceEnabled__:
                 output = plugin.convert_attribute_values(publish_attributes)
-                if output:
-                    publish_attributes.update(output)
+                for key, value in (output or {}).items():
+                    self._publish_attributes[key] = value
 
         for plugin in self.plugins_with_defs:
             try:
@@ -2640,8 +2640,8 @@ class CreateContext:
                         output = plugin.convert_attribute_values(
                             publish_attributes
                         )
-                        if output:
-                            publish_attributes.update(output)
+                        for key, value in (output or {}).items():
+                            publish_attributes[key] = value
 
                 except Exception:
                     self.log.error(
