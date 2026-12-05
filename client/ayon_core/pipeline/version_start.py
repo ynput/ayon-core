@@ -40,7 +40,7 @@ def _get_versioning_start_wrap(func):
             )
             log.warning(msg)
             warnings.warn(msg, DeprecationWarning, stacklevel=2)
-            kwargs["project_settings"] = args.pop(7)
+            kwargs["project_settings"] = args.pop(6)
 
         return func(*args, **kwargs)
     return wrapper
