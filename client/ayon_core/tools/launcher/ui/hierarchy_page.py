@@ -78,14 +78,18 @@ class LauncherTasksWidget(TasksWidget):
         self._tasks_view.installEventFilter(self)
         self._last_selected_task_name: str | None = None
 
-    def _set_expected_selection(self):
+    def _is_expected_folder_loaded(self) -> bool:
         expected = self._expected_selection_data
-        if (
-            expected is None
-            or expected["folder_id"] != self._tasks_model.get_last_folder_id()
-        ):
+        return (
+            expected is not None
+            and expected["folder_id"] == self._tasks_model.get_last_folder_id()
+        )
+
+    def _set_expected_selection(self):
+        if not self._is_expected_folder_loaded():
             return super()._set_expected_selection()
 
+        expected = self._expected_selection_data
         index = QtCore.QModelIndex()
         if expected["task_name"] is not None:
             index = self._tasks_model.get_index_by_name(
@@ -120,8 +124,11 @@ class LauncherTasksWidget(TasksWidget):
         return False
 
     def _on_tasks_model_refresh(self) -> None:
-        # The view selects a neighbour row when the selected row is removed
         task_name = self._last_selected_task_name
+        if self._is_expected_folder_loaded():
+            # The task of the context to go to is selected instead
+            task_name = None
+        # The view selects a neighbour row when the selected row is removed
         if task_name is not None and not self.set_selected_task(task_name):
             self._tasks_view.clearSelection()
         super()._on_tasks_model_refresh()

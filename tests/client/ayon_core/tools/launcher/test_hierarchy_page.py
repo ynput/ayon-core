@@ -34,6 +34,7 @@ class FakeController:
         self._event_system = QueuedEventSystem()
         self._selection = LauncherSelectionModel(self)
         self._expected = LauncherExpectedSelection(self)
+        self.selected_task_ids = []
 
     def register_event_callback(self, topic, callback) -> None:
         self._event_system.add_callback(topic, callback)
@@ -84,6 +85,7 @@ class FakeController:
         self._selection.set_selected_folder(folder_id)
 
     def set_selected_task(self, task_id, task_name) -> None:
+        self.selected_task_ids.append(task_id)
         self._selection.set_selected_task(task_id, task_name)
 
     def get_selected_folder_id(self) -> Optional[str]:
@@ -153,6 +155,18 @@ def test_task_of_same_name_in_other_folder_is_selected(qapp, page):
     assert folders_widget.get_selected_folder_id() == "sh030"
     assert tasks_widget.get_selected_task_name() == "layout"
     assert controller.get_selected_task_id() == "sh030/layout"
+
+
+def test_last_selected_task_is_not_selected_on_the_way(qapp, page):
+    controller, folders_widget, tasks_widget = page
+    go_to(qapp, controller, "test", "sh020", "layout")
+    go_to(qapp, controller, "test", None, None)
+    controller.selected_task_ids.clear()
+
+    go_to(qapp, controller, "test", "sh030", "animation")
+
+    assert "sh030/layout" not in controller.selected_task_ids
+    assert controller.get_selected_task_id() == "sh030/animation"
 
 
 def test_folder_without_task_clears_task(qapp, page):
