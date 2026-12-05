@@ -33,6 +33,7 @@ def _action_item(
         order=order,
         data=data,
         options=None,
+        alternative_launch_items=[],
     )
 
 
@@ -311,6 +312,7 @@ def test_trigger_default_action_emits_event_and_triggers(
     assert triggered[0]["identifier"] == "core.open-file"
     assert triggered[0]["selected_ids"] == {"v1"}
     assert triggered[0]["selected_entity_type"] == "version"
+    assert triggered[0]["alternative_identifier"] is None
 
 
 def test_trigger_unavailable_default_action_only_emits_event(

@@ -426,6 +426,7 @@ class LoaderActionsModel:
                 data=action_item.data,
                 options={},
                 form_values={},
+                alternative_identifier=None,
             )
         return True
 
