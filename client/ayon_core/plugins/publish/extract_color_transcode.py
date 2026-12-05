@@ -344,11 +344,11 @@ class ExtractOIIOTranscode(publish.Extractor):
         """
         if output_name != "passthrough":
             new_repre["name"] = output_name
+        new_repre["outputName"] = output_name
         if not output_extension:
             return
 
         new_repre["ext"] = output_extension
-        new_repre["outputName"] = output_name
 
         renamed_files = []
         for file_name in files_to_convert:
