@@ -569,3 +569,43 @@ def test_thumbnail_from_next_representation_logs_no_warning(
     ]
     assert instance.data["thumbnailPath"].endswith("normal_thumb.jpg")
     assert _warnings(result) == []
+
+
+@pytest.mark.parametrize("ffmpeg_fails", [False, True])
+def test_resized_thumbnail_failure_falls_back(
+    tmp_path, failing_inputs, monkeypatch, ffmpeg_fails
+) -> None:
+    """Failure to get resize arguments falls back instead of raising."""
+    def _get_ffprobe_data(path, logger=None):
+        if any(name in path for name in failing_inputs):
+            # Like 'json.loads' of empty ffprobe output
+            raise ValueError("Expecting value")
+        return {"streams": [
+            {"codec_type": "video", "width": 64, "height": 64}
+        ]}
+
+    monkeypatch.setattr(transcoding, "get_ffprobe_data", _get_ffprobe_data)
+    profile = copy.deepcopy(PROFILE)
+    profile["target_size"] = {
+        "type": "resize", "resize": {"width": 32, "height": 32}
+    }
+    monkeypatch.setattr(ExtractThumbnail, "profiles", [profile])
+    if ffmpeg_fails:
+        failing_inputs.append("roughness.tif")
+    context = _create_context()
+    instance = _add_instance(
+        context,
+        "textureMain",
+        representations=[_texture_repre(str(tmp_path), "roughness.tif")],
+    )
+
+    result = pyblish.plugin.process(ExtractThumbnail, context)
+
+    assert result["success"], result["error"]
+    repre_names = [repre["name"] for repre in instance.data["representations"]]
+    if ffmpeg_fails:
+        assert repre_names == ["roughness"]
+        assert len(_warnings(result)) == 1
+    else:
+        assert repre_names == ["roughness", "thumbnail"]
+        assert _warnings(result) == []

@@ -682,9 +682,6 @@ class ExtractThumbnail(pyblish.api.ContextPlugin):
         colorspace_data: dict = repre["colorspaceData"]
 
         log.info(f"Extracting thumbnail {dst_path}")
-        resolution_arg = self._get_resolution_args(
-            "oiiotool", src_path, thumbnail_def, review_layers, log
-        )
 
         repre_display = colorspace_data.get("display")
         repre_view = colorspace_data.get("view")
@@ -729,6 +726,9 @@ class ExtractThumbnail(pyblish.api.ContextPlugin):
                 return False
 
         try:
+            resolution_arg = self._get_resolution_args(
+                "oiiotool", src_path, thumbnail_def, review_layers, log
+            )
             oiio_color_convert(
                 src_path,
                 dst_path,
@@ -779,17 +779,17 @@ class ExtractThumbnail(pyblish.api.ContextPlugin):
             resolution_arg = self._get_resolution_args(
                 "oiiotool", src_path, thumbnail_def, review_layers, log
             )
-        except RuntimeError:
+            input_info = get_oiio_info_for_input(
+                src_path,
+                logger=log,
+                verbose=False,
+            )
+        except Exception:
             log.debug(
                 "Failed to create thumbnail using oiio", exc_info=True
             )
             return False
 
-        input_info = get_oiio_info_for_input(
-            src_path,
-            logger=log,
-            verbose=False,
-        )
         try:
             input_arg, channels_arg = get_oiio_input_and_channel_args(
                 input_info, review_layers=review_layers
@@ -847,7 +847,7 @@ class ExtractThumbnail(pyblish.api.ContextPlugin):
             resolution_arg = self._get_resolution_args(
                 "ffmpeg", src_path, thumbnail_def, review_layers, log
             )
-        except RuntimeError:
+        except Exception:
             log.debug(
                 "Failed to create thumbnail using ffmpeg", exc_info=True
             )
