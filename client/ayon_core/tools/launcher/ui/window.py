@@ -178,6 +178,10 @@ class LauncherWindow(AYContainer):
             self._on_recent_action_unavailable,
         )
         controller.register_event_callback(
+            "recent_action.context_not_found",
+            self._on_recent_action_context_not_found,
+        )
+        controller.register_event_callback(
             "expected_selection_changed",
             self._on_expected_selection_changed,
         )
@@ -329,6 +333,15 @@ class LauncherWindow(AYContainer):
     def _on_recent_action_unavailable(self, event):
         self._show_toast_message(
             "Not available: {}".format(event["full_label"]),
+            success=False,
+            message_id=event["record_id"],
+        )
+
+    def _on_recent_action_context_not_found(self, event):
+        self._show_toast_message(
+            "{} not found: {}".format(
+                event["entity_type"].capitalize(), event["label"]
+            ),
             success=False,
             message_id=event["record_id"],
         )

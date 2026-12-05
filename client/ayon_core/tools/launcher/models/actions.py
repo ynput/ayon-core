@@ -698,9 +698,24 @@ class ActionsModel:
 
         Returns:
             ActionItem | None: Matching action item, 'None' if the action
-                does not exist or is not compatible with the context.
+                does not exist, is not compatible with the context or the
+                context does not exist anymore.
 
         """
+        controller = self._controller
+        if project_name and (
+            not controller.get_project_entity(project_name)
+            or (
+                folder_id
+                and not controller.get_folder_entity(project_name, folder_id)
+            )
+            or (
+                task_id
+                and not controller.get_task_entity(project_name, task_id)
+            )
+        ):
+            return None
+
         selection = self._prepare_selection(
             project_name, folder_id, task_id, workfile_id
         )

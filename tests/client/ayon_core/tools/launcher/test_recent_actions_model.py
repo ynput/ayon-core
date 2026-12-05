@@ -28,6 +28,8 @@ class FakeController:
 
     def __init__(self) -> None:
         self.events: list[tuple[str, dict[str, Any]]] = []
+        # Names and ids of removed projects, folders and tasks
+        self.removed: set[str] = set()
 
     def emit_event(self, topic, data=None, source=None) -> None:
         self.events.append((topic, data))
@@ -35,7 +37,9 @@ class FakeController:
     def get_project_settings(self, project_name) -> dict[str, Any]:
         return {}
 
-    def get_project_entity(self, project_name) -> dict[str, Any]:
+    def get_project_entity(self, project_name) -> dict[str, Any] | None:
+        if project_name in self.removed:
+            return None
         return {
             "name": project_name,
             "code": "PRJ",
@@ -48,9 +52,14 @@ class FakeController:
         }
 
     def get_folder_entity(self, project_name, folder_id) -> dict[str, Any]:
+        # Like the hierarchy model, which caches entities in dicts
+        if folder_id in self.removed:
+            return {}
         return {"path": f"/{folder_id}", "folderType": "Asset"}
 
     def get_task_entity(self, project_name, task_id) -> dict[str, Any]:
+        if task_id in self.removed:
+            return {}
         return {"name": f"name_{task_id}", "taskType": "Modeling"}
 
 
@@ -558,6 +567,22 @@ def test_unavailable_recent_action_is_reported_and_kept(
     )
     # The history is shared with other machines
     assert model.get_recent_action_items() == [item]
+    assert len(stored_items(server)) == 1
+
+
+@pytest.mark.parametrize("removed", ["project", "f1", "t1"])
+def test_recent_action_of_a_removed_context_is_not_available(
+    model, controller, server, maya, removed
+):
+    trigger(model, folder_id="f1", task_id="t1")
+    (item,) = model.get_recent_action_items()
+    controller.removed.add(removed)
+
+    model.trigger_recent_action(item.record_id)
+    wait_idle(model)
+
+    assert len(maya.processed) == 1
+    assert controller.events[-1][0] == "recent_action.unavailable"
     assert len(stored_items(server)) == 1
 
 

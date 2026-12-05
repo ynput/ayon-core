@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from ayon_core.tools.launcher.abstract import RecentActionItem
+from ayon_core.tools.launcher.control import BaseLauncherController
 from ayon_core.tools.launcher.models.expected_selection import (
     LauncherExpectedSelection,
 )
@@ -100,3 +102,54 @@ def test_new_expectation_starts_over(expected):
     data = expected.get_expected_selection_data()
     assert data["folder"]["id"] == "other_folder"
     assert not data["workfile"]["selected"]
+
+
+@pytest.mark.parametrize(
+    "removed, message",
+    [("project", ("project", "demo")), ("folder", ("folder", "/hero"))],
+)
+def test_go_to_a_removed_context_tells_it_was_not_found(
+    monkeypatch, removed, message
+):
+    controller = BaseLauncherController()
+    item = RecentActionItem(
+        record_id="record",
+        action_type="local",
+        identifier="maya",
+        timestamp=0.0,
+        project_name="demo",
+        folder_id="hero",
+        folder_path="/hero",
+    )
+    monkeypatch.setattr(
+        controller._actions_model,
+        "get_recent_action_item",
+        lambda record_id: item,
+    )
+    monkeypatch.setattr(
+        controller,
+        "get_project_entity",
+        lambda name: None if removed == "project" else {"name": name},
+    )
+    monkeypatch.setattr(
+        controller,
+        "get_folder_entity",
+        # The hierarchy model gives an empty dict for a missing folder
+        lambda name, folder_id: {} if removed == "folder" else {"id": "hero"},
+    )
+    events = []
+
+    def on_event(event):
+        events.append(event)
+
+    for topic in (
+        "recent_action.context_not_found", "expected_selection_changed"
+    ):
+        controller.register_event_callback(topic, on_event)
+
+    controller.apply_recent_action_context("record")
+
+    assert [event.topic for event in events] == [
+        "recent_action.context_not_found"
+    ]
+    assert (events[0]["entity_type"], events[0]["label"]) == message

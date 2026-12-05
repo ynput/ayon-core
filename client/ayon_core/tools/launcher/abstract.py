@@ -844,7 +844,8 @@ class AbstractLauncherFrontEnd(AbstractLauncherCommon):
         This is the "Locate" affordance - it does **not** re-run the action.
         The selection is not changed here, the context is set as expected
         selection (see :meth:`get_expected_selection_data`) and the widgets
-        select it themselves.
+        select it themselves. A project or folder that does not exist
+        anymore is reported with 'recent_action.context_not_found' event.
 
         Args:
             record_id (str): The :attr:`RecentActionItem.record_id` of the

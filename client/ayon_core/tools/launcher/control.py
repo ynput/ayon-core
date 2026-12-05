@@ -353,19 +353,39 @@ class BaseLauncherController(
 
         Only states which context is expected to end up selected, the
         widgets select it once their data is loaded and report the
-        selection back like for any selection made by the user.
+        selection back like for any selection made by the user. A project
+        or folder that does not exist anymore is reported instead.
         """
         item = self._actions_model.get_recent_action_item(record_id)
         if item is None:
             return
 
+        project_name = item.project_name
+        missing = None
+        if project_name and not self.get_project_entity(project_name):
+            missing = ("project", project_name)
+        elif (
+            item.folder_id
+            and not self.get_folder_entity(project_name, item.folder_id)
+        ):
+            missing = ("folder", item.folder_path)
+        if missing:
+            entity_type, label = missing
+            self.emit_event(
+                "recent_action.context_not_found",
+                {
+                    "record_id": record_id,
+                    "entity_type": entity_type,
+                    "label": label,
+                },
+            )
+            return
+
         # Tasks are selected by name, which may have changed since the
         #   entry was stored.
         task_name = item.task_name
-        if item.project_name and item.task_id:
-            task_entity = self.get_task_entity(
-                item.project_name, item.task_id
-            )
+        if project_name and item.task_id:
+            task_entity = self.get_task_entity(project_name, item.task_id)
             if task_entity:
                 task_name = task_entity["name"]
 
