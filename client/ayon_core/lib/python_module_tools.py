@@ -325,15 +325,10 @@ def import_module_from_dirpath(
         return sys.modules[full_module_name]
 
     import importlib.util
-    from importlib._bootstrap_external import PathFinder
+    from importlib.machinery import PathFinder
 
-    # Find loader for passed path and name
-    loader = PathFinder.find_module(full_module_name, [dirpath])
-
-    # Load specs of module
-    spec = importlib.util.spec_from_loader(
-        full_module_name, loader, origin=dirpath
-    )
+    # Find specs of module in passed path
+    spec = PathFinder.find_spec(full_module_name, [dirpath])
 
     # Create module based on specs
     module = importlib.util.module_from_spec(spec)
@@ -346,7 +341,7 @@ def import_module_from_dirpath(
     sys.modules[full_module_name] = module
 
     # Execute module import
-    loader.exec_module(module)
+    spec.loader.exec_module(module)
 
     return module
 
