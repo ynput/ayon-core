@@ -968,11 +968,11 @@ class IntegrateAsset(pyblish.api.ContextPlugin):
                 repre_frame_start = repre.get("frameStart")
                 explicit_frames = instance.data.get("hasExplicitFrames", False)
                 if not explicit_frames and repre_frame_start is not None:
-                    index_frame_start = int(repre_frame_start)
                     # Shift destination sequence to the start frame
+                    shift = int(repre_frame_start) - destination_indexes[0]
                     destination_indexes = [
-                        index_frame_start + idx
-                        for idx in range(len(destination_indexes))
+                        index + shift
+                        for index in destination_indexes
                     ]
 
             # To construct the destination template with anatomy we require
