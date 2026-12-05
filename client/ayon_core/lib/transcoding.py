@@ -805,11 +805,11 @@ def convert_input_paths_for_ffmpeg(
         if isinstance(input_item, clique.Collection):
             frames = input_item.format("{ranges}")
             oiio_cmd.extend([
-                "--framepadding", str(input_item.padding),
                 "--frames", frames,
                 "--parallel-frames"
             ])
-            input_item: str = input_item.format("{head}#{tail}")
+            # Use printf-style token ('%04d' or '%d' for unpadded frames)
+            input_item: str = input_item.format("{head}{padding}{tail}")
         elif not isinstance(input_item, str):
             raise TypeError(
                 f"Input is not a string or Collection: {input_item}"
