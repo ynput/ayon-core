@@ -146,10 +146,9 @@ def _build_breadcrumb(action_item):
             action_item.task_color or default_color,
         ))
     if action_item.workfile_name:
-        # Just an icon: enough to show a workfile was part of the context
-        # too, without spelling out its (often long) filename here as
-        # well - that stays one hover away, in the full context tooltip.
-        segments.append(_Segment("", _WORKFILE_ICON, default_color))
+        segments.append(_Segment(
+            action_item.workfile_name, _WORKFILE_ICON, default_color
+        ))
     return segments
 
 
@@ -188,12 +187,7 @@ class _BreadcrumbWidget(QtWidgets.QWidget):
                     _SEPARATOR.strip(), dim=True, parent=self
                 ))
             label = _BreadcrumbSegmentLabel(
-                # PySide resolves 'QLabel("")' to the wrong constructor
-                # overload, colliding with the 'parent' kwarg below - an
-                # icon-only segment (the workfile marker) has no text
-                # positional to pass in the first place, so it is skipped
-                # rather than passed as an empty string.
-                *([segment.text] if segment.text else []),
+                segment.text,
                 dim=True,
                 elide_mode=QtCore.Qt.ElideMiddle,
                 icon=segment.icon or "",
