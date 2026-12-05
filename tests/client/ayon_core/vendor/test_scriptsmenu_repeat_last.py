@@ -23,7 +23,10 @@ def launchformaya(monkeypatch):
         monkeypatch.setitem(sys.modules, module.__name__, module)
     monkeypatch.setitem(sys.modules, "scriptsmenu", scriptsmenu)
     monkeypatch.delitem(sys.modules, LAUNCHFORMAYA, raising=False)
-    return importlib.import_module(LAUNCHFORMAYA)
+    monkeypatch.delattr(scriptsmenu, "launchformaya", raising=False)
+    yield importlib.import_module(LAUNCHFORMAYA)
+    sys.modules.pop(LAUNCHFORMAYA, None)
+    vars(scriptsmenu).pop("launchformaya", None)
 
 
 def test_click_without_modifiers_registers_repeat_last(qapp, launchformaya):
