@@ -1,9 +1,11 @@
 """Tests for ayon_core.lib.vendor_bin_utils."""
 from __future__ import annotations
 
+import logging
 import os
 import platform
 import stat
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -95,3 +97,128 @@ class IsOiioSupportedCache(unittest.TestCase):
         vendor_bin_utils.is_oiio_supported.cache_clear()
         vendor_bin_utils.is_oiio_supported()
         self.assertEqual(self.validation.call_count, 2)
+
+
+class CheckArgsReturncode(unittest.TestCase):
+    """Validation logs why a tool can't be used."""
+
+    def test_valid_tool_does_not_warn(self):
+        with self.assertNoLogs("Vendor utils", logging.WARNING):
+            self.assertTrue(
+                vendor_bin_utils._check_args_returncode(
+                    [sys.executable, "-c", "pass"]
+                )
+            )
+
+    def test_missing_tool_logs_reason(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tool_path = os.path.join(tmpdir, "ffprobe")
+            with self.assertLogs("Vendor utils", logging.WARNING) as logs:
+                self.assertFalse(
+                    vendor_bin_utils._check_args_returncode([tool_path])
+                )
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("Failed to run", logs.output[0])
+        self.assertIn(repr(tool_path), logs.output[0])
+
+    def test_failing_tool_logs_return_code_and_output(self):
+        code = (
+            "import sys;"
+            "print('help text');"
+            "sys.stderr.write('\\n'.join(f'line {i}' for i in range(10)));"
+            "sys.exit(3)"
+        )
+        with self.assertLogs("Vendor utils", logging.WARNING) as logs:
+            self.assertFalse(
+                vendor_bin_utils._check_args_returncode(
+                    [sys.executable, "-c", code]
+                )
+            )
+        self.assertEqual(len(logs.records), 1)
+        header, output = logs.records[0].getMessage().split("\n", 1)
+        self.assertIn("return code 3", header)
+        self.assertEqual(
+            output.splitlines(), [f"line {i}" for i in range(5, 10)]
+        )
+
+
+class ToolFailsToRun(unittest.TestCase):
+    """A tool that exists but can't run is rejected with its reason."""
+
+    def setUp(self):
+        tmpdir = tempfile.TemporaryDirectory()
+        self.addCleanup(tmpdir.cleanup)
+        self.tool_dir = os.path.join(tmpdir.name, "tools")
+        empty_dir = os.path.join(tmpdir.name, "empty")
+        os.makedirs(self.tool_dir)
+        os.makedirs(empty_dir)
+        for patcher in (
+            mock.patch.dict(
+                os.environ,
+                {
+                    "AYON_FFMPEG_PATHS": self.tool_dir,
+                    "AYON_OIIO_PATHS": self.tool_dir,
+                    "PATH": empty_dir,
+                },
+            ),
+            mock.patch.dict(
+                vendor_bin_utils.CachedToolPaths._cached_paths, clear=True
+            ),
+            mock.patch.object(
+                vendor_bin_utils,
+                "_get_ayon_ffmpeg_tool_args",
+                return_value=None,
+            ),
+            mock.patch.object(
+                vendor_bin_utils,
+                "_get_ayon_oiio_tool_args",
+                return_value=None,
+            ),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _create_tool(self, name, exit_code, error=""):
+        if platform.system().lower() == "windows":
+            filepath = os.path.join(self.tool_dir, f"{name}.bat")
+            lines = ["@echo off", f"exit /b {exit_code}"]
+            if error:
+                lines.insert(1, f"echo {error} 1>&2")
+        else:
+            filepath = os.path.join(self.tool_dir, name)
+            lines = ["#!/bin/sh", f"exit {exit_code}"]
+            if error:
+                lines.insert(1, f"echo '{error}' >&2")
+        with open(filepath, "w") as stream:
+            stream.write("\n".join(lines) + "\n")
+        os.chmod(filepath, os.stat(filepath).st_mode | stat.S_IXUSR)
+        return filepath
+
+    def test_failing_tool_logs_reason(self):
+        error = "/lib64/libm.so.6: version GLIBC_2.29 not found"
+        self._create_tool("ffprobe", 1, error)
+        with self.assertLogs("Vendor utils", logging.WARNING) as logs:
+            with self.assertRaises(vendor_bin_utils.ToolNotFoundError) as cm:
+                vendor_bin_utils.get_ffmpeg_tool_args("ffprobe")
+        self.assertIn(
+            "FFmpeg 'ffprobe' tool not found or failed to run",
+            str(cm.exception),
+        )
+        self.assertEqual(len(logs.records), 1)
+        message = logs.records[0].getMessage()
+        self.assertIn("return code 1", message)
+        self.assertIn(error, message)
+
+    def test_working_tool_is_used(self):
+        filepath = self._create_tool("ffprobe", 0, "banner")
+        with self.assertNoLogs("Vendor utils", logging.WARNING):
+            args = vendor_bin_utils.get_ffmpeg_tool_args("ffprobe", "-v")
+        self.assertEqual(args, [filepath, "-v"])
+
+    def test_missing_oiio_tool_message(self):
+        with self.assertRaises(vendor_bin_utils.ToolNotFoundError) as cm:
+            vendor_bin_utils.get_oiio_tool_args("oiiotool")
+        self.assertIn(
+            "OIIO 'oiiotool' tool not found or failed to run",
+            str(cm.exception),
+        )
