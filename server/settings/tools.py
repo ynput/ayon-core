@@ -907,7 +907,15 @@ DEFAULT_TOOLS_VALUES = {
                 "host_names": [],
                 "task_types": [],
                 "task_names": [],
-                "product_base_types": [],
+                "product_base_types": [
+                    "image",
+                    "plate",
+                    "prerender",
+                    "render",
+                    "review",
+                    "texture",
+                    "textures"
+                ],
                 "double_click_actions": [],
                 "spacebar_actions": ["Open file"]
             }
