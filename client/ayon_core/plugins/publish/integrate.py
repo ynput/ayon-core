@@ -242,8 +242,10 @@ class IntegrateAsset(pyblish.api.ContextPlugin):
     def process(self, context: pyblish.api.Context) -> None:
         instances = []
         for instance in context:
-            if instance.data.get("farm") or not instance.data.get(
-                "integrate", True
+            if (
+                instance.data.get("farm")
+                or not instance.data.get("publish", True)
+                or not instance.data.get("integrate", True)
             ):
                 continue
 
