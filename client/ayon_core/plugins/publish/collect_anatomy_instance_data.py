@@ -374,6 +374,9 @@ class CollectAnatomyInstanceData(pyblish.api.ContextPlugin):
                     "basetype": product_base_type,
                 }
             })
+            variant = instance.data.get("variant")
+            if variant:
+                anatomy_data["product"]["variant"] = variant
 
             self._fill_folder_data(instance, project_entity, anatomy_data)
             self._fill_task_data(instance, task_types_by_name, anatomy_data)
