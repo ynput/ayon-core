@@ -10,6 +10,7 @@ import os
 import ayon_api
 import pyblish.api
 from typing import TYPE_CHECKING, Literal
+from qtpy import shiboken
 
 from ayon_core.host import ILoadHost, IPublishHost
 from ayon_core.lib import Logger, env_value_to_bool
@@ -30,6 +31,14 @@ ToolName = Literal[
     "experimental_tools",
     "publish"
 ]
+
+
+def _is_tool_alive(tool: QWidget | None) -> bool:
+    """Whether a cached tool window exists and was not deleted.
+
+    Hosts may delete AYON windows, e.g. when their AYON plugin is stopped.
+    """
+    return tool is not None and shiboken.isValid(tool)
 
 
 class HostToolsHelper:
@@ -61,7 +70,7 @@ class HostToolsHelper:
 
     def get_workfiles_tool(self, parent):
         """Create, cache and return workfiles tool window."""
-        if self._workfiles_tool is None:
+        if not _is_tool_alive(self._workfiles_tool):
             from ayon_core.tools.workfiles.widgets import WorkfilesToolWindow
 
             workfiles_window = WorkfilesToolWindow(parent=parent)
@@ -87,7 +96,7 @@ class HostToolsHelper:
 
     def get_loader_tool(self, parent):
         """Create, cache and return loader tool window."""
-        if self._loader_tool is None:
+        if not _is_tool_alive(self._loader_tool):
             if use_legacy_loader():
                 from ayon_core.tools.loader.ui import LoaderWindow
                 from ayon_core.tools.loader import LoaderController
@@ -136,7 +145,7 @@ class HostToolsHelper:
 
     def get_scene_inventory_tool(self, parent):
         """Create, cache and return scene inventory tool window."""
-        if self._scene_inventory_tool is None:
+        if not _is_tool_alive(self._scene_inventory_tool):
             host = registered_host()
             ILoadHost.validate_load_methods(host)
 
@@ -220,7 +229,7 @@ class HostToolsHelper:
         Dialog can be also empty with a message that there are not available
         experimental tools.
         """
-        if self._experimental_tools_dialog is None:
+        if not _is_tool_alive(self._experimental_tools_dialog):
             from ayon_core.tools.experimental_tools import (
                 ExperimentalToolsDialog
             )
@@ -253,7 +262,7 @@ class HostToolsHelper:
     def get_publisher_tool(self, parent=None, controller=None):
         """Create, cache and return publisher window."""
 
-        if self._publisher_tool is None:
+        if not _is_tool_alive(self._publisher_tool):
             from ayon_core.tools.publisher.window import PublisherWindow
 
             host = registered_host()
