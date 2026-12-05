@@ -904,12 +904,39 @@ def burnins_from_data(
     if "fps" not in data:
         data["fps"] = convert_ffprobe_fps_value(r_frame_rate)
 
+    current_frames = data.get(CURRENT_FRAME_KEY[1:-1])
+
     # Check frame start and add expression if is available
     if frame_start is not None:
-        data.setdefault(CURRENT_FRAME_KEY[1:-1], CURRENT_FRAME_SPLITTER)
+        data[CURRENT_FRAME_KEY[1:-1]] = CURRENT_FRAME_SPLITTER
 
     if frame_start_tc is not None:
         data[TIMECODE_KEY[1:-1]] = TIMECODE_KEY
+
+    # Explicit frame numbers (e.g. sequence with gaps) are drawn per frame
+    if isinstance(current_frames, list) and frame_start is not None:
+        padding = len(str(frame_end))
+        data[CURRENT_FRAME_KEY[1:-1]] = [
+            str(frame).zfill(padding) for frame in current_frames
+        ]
+        if isinstance(frame_start_tc, int):
+            # Count from the start timecode like ffmpeg 'drawtext' does
+            start_tc = ffmpeg_burnins._frames_to_timecode(
+                frame_start_tc, burnin.frame_rate
+            )
+            hours, minutes, seconds, frames = (
+                int(value) for value in start_tc.split(":")
+            )
+            tc_rate = round(burnin.frame_rate)
+            start_tc_frame = (
+                ((hours * 60 + minutes) * 60 + seconds) * tc_rate + frames
+            )
+            data[TIMECODE_KEY[1:-1]] = [
+                ffmpeg_burnins._frames_to_timecode(
+                    start_tc_frame + frame - frame_start, tc_rate
+                )
+                for frame in current_frames
+            ]
 
     source_timecode = video_stream.get("timecode")
     if source_timecode is None:
