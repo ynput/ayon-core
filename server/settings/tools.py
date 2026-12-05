@@ -395,26 +395,22 @@ class BrowserDefaultActionProfile(BaseSettingsModel):
         title="Double click actions",
         section="Default actions",
         description=(
-            "Actions to run when a version is double clicked, in order of"
-            " preference. The first action available for the version is"
-            " used. Use the label of the action as shown in the context"
-            " menu, e.g. 'Open file', or add the representation name to"
-            " use a specific representation, e.g. 'Open file / exr'. For"
-            " example 'Load image / exr' then 'Open file / mov' loads"
-            " the exr, or opens the mov if there is no exr. A loader"
-            " matches with or without grouping of loaders in the menu,"
-            " e.g. 'Load image', 'Load image / exr' or 'Load image (exr)'."
-            " A loader plugin name or action identifier works too. Leave"
+            "Actions to try when a version is double clicked. The first"
+            " one available for that version runs. Type the action as it"
+            " reads in the version's right-click menu, e.g. 'Open file'."
+            " For one entry of a submenu type 'Submenu / Entry', e.g."
+            " 'Open file / h264_mp4' or 'Load image / exr'; the submenu"
+            " name alone uses its first entry. Not case sensitive. Leave"
             " empty to do nothing."
         ),
     )
     spacebar_actions: list[str] = SettingsField(
         default_factory=list,
-        title="Spacebar actions",
+        title="Space bar actions",
         description=(
-            "Actions to run when the space bar is pressed on a version,"
-            " in order of preference. Accepts the same values as"
-            " 'Double click actions'. Leave empty to do nothing."
+            "Actions to try when the space bar is pressed on a selected"
+            " version. Takes the same values as 'Double click actions'."
+            " Leave empty to do nothing."
         ),
     )
 
