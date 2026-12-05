@@ -603,6 +603,7 @@ class ExtractReviewSlate(publish.Extractor):
 
     def _get_format_codec_args(self, repre):
         """Detect possible codec arguments from representation."""
+        format_args = []
         codec_args = []
 
         # Get one filename of representation files
@@ -621,7 +622,7 @@ class ExtractReviewSlate(publish.Extractor):
                 "Could not get codec data from input.",
                 exc_info=True
             )
-            return codec_args
+            return format_args, codec_args
 
         source_ffmpeg_cmd = repre.get("ffmpeg_cmd")
         format_args = get_ffmpeg_format_args(ffprobe_data, source_ffmpeg_cmd)
