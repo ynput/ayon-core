@@ -678,7 +678,7 @@ class ModifiedBurnins(ffmpeg_burnins.Burnins):
             'filters': filters
         }).strip()
 
-    def render(self, output, args=None, overwrite=False, **kwargs):
+    def render(self, output, args=None, overwrite=False):
         """
         Render the media to a specified destination.
 
@@ -689,8 +689,6 @@ class ModifiedBurnins(ffmpeg_burnins.Burnins):
         if not overwrite and os.path.exists(output):
             raise RuntimeError("Destination '%s' exists, please "
                                "use overwrite" % output)
-
-        is_sequence = "%" in output
 
         command = self.command(
             output=output,
@@ -727,8 +725,12 @@ class ModifiedBurnins(ffmpeg_burnins.Burnins):
             raise RuntimeError(
                 "Failed to render '{}': {}'".format(output, command)
             )
-        if is_sequence:
-            output = output % kwargs.get("duration")
+        if "%" in output:
+            # ffmpeg numbers output files from '-start_number' (default 1)
+            first_frame = self.first_frame
+            if first_frame is None:
+                first_frame = 1
+            output = output % first_frame
 
         if not os.path.exists(output):
             raise RuntimeError(
@@ -1042,9 +1044,7 @@ def burnins_from_data(
 
     # Use group one (same as `-intra` argument, which is deprecated)
     ffmpeg_args_str = " ".join(ffmpeg_args)
-    burnin.render(
-        output_path, args=ffmpeg_args_str, overwrite=overwrite, **data
-    )
+    burnin.render(output_path, args=ffmpeg_args_str, overwrite=overwrite)
     for path in clean_up_paths:
         os.remove(path)
 
