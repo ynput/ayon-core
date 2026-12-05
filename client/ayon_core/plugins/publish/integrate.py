@@ -210,6 +210,12 @@ class IntegrateAsset(pyblish.api.ContextPlugin):
             "frameEnd"
             'fps'
             "data": additional metadata for each representation.
+
+    Optional:
+        instance.data['representationIds'] - representation id by
+            representation name, so an extractor can write the final id into
+            the file it produces. It replaces an existing same-name
+            representation that has another id.
     """
 
     label = "Integrate Products"
@@ -446,6 +452,18 @@ class IntegrateAsset(pyblish.api.ContextPlugin):
         root_value = result.used_values.get("root")
         preferred_root_name = next(iter(root_value)) if root_value else None
 
+        repre_names_low = {repre["name"].lower() for repre in filtered_repres}
+        repre_ids_by_name = {}
+        for name, repre_id in instance.data.get(
+            "representationIds", {}
+        ).items():
+            if name.lower() not in repre_names_low:
+                self.log.warning(
+                    f"No representation named '{name}' to integrate,"
+                    " its id in 'representationIds' is not used."
+                )
+            repre_ids_by_name[name.lower()] = repre_id
+
         prepared_representations = []
         for repre in filtered_repres:
             prepared = self.prepare_representation(
@@ -455,6 +473,7 @@ class IntegrateAsset(pyblish.api.ContextPlugin):
                 instance.data["versionEntity"],
                 instance_stagingdir,
                 instance,
+                repre_id=repre_ids_by_name.get(repre["name"].lower()),
             )
             for src, dst in prepared.transfers:
                 file_transactions.add(src, dst)
@@ -793,6 +812,7 @@ class IntegrateAsset(pyblish.api.ContextPlugin):
         version_entity: dict[str, Any],
         instance_stagingdir: str | None,
         instance: pyblish.api.Instance,
+        repre_id: str | None = None,
     ) -> _PreparedRepresentation:
         # pre-flight validations
         if repre["ext"].startswith("."):
@@ -1076,15 +1096,15 @@ class IntegrateAsset(pyblish.api.ContextPlugin):
         # Use the id assigned by a publish plugin, otherwise use previous
         #   representation's id if there is a name match
         existing = existing_repres_by_name.get(repre["name"].lower())
-        repre_id = repre.get("id")
         if repre_id is not None:
             if (
                 not isinstance(repre_id, str)
                 or not re.fullmatch(r"[0-9a-f]{32}", repre_id)
             ):
                 raise PublishError(
-                    f"Representation '{repre['name']}' has an invalid id:"
-                    f" {repre_id!r}. Expected 32 lowercase hex characters."
+                    f"Invalid id {repre_id!r} for representation"
+                    f" '{repre['name']}' in 'representationIds'."
+                    " Expected 32 lowercase hex characters."
                 )
             if existing and existing["id"] != repre_id:
                 self.log.info(

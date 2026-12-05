@@ -1,6 +1,8 @@
 """Tests for the IntegrateAsset plugin."""
 from __future__ import annotations
 
+import copy
+import logging
 import uuid
 from unittest import mock
 
@@ -11,10 +13,7 @@ from ayon_api.utils import create_entity_id
 
 from ayon_core.lib import StringTemplate
 from ayon_core.pipeline.publish import PublishError
-from ayon_core.plugins.publish.integrate import (
-    IntegrateAsset,
-    _PreparedInstance,
-)
+from ayon_core.plugins.publish.integrate import IntegrateAsset
 
 
 def _create_instance(representations) -> pyblish.api.Instance:
@@ -49,8 +48,8 @@ def test_filter_representations_invalid_type(representations) -> None:
         IntegrateAsset().filter_representations(instance)
 
 
-def _repre(name: str = "hda", **kwargs) -> dict:
-    return {"name": name, "ext": "hda", "files": f"{name}.hda", **kwargs}
+def _repre(name: str = "hda") -> dict:
+    return {"name": name, "ext": "hda", "files": f"{name}.hda"}
 
 
 def _existing_repre(name: str) -> dict:
@@ -63,56 +62,66 @@ def _existing_repre(name: str) -> dict:
     }
 
 
-def _integrate_representation(
-    repre: dict,
+def _integrate(
+    repres: list[dict],
     existing_repres: list[dict],
+    repre_ids: dict[str, str] | None = None,
     append: bool = False,
-) -> tuple[dict, list[tuple[str, str]]]:
-    """Prepare a representation and return its entity and operations."""
+) -> tuple[dict[str, str], list[tuple[str, str]]]:
+    """Integrate representations of one instance without a server.
+
+    Returns:
+        Representation id by name and the (type, entity id) of operations
+            sent to the server, in order.
+
+    """
+    anatomy = mock.Mock(roots={})
+    anatomy.get_template_item.return_value = {
+        "path": StringTemplate("{representation}.{ext}")
+    }
     context = pyblish.api.Context()
     context.data["projectName"] = "test_project"
-    context.data["anatomy"] = None
+    context.data["anatomy"] = anatomy
     context.data["ayonAttributes"] = {"representation": {}}
     instance = context.create_instance("test")
     instance.data["anatomyData"] = {"user": {"name": "test_user"}}
+    instance.data["stagingDir"] = "staging"
     instance.data["publishDir"] = "publish"
+    instance.data["versionEntity"] = {"id": create_entity_id(), "version": 1}
     instance.data["append"] = append
+    if repre_ids is not None:
+        instance.data["representationIds"] = repre_ids
     existing_repres_by_name = {
         existing["name"].lower(): existing
         for existing in existing_repres
     }
 
-    plugin = IntegrateAsset()
-    prepared = plugin.prepare_representation(
-        repre,
-        {"path": StringTemplate("{representation}.{ext}")},
-        existing_repres_by_name,
-        {"id": create_entity_id(), "version": 1},
-        "staging",
-        instance,
-    )
     con = mock.Mock()
-    operations = OperationsSession(con=con)
-    prepared_instance = _PreparedInstance(
-        instance=instance,
-        prepared_representations=[prepared],
-        operations=operations,
-        existing_repres_by_name=existing_repres_by_name,
-        resource_destinations=set(),
-        anatomy=None,
-        preferred_root_name=None,
-    )
-    with mock.patch.object(IntegrateAsset, "get_files_info", return_value=[]):
+    plugin = IntegrateAsset()
+    with mock.patch.object(
+        IntegrateAsset, "get_template_name", return_value="publish"
+    ), mock.patch.object(IntegrateAsset, "get_files_info", return_value=[]):
+        prepared_instance = plugin._prepare_instance(
+            instance,
+            repres,
+            mock.Mock(),
+            existing_repres_by_name,
+            OperationsSession(con=con),
+        )
         plugin._prepare_representation_operations(
             context, [prepared_instance]
         )
-    operations.commit()
+    prepared_instance.operations.commit()
     con.send_batch_operations.assert_called_once()
     project_name, server_operations = (
         con.send_batch_operations.call_args.args
     )
     assert project_name == "test_project"
-    return prepared.representation, [
+    ids_by_name = {
+        prepared.representation["name"]: prepared.representation["id"]
+        for prepared in prepared_instance.prepared_representations
+    }
+    return ids_by_name, [
         (operation["type"], operation["entityId"])
         for operation in server_operations
     ]
@@ -121,26 +130,66 @@ def _integrate_representation(
 def test_existing_representation_id_is_reused() -> None:
     """Without an assigned id the same-name representation is updated."""
     existing = _existing_repre("hda")
-    entity, operations = _integrate_representation(_repre(), [existing])
-    assert entity["id"] == existing["id"]
+    ids_by_name, operations = _integrate([_repre()], [existing])
+    assert ids_by_name == {"hda": existing["id"]}
     assert operations == [("update", existing["id"])]
 
 
 def test_assigned_representation_id_is_used() -> None:
-    """An id assigned by a publish plugin is used for the new entity."""
+    """An id assigned on the instance is used for the new entity."""
     repre_id = create_entity_id()
-    entity, operations = _integrate_representation(_repre(id=repre_id), [])
-    assert entity["id"] == repre_id
+    ids_by_name, operations = _integrate(
+        [_repre()], [], repre_ids={"hda": repre_id}
+    )
+    assert ids_by_name == {"hda": repre_id}
     assert operations == [("create", repre_id)]
+
+
+def test_assigned_representation_id_matches_name_case_insensitive() -> None:
+    """Names match case-insensitively, like existing representations."""
+    repre_id = create_entity_id()
+    ids_by_name, _ = _integrate(
+        [_repre("hda")], [], repre_ids={"HDA": repre_id}
+    )
+    assert ids_by_name == {"hda": repre_id}
+
+
+def test_assigned_representation_id_not_copied_with_representation() -> None:
+    """A renamed copy of a representation does not get its assigned id."""
+    repre = _repre("hda")
+    review = copy.deepcopy(repre)
+    review["name"] = "review"
+    repre_id = create_entity_id()
+    ids_by_name, operations = _integrate(
+        [repre, review], [], repre_ids={"hda": repre_id}
+    )
+    assert ids_by_name["hda"] == repre_id
+    assert ids_by_name["review"] != repre_id
+    assert operations == [
+        ("create", repre_id),
+        ("create", ids_by_name["review"]),
+    ]
+
+
+def test_assigned_representation_id_without_representation_warns(
+    caplog,
+) -> None:
+    """An assigned id for a name with no representation is not used."""
+    with caplog.at_level(logging.WARNING):
+        ids_by_name, _ = _integrate(
+            [_repre("hda")], [], repre_ids={"usd": create_entity_id()}
+        )
+    assert "'usd'" in caplog.text
+    assert len(ids_by_name) == 1
 
 
 def test_assigned_representation_id_matches_existing() -> None:
     """An assigned id equal to the existing one updates that entity."""
     existing = _existing_repre("hda")
-    entity, operations = _integrate_representation(
-        _repre(id=existing["id"]), [existing]
+    ids_by_name, operations = _integrate(
+        [_repre()], [existing], repre_ids={"hda": existing["id"]}
     )
-    assert entity["id"] == existing["id"]
+    assert ids_by_name == {"hda": existing["id"]}
     assert operations == [("update", existing["id"])]
 
 
@@ -154,10 +203,13 @@ def test_assigned_representation_id_replaces_existing(append) -> None:
     replaced = _existing_repre("hda")
     other = _existing_repre("abc")
     repre_id = create_entity_id()
-    entity, operations = _integrate_representation(
-        _repre(id=repre_id), [replaced, other], append=append
+    ids_by_name, operations = _integrate(
+        [_repre()],
+        [replaced, other],
+        repre_ids={"hda": repre_id},
+        append=append,
     )
-    assert entity["id"] == repre_id
+    assert ids_by_name == {"hda": repre_id}
     expected = [("delete", replaced["id"])]
     if not append:
         expected.append(("delete", other["id"]))
@@ -172,4 +224,4 @@ def test_assigned_representation_id_replaces_existing(append) -> None:
 def test_invalid_assigned_representation_id(repre_id) -> None:
     """An assigned id that is not a valid entity id fails the publish."""
     with pytest.raises(PublishError):
-        _integrate_representation(_repre(id=repre_id), [])
+        _integrate([_repre()], [], repre_ids={"hda": repre_id})
