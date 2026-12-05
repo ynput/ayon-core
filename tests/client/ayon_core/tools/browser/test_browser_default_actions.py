@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -344,10 +345,12 @@ class BrowserWidgetStub:
     )
     _get_focused_version_id = BrowserWidget._get_focused_version_id
     _on_double_click = BrowserWidget._on_double_click
+    eventFilter = BrowserWidget.eventFilter
 
     def __init__(self) -> None:
         self.triggered: list[tuple[str | None, str]] = []
         self.selected_rows: list[dict[str, Any]] = []
+        self._table = SimpleNamespace(active_view=object())
 
     def _get_selected_rows(self) -> list[dict[str, Any]]:
         return self.selected_rows
@@ -434,3 +437,37 @@ def test_focused_version_id(
     widget.selected_rows = selected_rows
 
     assert widget._get_focused_version_id() == expected
+
+
+def _space_event(
+    event_type: QtCore.QEvent.Type,
+    modifiers: QtCore.Qt.KeyboardModifier = (
+        QtCore.Qt.KeyboardModifier.NoModifier
+    ),
+    autorepeat: bool = False,
+) -> QtGui.QKeyEvent:
+    event = QtGui.QKeyEvent(
+        event_type, QtCore.Qt.Key.Key_Space, modifiers, " ", autorepeat
+    )
+    event.ignore()
+    return event
+
+
+def test_space_bar_is_taken_by_the_view(qtbot) -> None:
+    widget = BrowserWidgetStub()
+    view = widget._table.active_view
+    shortcut_override = QtCore.QEvent.Type.ShortcutOverride
+    key_press = QtCore.QEvent.Type.KeyPress
+
+    # Also without a version to act on, the host must not get the key
+    override = _space_event(shortcut_override)
+    assert widget.eventFilter(view, override)
+    assert override.isAccepted()
+    assert widget.eventFilter(view, _space_event(key_press))
+    assert widget.triggered == [(None, "spacebar")]
+
+    widget.selected_rows = [VERSION_ROW]
+    assert widget.eventFilter(view, _space_event(key_press))
+    # Holding the key down does not run the action again
+    assert widget.eventFilter(view, _space_event(key_press, autorepeat=True))
+    assert widget.triggered == [(None, "spacebar"), ("v1", "spacebar")]

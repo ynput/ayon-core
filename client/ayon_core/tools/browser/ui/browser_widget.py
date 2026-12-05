@@ -241,7 +241,11 @@ class BrowserWidget(AYContainer):
         return version_ids
 
     def eventFilter(self, obj: QtCore.QObject, event: QtCore.QEvent) -> bool:
-        """Run the default action when space bar is pressed in a view."""
+        """Run the default action when space bar is pressed in a view.
+
+        The view always takes the space bar, also when no action runs,
+        so it does not trigger a host hotkey or change the selection.
+        """
         event_type = event.type()
         if (
             obj is self._table.active_view
@@ -252,18 +256,16 @@ class BrowserWidget(AYContainer):
             and event.key() == QtCore.Qt.Key.Key_Space
             and event.modifiers() == QtCore.Qt.KeyboardModifier.NoModifier
         ):
-            version_id = self._get_focused_version_id()
             if event_type == QtCore.QEvent.Type.ShortcutOverride:
                 # Space bar is a hotkey in most hosts (e.g. Maya, Nuke),
                 #   claim it so the key press is delivered to the view
-                if version_id:
-                    event.accept()
-                    return True
-            # Swallow key repeats to not run the action more than once
-            elif event.isAutoRepeat() or self._trigger_default_action(
-                version_id, "spacebar"
-            ):
-                return True
+                event.accept()
+            # Skip key repeats to not run the action more than once
+            elif not event.isAutoRepeat():
+                self._trigger_default_action(
+                    self._get_focused_version_id(), "spacebar"
+                )
+            return True
         return super().eventFilter(obj, event)
 
     @staticmethod
