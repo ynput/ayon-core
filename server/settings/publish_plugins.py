@@ -961,7 +961,11 @@ class ExtractThumbnailModel(BaseSettingsModel):
 def _extract_oiio_transcoding_type():
     return [
         {"value": "colorspace", "label": "Use Colorspace"},
-        {"value": "display_view", "label": "Use Display&View"}
+        {"value": "display_view", "label": "Use Display&View"},
+        {
+            "value": "scene_display_view",
+            "label": "Use scene Display&View (from DCC)",
+        },
     ]
 
 
@@ -1027,8 +1031,9 @@ class ExtractOIIOTranscodeOutputModel(BaseSettingsModel):
         enum_resolver=_extract_oiio_transcoding_type,
         conditional_enum=True,
         description=(
-            "Select the transcoding type for your output, choosing either "
-            "*Colorspace* or *Display&View* transform."
+            "Select the transcoding type for your output: a *Colorspace*,"
+            " a *Display&View* transform, or the *scene Display&View* that"
+            " is set in the DCC."
             " Only one option can be applied per output definition."
         ),
     )

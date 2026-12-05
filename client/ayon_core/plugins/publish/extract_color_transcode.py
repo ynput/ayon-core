@@ -186,6 +186,9 @@ class ExtractOIIOTranscode(publish.Extractor):
                     # fallback to scene display/view that is collected from DCC
                     target_view = display_view["view"] or scene_view
                     target_display = display_view["display"] or scene_display
+                elif transcoding_type == "scene_display_view":
+                    target_view = scene_view
+                    target_display = scene_display
 
                 # Colorspace data of the new representation describe only
                 #   the target, keys copied from the source representation
