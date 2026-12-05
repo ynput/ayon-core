@@ -468,7 +468,8 @@ class DeliveryOptionsDialog(QtWidgets.QDialog):
                 template_name
             )
 
-            report_items.update(new_report_items)
+            for msg, items in new_report_items.items():
+                report_items[msg].extend(items)
             if new_report_items:
                 continue
 
