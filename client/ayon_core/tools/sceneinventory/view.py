@@ -540,9 +540,13 @@ class SceneInventoryView(QtWidgets.QTreeView):
                 "Update to latest",
                 menu
             )
+            valid_item_ids = [
+                container_item.item_id
+                for container_item in filtered_items
+            ]
             update_to_latest_action.triggered.connect(
                 lambda: self._update_containers_to_version(
-                    item_ids, version=-1
+                    valid_item_ids, version=-1
                 )
             )
             self._set_action_shortcut_hint(
