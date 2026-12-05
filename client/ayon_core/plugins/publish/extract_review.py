@@ -862,13 +862,10 @@ class ExtractReview(pyblish.api.InstancePlugin):
         explicit_input_paths = temp_data.explicit_input_paths
         if temp_data.input_is_sequence and not explicit_input_paths:
             # Set start frame of input sequence (just frame in filename)
-            # - definition of input filepath
-            # - add handle start if output should be without handles
-            start_number = temp_data.first_sequence_frame
-            if temp_data.without_handles and temp_data.handles_are_set:
-                start_number += temp_data.handle_start
+            # - handle start is already included in 'first_sequence_frame'
+            #   if output should be without handles
             ffmpeg_input_args.extend([
-                "-start_number", str(start_number)
+                "-start_number", str(temp_data.first_sequence_frame)
             ])
 
             # TODO add fps mapping `{fps: fraction}` ?
