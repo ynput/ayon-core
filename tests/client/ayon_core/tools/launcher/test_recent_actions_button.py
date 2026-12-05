@@ -11,6 +11,7 @@ from qtpy import QtCore, QtWidgets
 from qtpy.QtTest import QTest
 
 from ayon_core.tools.launcher.abstract import RecentActionItem
+from ayon_core.tools.launcher.ui import recent_actions_widget
 from ayon_core.tools.launcher.ui.recent_actions_widget import (
     RecentActionsButton,
     RecentActionsPopup,
@@ -166,3 +167,44 @@ def test_recent_action_runs_after_the_click_on_its_row(qapp, parent):
 
     assert triggered == ["r1"]
     assert not popup.isVisible()
+
+
+def test_popup_looks_up_webaction_icons_that_are_not_found(
+    qapp, parent, monkeypatch
+):
+    controller = FakeController(supported=True)
+
+    def entry(record_id, action_type, url):
+        return RecentActionItem(
+            record_id=record_id,
+            action_type=action_type,
+            identifier=record_id,
+            timestamp=time.time(),
+            icon={"type": "ayon_url", "url": url},
+        )
+
+    controller.items = [
+        entry("renamed", "webaction", "old.png"),
+        entry("found", "webaction", "found.png"),
+        entry("local", "local", "gone.png"),
+    ]
+    looked_up = []
+
+    def refresh_recent_action_icons(record_ids):
+        looked_up.extend(record_ids)
+        controller.items[0].icon = {"type": "ayon_url", "url": "new.png"}
+
+    controller.refresh_recent_action_icons = refresh_recent_action_icons
+    monkeypatch.setattr(
+        recent_actions_widget,
+        "prefetch_qt_icons",
+        lambda icon_defs: {
+            icon_def["url"]
+            for icon_def in icon_defs
+            if icon_def["url"] not in ("old.png", "gone.png")
+        },
+    )
+    popup = RecentActionsPopup(controller, parent)
+
+    assert popup._fetch_items() == {"found.png", "new.png"}
+    assert looked_up == ["renamed"]

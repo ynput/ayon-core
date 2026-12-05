@@ -4,7 +4,7 @@ import collections
 from dataclasses import dataclass, asdict
 import os
 import threading
-from typing import Any
+from typing import Any, Iterable
 import uuid
 from urllib.parse import urlencode, urlparse
 import webbrowser
@@ -134,6 +134,8 @@ class ActionsModel:
         self._recent_actions = RecentActionsHistory(
             controller, self._get_local_action_label_icon
         )
+        # Entries whose current icon was looked up already
+        self._recent_icon_lookups: set[str] = set()
 
     @staticmethod
     def calculate_full_label(label: str, variant_label: str | None) -> str:
@@ -400,6 +402,36 @@ class ActionsModel:
 
     def remove_recent_action(self, record_id: str) -> None:
         self._recent_actions.remove_recent_action(record_id)
+
+    def refresh_recent_action_icons(self, record_ids: Iterable[str]) -> None:
+        """Use the current icon of webactions whose stored icon is not found.
+
+        The action is looked up in the context of the entry, which is a
+        request per context. Each entry is looked up once while the launcher
+        runs, a found icon is stored with the entry.
+
+        Args:
+            record_ids (Iterable[str]): Ids of history entries.
+
+        """
+        for record_id in record_ids:
+            if record_id in self._recent_icon_lookups:
+                continue
+            self._recent_icon_lookups.add(record_id)
+            item = self._recent_actions.get_recent_action_item(record_id)
+            if item is None or item.action_type != "webaction":
+                continue
+            action_item = self._get_action_item(
+                item.action_type,
+                item.identifier,
+                item.addon_name,
+                item.project_name,
+                item.folder_id,
+                item.task_id,
+                item.workfile_id,
+            )
+            if action_item is not None and action_item.icon:
+                self._recent_actions.set_icon(record_id, action_item.icon)
 
     def trigger_recent_action(self, record_id: str) -> None:
         """Re-run a recent action against its stored context.

@@ -419,7 +419,24 @@ class RecentActionsPopup(AYDropdownPopup):
         self._controller.refresh_recent_action_items()
         items = self._controller.get_recent_action_items()
         # Download url icons here so building the rows does not wait
-        return prefetch_qt_icons([item.icon for item in items])
+        fetched_icon_urls = prefetch_qt_icons([item.icon for item in items])
+
+        # The addon may not serve the icon of a webaction anymore
+        missing_icon_ids = []
+        for item in items:
+            icon_url = _get_icon_url(item.icon)
+            if item.action_type == "webaction" and (
+                item.icon is None
+                or (icon_url and icon_url not in fetched_icon_urls)
+            ):
+                missing_icon_ids.append(item.record_id)
+        if missing_icon_ids:
+            self._controller.refresh_recent_action_icons(missing_icon_ids)
+            items = self._controller.get_recent_action_items()
+            fetched_icon_urls |= prefetch_qt_icons(
+                [item.icon for item in items]
+            )
+        return fetched_icon_urls
 
     def _on_refresh_finished(self):
         refresh_thread = self._refresh_thread

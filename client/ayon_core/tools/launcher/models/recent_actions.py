@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import collections
 import os
+import re
 import threading
 import time
 import uuid
@@ -15,6 +16,7 @@ from ayon_core.lib import (
     UserPreferencesNotSupported,
 )
 from ayon_core.lib.icon_definitions import IconBase
+from ayon_core.settings.lib import get_studio_addon_versions
 from ayon_core.tools.launcher.abstract import (
     RecentActionItem,
     RECENT_ACTIONS_MAX,
@@ -27,6 +29,10 @@ if TYPE_CHECKING:
 # User preferences of the launcher and the item of the history in them
 PREFERENCES_NAME = "io.ynput.core.launcher"
 PREFERENCES_ITEM = "recent_actions"
+
+# Placeholder for the url of the addon in urls of action icons, the server
+#   fills it with '/addons/<name>/<version>' when it lists the actions.
+_ADDON_URL = "{addon_url}"
 
 
 def _icon_to_data(icon) -> Optional[dict]:
@@ -52,6 +58,57 @@ def _icon_to_data(icon) -> Optional[dict]:
     if isinstance(icon, dict):
         return icon
     return None
+
+
+def _icon_without_addon_version(
+    icon: Optional[dict], addon_name: Optional[str]
+) -> Optional[dict]:
+    """Icon definition to store, with an url that outlives addon versions.
+
+    Icons an addon serves itself are listed with the version of the addon
+    in their url, which stops working once that version is removed from
+    the server. They are stored with the placeholder of the addon url the
+    addon declares them with, see '_icon_with_addon_version'.
+
+    Args:
+        icon (Optional[dict]): Icon definition as the action was listed.
+        addon_name (Optional[str]): Addon providing the action.
+
+    Returns:
+        Optional[dict]: Icon definition to store.
+
+    """
+    url = icon.get("url") if icon else None
+    if not url or not addon_name:
+        return icon
+    url = re.sub(
+        rf"/addons/{re.escape(addon_name)}/[^/]+", _ADDON_URL, url, count=1
+    )
+    return {**icon, "url": url}
+
+
+def _icon_with_addon_version(
+    icon: Optional[dict],
+    addon_name: Optional[str],
+    addon_versions: dict[str, str],
+) -> Optional[dict]:
+    """Stored icon definition with the url of the enabled addon version.
+
+    Args:
+        icon (Optional[dict]): Stored icon definition.
+        addon_name (Optional[str]): Addon providing the action.
+        addon_versions (dict[str, str]): Enabled addon versions by name.
+
+    Returns:
+        Optional[dict]: Icon definition to show.
+
+    """
+    url = icon.get("url") if icon else None
+    version = addon_versions.get(addon_name)
+    if not url or not version:
+        return icon
+    url = url.replace(_ADDON_URL, f"/addons/{addon_name}/{version}")
+    return {**icon, "url": url}
 
 
 def _action_key(item: RecentActionItem) -> tuple:
@@ -83,6 +140,8 @@ class RecentActionsHistory:
     history costs a single request and needs no entity or action lookups.
     What is stored is a snapshot though - whether an action can still run is
     decided from its ids when it is triggered, not when it is displayed.
+    Icons of webactions are stored without the addon version in their url,
+    the version enabled now is filled in when the history is loaded.
 
     Owned by 'ActionsModel', which records every action it triggered
     successfully. Recording happens off the thread that triggered the
@@ -206,6 +265,26 @@ class RecentActionsHistory:
             # Unfavoriting may push the entry out of the capped part.
             self._set_items(self._capped(self._items))
 
+    def set_icon(self, record_id: str, icon: Any) -> None:
+        """Use another icon for an entry and persist the change.
+
+        Args:
+            record_id (str): Id of the history entry.
+            icon (Any): Icon definition of the action.
+
+        """
+        icon = _icon_to_data(icon)
+        with self._lock:
+            for item in self._items or []:
+                if item.record_id == record_id:
+                    break
+            else:
+                return
+            if item.icon == icon:
+                return
+            item.icon = icon
+            self._set_items(self._items)
+
     @staticmethod
     def _capped(
         items: list[RecentActionItem]
@@ -307,6 +386,7 @@ class RecentActionsHistory:
             items.append(item)
 
         self._update_local_actions(items)
+        self._update_webaction_icons(items)
         return items
 
     def _update_local_actions(self, items: list[RecentActionItem]) -> None:
@@ -317,8 +397,9 @@ class RecentActionsHistory:
         the machine that recorded it. Local actions are known to this
         process, so how they look here can be read without any request.
 
-        Webactions keep what is stored with them, their icons are urls and
-        refreshing their labels would need a request per context.
+        Webactions keep what is stored with them, refreshing them would
+        need a request per context. Only the addon version in urls of their
+        icons is updated, see '_update_webaction_icons'.
         """
         for item in items:
             if item.action_type != "local":
@@ -330,12 +411,30 @@ class RecentActionsHistory:
             item.label = label
             item.icon = _icon_to_data(icon)
 
+    def _update_webaction_icons(self, items: list[RecentActionItem]) -> None:
+        """Show icons of webactions from the addon versions enabled now."""
+        addon_versions = None
+        for item in items:
+            url = item.icon.get("url") if item.icon else None
+            if not url or _ADDON_URL not in url:
+                continue
+            if addon_versions is None:
+                addon_versions = get_studio_addon_versions()
+            item.icon = _icon_with_addon_version(
+                item.icon, item.addon_name, addon_versions
+            )
+
     def _store_items(self, items: list[RecentActionItem]) -> None:
+        data = []
+        for item in items:
+            item_data = item.to_data()
+            item_data["icon"] = _icon_without_addon_version(
+                item_data["icon"], item.addon_name
+            )
+            data.append(item_data)
         # Only the history item of the preferences is changed. Failures are
         #   logged by the preferences.
-        self._preferences.set_item(
-            PREFERENCES_ITEM, [item.to_data() for item in items]
-        )
+        self._preferences.set_item(PREFERENCES_ITEM, data)
 
     # ------------------------------------------------------------------
     # Recording

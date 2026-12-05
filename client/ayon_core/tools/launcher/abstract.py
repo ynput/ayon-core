@@ -823,6 +823,21 @@ class AbstractLauncherFrontEnd(AbstractLauncherCommon):
         pass
 
     @abstractmethod
+    def refresh_recent_action_icons(self, record_ids: Iterable[str]):
+        """Look up current icons of webactions whose icon is not found.
+
+        A request per context of the entries, each entry is looked up once
+        while the launcher runs. Blocks, so it is expected to be called
+        from a worker thread.
+
+        Args:
+            record_ids (Iterable[str]): The :attr:`RecentActionItem.record_id`
+                of entries whose icon could not be downloaded.
+
+        """
+        pass
+
+    @abstractmethod
     def trigger_recent_action(self, record_id: str):
         """Re-trigger an action from history without changing current context.
 

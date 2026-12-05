@@ -343,6 +343,9 @@ class BaseLauncherController(
     def remove_recent_action(self, record_id: str):
         self._actions_model.remove_recent_action(record_id)
 
+    def refresh_recent_action_icons(self, record_ids):
+        self._actions_model.refresh_recent_action_icons(record_ids)
+
     def trigger_recent_action(self, record_id: str):
         self._actions_model.trigger_recent_action(record_id)
 

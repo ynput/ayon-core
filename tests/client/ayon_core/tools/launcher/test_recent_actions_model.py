@@ -16,7 +16,7 @@ from ayon_core.tools.launcher.abstract import (
     RECENT_ACTIONS_MAX,
     WebactionContext,
 )
-from ayon_core.tools.launcher.models import ActionsModel
+from ayon_core.tools.launcher.models import ActionsModel, recent_actions
 from ayon_core.tools.launcher.models.recent_actions import (
     PREFERENCES_ITEM,
     PREFERENCES_NAME,
@@ -142,11 +142,14 @@ class Webactions:
 
     def __init__(self) -> None:
         self.addon_version = "1.0.0"
+        self.icon = {"type": "material-symbols", "name": "publish"}
         self.response_type = "simple"
         self.executed: list[str] = []
+        self.listed = 0
         self.status_code = 200
 
     def post(self, endpoint, **kwargs) -> Response:
+        self.listed += 1
         if self.status_code != 200:
             return Response(self.status_code)
         return Response(200, {"actions": [{
@@ -154,7 +157,7 @@ class Webactions:
             "label": "Publish",
             "groupLabel": None,
             "order": 0,
-            "icon": {"type": "material-symbols", "name": "publish"},
+            "icon": dict(self.icon),
             "addonName": "review",
             "addonVersion": self.addon_version,
         }]})
@@ -192,6 +195,24 @@ def webactions(monkeypatch) -> Webactions:
         },
     )
     return webactions
+
+
+@pytest.fixture
+def addon_versions(monkeypatch) -> dict[str, str]:
+    """Addon versions of the enabled bundle."""
+    versions = {"review": "1.0.0"}
+    monkeypatch.setattr(
+        recent_actions, "get_studio_addon_versions", lambda: dict(versions)
+    )
+    return versions
+
+
+def addon_icon(version: str, filename: str = "publish.png") -> dict:
+    """Icon served by the addon, as the server lists it."""
+    return {
+        "type": "url",
+        "url": f"/api/addons/review/{version}/icons/{filename}",
+    }
 
 
 def stored_items(server) -> list[dict[str, Any]]:
@@ -622,3 +643,46 @@ def test_work_is_picked_up_again_after_the_worker_went_idle(model):
     trigger(model, folder_id="b")
 
     assert len(model.get_recent_action_items()) == 2
+
+
+def test_webaction_icon_is_shown_from_the_enabled_addon_version(
+    model, server, webactions, addon_versions, maya
+):
+    webactions.icon = addon_icon("1.0.0")
+    trigger_webaction(model)
+    assert stored_items(server)[0]["icon"]["url"] == (
+        "api{addon_url}/icons/publish.png"
+    )
+    # A newer bundle enables a newer version of the addon, the older one
+    #   may be removed from the server.
+    addon_versions["review"] = "1.1.0"
+    other_session = create_model(FakeController(), maya)
+
+    other_session.refresh_recent_action_items()
+
+    (item,) = other_session.get_recent_action_items()
+    assert item.icon["url"] == "api/addons/review/1.1.0/icons/publish.png"
+
+
+def test_icon_that_is_not_found_is_looked_up_once_and_stored(
+    model, server, webactions, addon_versions, maya
+):
+    webactions.icon = addon_icon("1.0.0", "old.png")
+    trigger_webaction(model)
+    # The addon renamed the icon
+    webactions.icon = addon_icon("1.0.0", "new.png")
+    other_session = create_model(FakeController(), maya)
+    other_session.refresh_recent_action_items()
+    (item,) = other_session.get_recent_action_items()
+    listed = webactions.listed
+
+    other_session.refresh_recent_action_icons([item.record_id])
+    other_session.refresh_recent_action_icons([item.record_id])
+    wait_idle(other_session)
+
+    assert webactions.listed == listed + 1
+    (item,) = other_session.get_recent_action_items()
+    assert item.icon["url"] == "api/addons/review/1.0.0/icons/new.png"
+    assert stored_items(server)[0]["icon"]["url"] == (
+        "api{addon_url}/icons/new.png"
+    )
