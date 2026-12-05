@@ -759,6 +759,30 @@ def example(input_path, output_path):
     burnin.render(output_path, overwrite=True)
 
 
+def get_per_frame_timecodes(start_timecode, frame_offsets, fps):
+    """Timecodes counted from a start timecode like ffmpeg 'drawtext' does.
+
+    Args:
+        start_timecode (str): Timecode of first frame, e.g. "01:00:00:00".
+        frame_offsets (Iterable[int]): Offset of each frame from the first
+            frame.
+        fps (float): Frame rate.
+
+    Returns:
+        list[str]: Timecode for each frame offset.
+    """
+    hours, minutes, seconds, frames = (
+        int(value)
+        for value in start_timecode.replace(";", ":").split(":")
+    )
+    tc_rate = int(fps + 0.5)
+    start_frame = ((hours * 60 + minutes) * 60 + seconds) * tc_rate + frames
+    return [
+        ffmpeg_burnins._frames_to_timecode(start_frame + offset, tc_rate)
+        for offset in frame_offsets
+    ]
+
+
 def prepare_fill_values(burnin_template, data):
     """Prepare values that will be filled instead of burnin template.
 
@@ -910,33 +934,26 @@ def burnins_from_data(
     if frame_start is not None:
         data[CURRENT_FRAME_KEY[1:-1]] = CURRENT_FRAME_SPLITTER
 
+    start_timecode = frame_start_tc
     if frame_start_tc is not None:
         data[TIMECODE_KEY[1:-1]] = TIMECODE_KEY
+        if not isinstance(frame_start_tc, str):
+            start_timecode = ffmpeg_burnins._frames_to_timecode(
+                frame_start_tc, burnin.frame_rate
+            )
 
     # Explicit frame numbers (e.g. sequence with gaps) are drawn per frame
+    frame_offsets = None
     if isinstance(current_frames, list) and frame_start is not None:
         padding = len(str(frame_end))
         data[CURRENT_FRAME_KEY[1:-1]] = [
             str(frame).zfill(padding) for frame in current_frames
         ]
-        if isinstance(frame_start_tc, int):
-            # Count from the start timecode like ffmpeg 'drawtext' does
-            start_tc = ffmpeg_burnins._frames_to_timecode(
-                frame_start_tc, burnin.frame_rate
+        frame_offsets = [frame - frame_start for frame in current_frames]
+        if start_timecode is not None:
+            data[TIMECODE_KEY[1:-1]] = get_per_frame_timecodes(
+                start_timecode, frame_offsets, burnin.frame_rate
             )
-            hours, minutes, seconds, frames = (
-                int(value) for value in start_tc.split(":")
-            )
-            tc_rate = round(burnin.frame_rate)
-            start_tc_frame = (
-                ((hours * 60 + minutes) * 60 + seconds) * tc_rate + frames
-            )
-            data[TIMECODE_KEY[1:-1]] = [
-                ffmpeg_burnins._frames_to_timecode(
-                    start_tc_frame + frame - frame_start, tc_rate
-                )
-                for frame in current_frames
-            ]
 
     source_timecode = video_stream.get("timecode")
     if source_timecode is None:
@@ -952,6 +969,10 @@ def burnins_from_data(
 
     if source_timecode is not None:
         data[SOURCE_TIMECODE_KEY[1:-1]] = SOURCE_TIMECODE_KEY
+        if frame_offsets is not None:
+            data[SOURCE_TIMECODE_KEY[1:-1]] = get_per_frame_timecodes(
+                source_timecode, frame_offsets, burnin.frame_rate
+            )
 
     clean_up_paths = []
     for align_text, value in burnin_values.items():
@@ -1009,6 +1030,24 @@ def burnins_from_data(
             value = value.replace(key, MISSING_KEY_VALUE)
 
         if listed_keys:
+            frame_count = max(
+                len(item["values"]) for item in listed_keys.values()
+            )
+            if frame_start is not None and frame_end is not None:
+                frame_count = max(frame_count, frame_end - frame_start + 1)
+            for key, timecode in (
+                (TIMECODE_KEY, start_timecode),
+                (SOURCE_TIMECODE_KEY, source_timecode),
+            ):
+                if key not in fill_values:
+                    continue
+                fill_values.pop(key)
+                listed_keys[key] = {
+                    "values": get_per_frame_timecodes(
+                        timecode, range(frame_count), burnin.frame_rate
+                    ),
+                    "keys": [key[1:-1]],
+                }
             for key, key_value in fill_values.items():
                 if key == CURRENT_FRAME_KEY:
                     key_value = CURRENT_FRAME_SPLITTER
