@@ -234,6 +234,7 @@ class ProductsWidget(QtWidgets.QWidget):
             products_view.setItemDelegateForColumn(col, delegate)
 
         main_layout = QtWidgets.QHBoxLayout(self)
+        main_layout.setSpacing(6)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.addWidget(products_view, 1)
 
@@ -433,7 +434,7 @@ class ProductsWidget(QtWidgets.QWidget):
             len(version_ids) == 1,
             self
         )
-        action_item, options = result
+        action_item, options, alternative_identifier = result
         if action_item is None or options is None:
             return
 
@@ -445,6 +446,7 @@ class ProductsWidget(QtWidgets.QWidget):
             data=action_item.data,
             options=options,
             form_values={},
+            alternative_identifier=alternative_identifier,
         )
 
     def _on_selection_change(self):

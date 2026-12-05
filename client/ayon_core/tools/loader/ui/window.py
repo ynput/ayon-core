@@ -189,6 +189,7 @@ class LoaderWindow(QtWidgets.QWidget):
         folders_widget = LoaderFoldersWidget(controller, context_widget)
 
         context_layout = QtWidgets.QVBoxLayout(context_widget)
+        context_layout.setSpacing(6)
         context_layout.setContentsMargins(0, 0, 0, 0)
         context_layout.addWidget(context_top_widget, 0)
         context_layout.addWidget(filters_widget, 0)
@@ -212,6 +213,7 @@ class LoaderWindow(QtWidgets.QWidget):
         product_group_checkbox.setChecked(True)
 
         products_inputs_layout = QtWidgets.QHBoxLayout(products_inputs_widget)
+        products_inputs_layout.setSpacing(6)
         products_inputs_layout.setContentsMargins(0, 0, 0, 0)
         products_inputs_layout.addWidget(search_bar, 1)
         products_inputs_layout.addWidget(product_group_checkbox, 0)
@@ -219,6 +221,7 @@ class LoaderWindow(QtWidgets.QWidget):
         products_widget = ProductsWidget(controller, products_wrap_widget)
 
         products_wrap_layout = QtWidgets.QVBoxLayout(products_wrap_widget)
+        products_wrap_layout.setSpacing(6)
         products_wrap_layout.setContentsMargins(0, 0, 0, 0)
         products_wrap_layout.addWidget(products_inputs_widget, 0)
         products_wrap_layout.addWidget(products_widget, 1)
@@ -250,6 +253,8 @@ class LoaderWindow(QtWidgets.QWidget):
         main_splitter.setStretchFactor(2, 1)
 
         main_layout = QtWidgets.QHBoxLayout(self)
+        main_layout.setContentsMargins(11, 11, 11, 11)
+        main_layout.setSpacing(6)
         main_layout.addWidget(main_splitter)
 
         connection_overlay = ConnectionOverlay(controller, self)
@@ -639,6 +644,7 @@ class LoaderWindow(QtWidgets.QWidget):
             options={},
             data=event["data"],
             form_values=form_values,
+            alternative_identifier=event["alternative_identifier"],
         )
 
     def _on_project_selection_changed(self, event):

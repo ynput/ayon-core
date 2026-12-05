@@ -46,6 +46,8 @@ class ProductGroupDialog(QtWidgets.QDialog):
         group_btn.setDefault(True)
 
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(11, 11, 11, 11)
+        layout.setSpacing(6)
         layout.addWidget(main_label, 0)
         layout.addWidget(name_line_edit, 0)
         layout.addWidget(group_btn, 0)

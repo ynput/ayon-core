@@ -82,6 +82,9 @@ class SwitchAssetDialog(QtWidgets.QDialog):
         accept_btn.setIcon(accept_icon)
 
         main_layout = QtWidgets.QGridLayout(self)
+        main_layout.setContentsMargins(11, 11, 11, 11)
+        main_layout.setHorizontalSpacing(6)
+        main_layout.setVerticalSpacing(6)
         # Project column
         main_layout.addWidget(project_combobox, 1, 0)
         main_layout.addWidget(project_label, 2, 0)
