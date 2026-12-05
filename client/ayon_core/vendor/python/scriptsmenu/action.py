@@ -133,7 +133,7 @@ module.{module_name}()"""
                 # Exit function on non-zero return code
                 return
 
-        exec(self.process_command())
+        exec(self.process_command(), {"__name__": "__main__"})
 
     def process_command(self):
         """
@@ -159,9 +159,7 @@ module.{module_name}()"""
             return self._command
 
         if self._sourcetype == "mel":
-            # Escape single quotes
-            conversion = self._command.replace("'", "\\'")
-            return "import maya; maya.mel.eval('{}')".format(conversion)
+            return "import maya.mel; maya.mel.eval({!r})".format(self._command)
 
         if self._sourcetype == "file":
             if os.path.isabs(self._command):
