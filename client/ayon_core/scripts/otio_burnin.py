@@ -46,6 +46,7 @@ MISSING_KEY_VALUE = "N/A"
 CURRENT_FRAME_KEY = "{current_frame}"
 CURRENT_FRAME_SPLITTER = "_-_CURRENT_FRAME_-_"
 TIMECODE_KEY = "{timecode}"
+TIMECODE_SPLITTER = "_-_TIMECODE_-_"
 SOURCE_TIMECODE_KEY = "{source_timecode}"
 
 
@@ -403,7 +404,8 @@ class ModifiedBurnins(ffmpeg_burnins.Burnins):
         :param enum align: alignment, must use provided enum flags
         :param int frame_start:  starting frame for burnins current frame
         :param int frame_start_tc:  starting frame for burnins timecode
-        :param str text: text that will be before timecode
+        :param str text: text that will be before timecode, or the whole
+            text with 'TIMECODE_SPLITTER' where the timecode goes
         :param dict options: recommended to use TimeCodeOptions
         """
         if not options:
@@ -571,6 +573,35 @@ class ModifiedBurnins(ffmpeg_burnins.Burnins):
             + ":d:" + str(len(str(frame_end))) + "}"
         )
 
+    def _get_timecode_expression(self, timecode, fps):
+        """Expression drawing the timecode counted up from 'timecode'.
+
+        Counts like 'drawtext' does with its 'timecode' option
+            (non-drop-frame).
+
+        Args:
+            timecode (str): Timecode of the first frame, e.g. "01:00:00:00".
+            fps (float): Frame rate of the timecode.
+
+        Returns:
+            str: Text with expressions for 'drawtext'.
+        """
+        rate = int(fps + 0.5)
+        hours, minutes, seconds, frames = (
+            int(value) for value in timecode.split(":")
+        )
+        start = ((hours * 60 + minutes) * 60 + seconds) * rate + frames
+        frame = f"(n+{start})"
+        return ":".join(
+            "%{eif:" + expr + ":d:2}"
+            for expr in (
+                f"{frame}/{rate * 3600}",
+                f"mod({frame}/{rate * 60},60)",
+                f"mod({frame}/{rate},60)",
+                f"mod({frame},{rate})",
+            )
+        )
+
     def _add_burnin(self, text, align, options, draw):
         """
         Generic method for building the filter flags.
@@ -600,7 +631,18 @@ class ModifiedBurnins(ffmpeg_burnins.Burnins):
             )
 
         timecode_text = options.get("timecode") or ""
-        text_for_size += timecode_text
+        if TIMECODE_SPLITTER in text:
+            # 'drawtext' does not expand the text when it draws a timecode
+            final_text = final_text.replace(
+                TIMECODE_SPLITTER,
+                self._get_timecode_expression(timecode_text, options["fps"])
+            )
+            text_for_size = text_for_size.replace(
+                TIMECODE_SPLITTER, timecode_text
+            )
+            draw = DRAWTEXT
+        else:
+            text_for_size += timecode_text
 
         font_path = options.get("font")
         if not font_path or not os.path.exists(font_path):
@@ -1004,7 +1046,10 @@ def burnins_from_data(
 
         if has_timecode:
             args = [align, frame_start, frame_end, frame_start_tc]
-            if not value.startswith(TIMECODE_KEY):
+            text = value.format_map(data)
+            if CURRENT_FRAME_SPLITTER in text:
+                args.append(text.replace(TIMECODE_KEY, TIMECODE_SPLITTER))
+            elif not value.startswith(TIMECODE_KEY):
                 value_items = value.split(TIMECODE_KEY)
                 text = value_items[0].format_map(data)
                 args.append(text)
