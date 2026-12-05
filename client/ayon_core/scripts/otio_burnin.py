@@ -906,7 +906,7 @@ def burnins_from_data(
 
     # Check frame start and add expression if is available
     if frame_start is not None:
-        data[CURRENT_FRAME_KEY[1:-1]] = CURRENT_FRAME_SPLITTER
+        data.setdefault(CURRENT_FRAME_KEY[1:-1], CURRENT_FRAME_SPLITTER)
 
     if frame_start_tc is not None:
         data[TIMECODE_KEY[1:-1]] = TIMECODE_KEY

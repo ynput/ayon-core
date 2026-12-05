@@ -710,6 +710,10 @@ class ExtractBurnin(publish.Extractor):
         })
         temp_data["duration"] = burnin_duration
 
+        repre_frames = repre.get("frames")
+        if repre_frames:
+            burnin_data["current_frame"] = list(repre_frames)
+
         # Add values for slate frames
         burnin_slate_frame_start = burnin_frame_start
 
