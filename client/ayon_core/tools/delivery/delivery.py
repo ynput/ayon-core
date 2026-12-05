@@ -588,7 +588,7 @@ class DeliveryOptionsDialog(QtWidgets.QDialog):
         frames.discard(None)
         first_frame = None
         if frames:
-            first_frame = min(frames)
+            first_frame = min(frames, key=int)
 
         fallback_logged = not log_frame_fallback
         for src_path, frame in sources_and_frames.items():
