@@ -262,7 +262,14 @@ class ExtractOtioAudioTracks(pyblish.api.ContextPlugin):
                     media_av_start = otio_clip.available_range().start_time
                     clip_start = otio_clip.source_range.start_time
                     fps = clip_start.rate
-                    conformed_av_start = media_av_start.rescaled_to(fps)
+                    # NTSC rates may differ in precision only
+                    # (23.976024627685547 vs 24000/1001).
+                    if round(media_av_start.rate, 2) == round(fps, 2):
+                        conformed_av_start = otio.opentime.RationalTime(
+                            media_av_start.value, fps
+                        )
+                    else:
+                        conformed_av_start = media_av_start.rescaled_to(fps)
 
                     # Avoid rounding issue on media available range.
                     if clip_start.almost_equal(
