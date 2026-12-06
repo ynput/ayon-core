@@ -516,8 +516,9 @@ class TreeViewItemDelegate(StyleMixin, QStyledItemDelegate):
             index: The model index of the item.
         """
         super().initStyleOption(option, index)
-        option.font = self.font()
-        option.fontMetrics = self.fontMetrics()
+        font = index.data(Qt.ItemDataRole.FontRole)
+        option.font = QFont(font) if font is not None else self.font()
+        option.fontMetrics = QFontMetrics(option.font)
         option.decorationAlignment = Qt.AlignmentFlag.AlignCenter
         option.displayAlignment = (
             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft
@@ -616,6 +617,7 @@ class TreeViewItemDelegate(StyleMixin, QStyledItemDelegate):
             colors_style = styles["hover"]
 
         # --- bg and fg colors ------------------------------------------
+        foreground = index.data(Qt.ItemDataRole.ForegroundRole)
         if state & QStyle.StateFlag.State_Enabled:
             bg_color = QColor(colors_style.get(
                 "background-color",
@@ -625,12 +627,16 @@ class TreeViewItemDelegate(StyleMixin, QStyledItemDelegate):
                 "color",
                 base_style.get("color", "#f4f5f5"),
             ))
+            if foreground is not None and not is_selected:
+                text_color = QBrush(foreground).color()
         else:
             # Use base colors for disabled state
             bg_color = QColor(
                 base_style.get("background-color", "transparent")
             )
             text_color = QColor(base_style.get("color", "#f4f5f5"))
+            if foreground is not None:
+                text_color = QBrush(foreground).color()
             # - apply disabled opacity to text color
             text_color.setAlpha(
                 int(

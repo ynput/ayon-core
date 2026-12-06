@@ -75,3 +75,25 @@ def test_selected_text_weight_follows_variant(
     _, fonts = _paint_item(QStandardItem("sh010"), variant, selected)
 
     assert fonts[-1].weight() == weight
+
+
+def test_item_font_role_is_painted(qapp):
+    item = QStandardItem("No Task")
+    font = QFont()
+    font.setItalic(True)
+    item.setFont(font)
+
+    _, fonts = _paint_item(item)
+
+    assert fonts[-1].italic()
+
+
+@pytest.mark.parametrize("selected", [False, True])
+def test_item_foreground_role_yields_to_selection(qapp, selected):
+    item = QStandardItem("No Task")
+    item.setForeground(QColor("#123456"))
+
+    painter, _ = _paint_item(item, selected=selected)
+
+    pen_color = QColor(painter.setPen.call_args.args[0])
+    assert (pen_color == QColor("#123456")) is not selected
