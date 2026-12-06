@@ -9,11 +9,8 @@ from qtpy.QtCore import (
     Qt,
 )
 from qtpy.QtGui import (
-    QBrush,
     QColor,
-    QFont,
     QPainter,
-    QPen,
 )
 from qtpy.QtWidgets import (
     QHeaderView,
@@ -135,16 +132,18 @@ class AYHeaderView(StyleMixin, QHeaderView):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setClipRect(rect)
 
-        # Draw cell background and border
-        painter.setBrush(QBrush(option.bg_color))
-        painter.setPen(
-            QPen(option.border_color, option.border_width)
+        # Draw cell background and the column separator on its right edge
+        painter.fillRect(rect, option.bg_color)
+        painter.fillRect(
+            rect.right() + 1 - option.border_width,
+            rect.top(),
+            option.border_width,
+            rect.height(),
+            option.border_color,
         )
-        painter.drawRect(rect)
 
         # Label text
         font = self.font()
-        font.setWeight(QFont.Weight.DemiBold)
         painter.setPen(option.color)
         painter.setFont(font)
 

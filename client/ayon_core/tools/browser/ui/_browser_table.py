@@ -53,6 +53,7 @@ from ._browser_cell_delegates import (
     BooleanCheckboxDelegate,
     EntityLinkDelegate,
     PrettyTimeDelegate,
+    StatusDelegate,
     TagsDelegate,
     UserDelegate,
 )
@@ -143,6 +144,7 @@ class BrowserTable(AYContainer):
                 "task", "taskId", parent=self._table
             ),
         }
+        self._status_delegate = StatusDelegate(self._table)
         self._tags_delegate = TagsDelegate(self._table)
         self._boolean_delegate = BooleanCheckboxDelegate(self._table)
         self._time_delegate = PrettyTimeDelegate(self._table)
@@ -848,11 +850,12 @@ class BrowserTable(AYContainer):
             self._deferred_expand_queue.clear()
             self._expansion_phase = _ExpansionPhase.IDLE
 
-    def _enum_filter_values(self) -> dict[str, list[str]]:
+    def _enum_filter_values(self) -> dict[str, list[str | ValueOption]]:
         """Return the project's known values for each enum-backed filter.
 
         Statuses are scoped per entity by the project config; a scope
         that names none falls back to every status the project defines.
+        Statuses and tags carry their colour, so they show as pills.
 
         Returns:
             Mapping of filter key to its values, sorted for display.
@@ -883,17 +886,31 @@ class BrowserTable(AYContainer):
             if not values:
                 status_values[key] = all_status_names
 
+        statuses_by_name = by_name.get("statuses", {})
+        tags = [
+            ValueOption(name, name, color=tag.get("color") or None)
+            for name, tag in sorted(by_name.get("tags", {}).items())
+        ]
         return {
             "productBaseType": sorted(by_name.get("productBaseTypes", {})),
             **{
-                key: sorted(values)
+                key: [
+                    ValueOption(
+                        name,
+                        name,
+                        icon=statuses_by_name.get(name, {}).get("icon"),
+                        color=statuses_by_name.get(name, {}).get("color"),
+                        filled=True,
+                    )
+                    for name in sorted(values)
+                ]
                 for key, values in status_values.items()
             },
             "productType": sorted(by_name.get("productTypes", {})),
             "taskType": sorted(by_name.get("taskTypes", {})),
-            "tags": sorted(by_name.get("tags", {})),
-            "taskTags": sorted(by_name.get("tags", {})),
-            "representationTags": sorted(by_name.get("tags", {})),
+            "tags": tags,
+            "taskTags": tags,
+            "representationTags": tags,
         }
 
     def on_project_info_changed(self) -> None:
@@ -1815,7 +1832,8 @@ class BrowserTable(AYContainer):
             TableColumn(
                 "thumb",
                 "Thumbnail",
-                width=_w("Thumbnail"),
+                width=46,
+                icon="image",
                 sortable=False,
                 filterable=False,
                 widget_factory=_thumb_widget_factory,
@@ -1831,8 +1849,9 @@ class BrowserTable(AYContainer):
             TableColumn(
                 "status",
                 "Status",
-                width=_w("Status", 120),
+                width=_w("Status", 150),
                 icon="circle",
+                delegate=self._status_delegate,
             ),
         ]
 
@@ -1908,7 +1927,10 @@ class BrowserTable(AYContainer):
             TableColumn(
                 "createdAt",
                 "Time",
-                width=_w("Time", 110),
+                width=_w(
+                    "Time",
+                    metrics.horizontalAdvance("Dec 30 2026 20:00") + 16,
+                ),
                 icon="schedule",
                 delegate=self._time_delegate,
             ),
@@ -2012,7 +2034,10 @@ class BrowserTable(AYContainer):
             TableColumn(
                 "createdAt",
                 "Time",
-                width=_w("Time", 110),
+                width=_w(
+                    "Time",
+                    metrics.horizontalAdvance("Dec 30 2026 20:00") + 16,
+                ),
                 icon="schedule",
                 delegate=self._time_delegate,
             ),
