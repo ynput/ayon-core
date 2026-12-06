@@ -258,7 +258,7 @@ class CollectInstanceEntities(pyblish.api.ContextPlugin):
 
         Entities of instances with promised context may not exist yet,
             e.g. editorial creates them during publishing, so those are
-            logged as info instead of a warning.
+            logged as debug instead of a warning.
 
         Args:
             entity_type (str): Entity type used in the message.
@@ -287,7 +287,7 @@ class CollectInstanceEntities(pyblish.api.ContextPlugin):
 
         if promised_paths:
             joined_paths = ", ".join(f"\"{path}\"" for path in promised_paths)
-            self.log.info(
+            self.log.debug(
                 f"Not found {entity_type} entities with paths {joined_paths}"
                 " (instances have promised context)."
             )

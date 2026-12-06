@@ -70,14 +70,14 @@ def collect(request, caplog):
                     and "Not found" in record.getMessage()
                 )
             ]
-            for level in (logging.WARNING, logging.INFO)
+            for level in (logging.WARNING, logging.DEBUG)
         }
 
     return _collect
 
 
 @pytest.mark.parametrize(
-    "instances_data, warning_path, info_path",
+    "instances_data, warning_path, debug_path",
     (
         ([("/shots/sh999", "comp", False)], "/shots/sh999", None),
         ([("/shots/sh999", "comp", True)], None, "/shots/sh999"),
@@ -91,13 +91,13 @@ def collect(request, caplog):
     ),
 )
 def test_not_found_entities_log_level(
-    collect, instances_data, warning_path, info_path
+    collect, instances_data, warning_path, debug_path
 ):
     messages = collect(instances_data)
 
     for level, path in (
         (logging.WARNING, warning_path),
-        (logging.INFO, info_path),
+        (logging.DEBUG, debug_path),
     ):
         if path is None:
             assert messages[level] == []
@@ -109,4 +109,4 @@ def test_not_found_entities_log_level(
 def test_found_entities_are_not_logged(collect):
     messages = collect([("/shots/sh010", "comp", True)])
 
-    assert messages == {logging.WARNING: [], logging.INFO: []}
+    assert messages == {logging.WARNING: [], logging.DEBUG: []}
