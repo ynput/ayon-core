@@ -644,6 +644,14 @@ class VariantInputWidget(PlaceholderLineEdit):
         self._ignore_value_change = False
 
 
+class ContextLabel(QtWidgets.QLabel):
+    """Label of folder or task, highlighted when not the current context."""
+
+    def set_overridden(self, overridden: bool, tooltip: str = "") -> None:
+        set_style_property(self, "overridden", "1" if overridden else "")
+        self.setToolTip(tooltip)
+
+
 class GlobalAttrsWidget(QtWidgets.QWidget):
     """Global attributes to define context and product name of instances.
 
@@ -709,8 +717,10 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
             QtCore.Qt.AlignLeft | QtCore.Qt.AlignTop
         )
         main_layout.addRow("Variant", variant_input)
-        main_layout.addRow("Folder", folder_value_widget)
-        main_layout.addRow("Task", task_value_widget)
+        folder_label = ContextLabel("Folder", self)
+        task_label = ContextLabel("Task", self)
+        main_layout.addRow(folder_label, folder_value_widget)
+        main_layout.addRow(task_label, task_value_widget)
         main_layout.addRow(
             "Product base type",
             product_base_type_value_widget
@@ -727,6 +737,8 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
         )
 
         self.variant_input = variant_input
+        self._folder_label = folder_label
+        self._task_label = task_label
         self.folder_value_widget = folder_value_widget
         self.task_value_widget = task_value_widget
         self._product_base_type_value_widget = product_base_type_value_widget
@@ -949,6 +961,46 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
 
         self.folder_value_widget.setToolTip(folder_tooltip)
         self.task_value_widget.setToolTip(task_tooltip)
+        self._update_context_labels(editable, folder_task_combinations)
+
+    def _update_context_labels(
+        self,
+        editable: bool,
+        folder_task_combinations: list[tuple[str, str]],
+    ) -> None:
+        """Highlight folder and task that differ from the current context.
+
+        Only hosts with a current context have something to compare to,
+        e.g. Tray Publisher has no current folder.
+        """
+        current_folder_path = None
+        if editable:
+            current_folder_path = self._controller.get_current_folder_path()
+
+        folder_overridden = task_overridden = False
+        folder_tooltip = task_tooltip = ""
+        if current_folder_path:
+            current_task_name = self._controller.get_current_task_name() or ""
+            folder_overridden = any(
+                folder_path != current_folder_path
+                for folder_path, _ in folder_task_combinations
+            )
+            task_overridden = any(
+                task_name != current_task_name
+                for _, task_name in folder_task_combinations
+            )
+            if folder_overridden:
+                folder_tooltip = (
+                    f"Differs from the current folder: {current_folder_path}"
+                )
+            if task_overridden:
+                task_tooltip = (
+                    "Differs from the current task:"
+                    f" {current_task_name or '< none >'}"
+                )
+
+        self._folder_label.set_overridden(folder_overridden, folder_tooltip)
+        self._task_label.set_overridden(task_overridden, task_tooltip)
 
     def _on_instance_value_change(self, event):
         if not self._current_instances_by_id:
