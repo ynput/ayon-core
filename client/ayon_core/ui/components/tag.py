@@ -101,6 +101,50 @@ def paint_value_pill(
     painter.restore()
 
 
+class AYValuePill(QtWidgets.QWidget):
+    """A coloured value (status, tag) shown as a pill.
+
+    Args:
+        text: Pill label.
+        colors: Pill colours, see :func:`get_pill_colors`.
+        icon: Material Symbol shown before the label.
+        parent: Parent widget.
+    """
+
+    PILL_HEIGHT = 20
+
+    def __init__(
+        self,
+        text: str,
+        colors: PillColors,
+        icon: str | None = None,
+        parent: QtWidgets.QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._text = text
+        self._colors = colors
+        self._icon = icon
+        self.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Fixed,
+            QtWidgets.QSizePolicy.Policy.Fixed,
+        )
+
+    def sizeHint(self) -> QtCore.QSize:
+        return QtCore.QSize(
+            value_pill_width(
+                QtGui.QFontMetricsF(self.font()), self._text, self._icon
+            ),
+            self.PILL_HEIGHT,
+        )
+
+    def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        painter = QtGui.QPainter(self)
+        painter.setFont(self.font())
+        paint_value_pill(
+            painter, self.rect(), self._text, self._colors, self._icon
+        )
+
+
 class AYTag(AYFrame):
     """A widget used to display a tag as a pill with a color and text,
     a delete and an expand button."""

@@ -1052,6 +1052,7 @@
                 "hover",
                 "selected",
                 "selected-hover",
+                "current",
                 "disabled"
             ],
             "default-variant": "default",
@@ -1099,6 +1100,10 @@
                     "selected-hover": {
                         "background-color": "--color-table-row-selected-hover",
                         "color": "--md-sys-color-on-primary-container-dark"
+                    },
+                    "current": {
+                        "background-color": "--md-sys-color-primary-container-dark",
+                        "border-color": "--md-sys-color-primary-dark"
                     },
                     "disabled": {
                         "opacity": 0.5

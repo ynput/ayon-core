@@ -14,6 +14,7 @@ from qtpy.QtCore import (
     QItemSelection,
     QModelIndex,
     QRect,
+    QRectF,
     Qt,
     Signal,
 )
@@ -152,7 +153,24 @@ class AYTableHeader(StyleMixin, QHeaderView):
                 self.orientation(),
                 Qt.ItemDataRole.DisplayRole,
             )
-            if label is not None:
+            icon_name = model.headerData(
+                logical_index,
+                self.orientation(),
+                Qt.ItemDataRole.DecorationRole,
+            )
+            if (
+                isinstance(icon_name, str)
+                and label is not None
+                and self.fontMetrics().horizontalAdvance(str(label))
+                > text_rect.width()
+            ):
+                size = min(18, text_rect.height())
+                target = QRect(0, 0, size, size)
+                target.moveCenter(rect.center())
+                get_icon(
+                    icon_name, color=painter.pen().color()
+                ).paint(painter, target)
+            elif label is not None:
                 painter.drawText(
                     text_rect,
                     Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
@@ -1246,7 +1264,7 @@ class TableItemDelegate(StyleMixin, QtWidgets.QStyledItemDelegate):
             self._styles_cache = self._style_model.get_styles(
                 "AYTableView",
                 self._variant_str,
-                ["base", "hover", "selected", "selected-hover"],
+                ["base", "hover", "selected", "selected-hover", "current"],
             )
         return self._styles_cache
 
@@ -1486,9 +1504,18 @@ class TableItemDelegate(StyleMixin, QtWidgets.QStyledItemDelegate):
                 )
             )
 
+        view = self.parent()
+        current_style = styles["current"]
+        is_current = (
+            is_selected
+            and isinstance(view, QtWidgets.QAbstractItemView)
+            and view.currentIndex() == index
+        )
+        if is_current:
+            bg_color = QColor(current_style["background-color"])
+
         painter.setBrush(QBrush(bg_color))
 
-        view = self.parent()
         show_grid = getattr(view, "_show_grid", True)
         pen_width = base_style.get("border-width", 0) if show_grid else 0
         if pen_width > 0:
@@ -1513,6 +1540,11 @@ class TableItemDelegate(StyleMixin, QtWidgets.QStyledItemDelegate):
             )
         else:
             painter.drawRect(opt.rect)
+
+        if is_current:
+            painter.setPen(QPen(QColor(current_style["border-color"]), 1))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(QRectF(opt.rect).adjusted(0.5, 0.5, -0.5, -0.5))
 
         if has_widget:
             painter.restore()
