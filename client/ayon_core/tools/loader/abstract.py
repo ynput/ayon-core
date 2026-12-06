@@ -257,6 +257,9 @@ class RepreItem:
         representation_icon (IconBase): Representation icon definition.
         product_name (str): Product name.
         folder_label (str): Folder label.
+        colorspace (Optional[str]): Colorspace stored on publish.
+        ocio_config (Optional[str]): OCIO config template (or path) stored
+            with the colorspace on publish.
     """
 
     representation_id: str
@@ -264,6 +267,8 @@ class RepreItem:
     representation_icon: IconBase
     product_name: str
     folder_label: str
+    colorspace: Optional[str] = None
+    ocio_config: Optional[str] = None
 
     def to_data(self) -> dict[str, Any]:
         return dict(
@@ -272,6 +277,8 @@ class RepreItem:
             representation_icon=self.representation_icon.to_data(),
             product_name=self.product_name,
             folder_label=self.folder_label,
+            colorspace=self.colorspace,
+            ocio_config=self.ocio_config,
         )
 
     @classmethod

@@ -769,7 +769,7 @@ class ProductsModel:
         representations = list(ayon_api.get_representations(
             project_name,
             version_ids=version_ids,
-            fields=["id", "name", "versionId"]
+            fields=["id", "name", "versionId", "data"]
         ))
 
         version_items_by_id = self._get_version_items_by_id(
@@ -796,12 +796,21 @@ class ProductsModel:
             if product_item is None:
                 continue
             repre_id = representation["id"]
+            colorspace_data = (
+                (representation.get("data") or {}).get("colorspaceData")
+                or {}
+            )
+            config_data = colorspace_data.get("config") or {}
             repre_item = RepreItem(
                 repre_id,
                 representation["name"],
                 repre_icon,
                 product_item.product_name,
                 product_item.folder_label,
+                colorspace=colorspace_data.get("colorspace"),
+                ocio_config=(
+                    config_data.get("template") or config_data.get("path")
+                ),
             )
             repre_items_by_version_id[version_id][repre_id] = repre_item
 
