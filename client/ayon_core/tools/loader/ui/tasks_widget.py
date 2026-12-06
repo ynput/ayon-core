@@ -22,6 +22,10 @@ from ayon_core.tools.utils.tasks_widget import (
     TasksProxyModel,
 )
 from ayon_core.tools.utils.lib import RefreshThread, get_qt_icon
+from ayon_core.tools.utils.view_preferences import (
+    RowHeightItemDelegate,
+    ViewPreferences,
+)
 
 
 # Role that can't clash with default 'tasks_widget' roles
@@ -355,9 +359,18 @@ class LoaderTasksWidget(QtWidgets.QWidget):
         tasks_proxy_model.setSortCaseSensitivity(QtCore.Qt.CaseInsensitive)
 
         tasks_view.setModel(tasks_proxy_model)
+        tasks_delegate = RowHeightItemDelegate(tasks_view)
+        tasks_view.setItemDelegate(tasks_delegate)
         # Hide folder column by default
         tasks_view.setColumnHidden(2, True)
         tasks_view.setColumnHidden(3, True)
+        view_preferences = ViewPreferences(
+            tasks_view,
+            controller,
+            "tasks",
+            status_column=3,
+            delegates=(tasks_delegate,),
+        )
 
         main_layout = QtWidgets.QHBoxLayout(self)
         main_layout.setSpacing(6)
@@ -379,6 +392,7 @@ class LoaderTasksWidget(QtWidgets.QWidget):
         self._tasks_view = tasks_view
         self._tasks_model = tasks_model
         self._tasks_proxy_model = tasks_proxy_model
+        self._view_preferences = view_preferences
 
         self._fisrt_show = True
 

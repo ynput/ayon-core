@@ -21,6 +21,7 @@ from ayon_core.ui.style import (
 
 from .lib import RefreshThread, get_qt_icon
 from .entity_thumbnails import EntityThumbnailsPainter
+from .view_preferences import ViewPreferences
 
 if typing.TYPE_CHECKING:
     from typing import TypedDict
@@ -982,6 +983,13 @@ class ProjectsWidget(QtWidgets.QWidget):
             projects_view, controller
         )
         projects_delegate.set_thumbnails_painter(thumbnails_painter)
+        view_preferences = ViewPreferences(
+            projects_view,
+            controller,
+            "projects",
+            thumbnails_painter=thumbnails_painter,
+            delegates=(projects_delegate,),
+        )
 
         projects_model = ProjectsQtModel(controller)
         projects_proxy_model = ProjectSortFilterProxy()
@@ -1012,6 +1020,7 @@ class ProjectsWidget(QtWidgets.QWidget):
         self._projects_delegate = projects_delegate
         self._thumbnails_painter = thumbnails_painter
         self._project_thumbnails = project_thumbnails
+        self._view_preferences = view_preferences
 
     def refresh(self):
         self._projects_model.refresh()

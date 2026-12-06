@@ -75,6 +75,82 @@ def center_window(window):
     window.move(geo.topLeft())
 
 
+class WindowStateKeeper(QtCore.QObject):
+    """Remember size and position of a window and sizes of its splitters.
+
+    The state is stored by the controller on this machine, using
+    'get_window_state' and 'set_window_state', whenever the window is
+    closed or hidden. Sizes of a splitter are remembered only once the user
+    moved it.
+
+    Args:
+        window: Window of a tool.
+        controller: Controller of the tool.
+        splitters: Splitters of the window by name.
+
+    """
+    def __init__(
+        self,
+        window: QtWidgets.QWidget,
+        controller: Any,
+        splitters: dict[str, QtWidgets.QSplitter],
+    ) -> None:
+        super().__init__(window)
+        self._window = window
+        self._controller = controller
+        self._splitters = splitters
+        self._state: dict[str, Any] = {}
+        for name, splitter in splitters.items():
+            splitter.splitterMoved.connect(
+                partial(self._on_splitter_moved, name)
+            )
+        window.installEventFilter(self)
+
+    def restore(self) -> bool:
+        """Restore the stored state, before the window is shown first time.
+
+        Returns:
+            bool: Whether size and position of the window were restored.
+
+        """
+        state = self._controller.get_window_state()
+        self._state = state if isinstance(state, dict) else {}
+        sizes_by_name = self._state.get("splitters")
+        if not isinstance(sizes_by_name, dict):
+            sizes_by_name = self._state["splitters"] = {}
+        for name, sizes in sizes_by_name.items():
+            splitter = self._splitters.get(name)
+            if (
+                splitter is not None
+                and isinstance(sizes, list)
+                and len(sizes) == splitter.count()
+            ):
+                splitter.setSizes(sizes)
+
+        geometry = self._state.get("geometry")
+        if not isinstance(geometry, str):
+            return False
+        return self._window.restoreGeometry(
+            QtCore.QByteArray.fromBase64(geometry.encode("ascii"))
+        )
+
+    def eventFilter(self, obj, event) -> bool:
+        # Spontaneous hide is a minimized window
+        if (
+            obj is self._window
+            and event.type() == QtCore.QEvent.Hide
+            and not event.spontaneous()
+        ):
+            geometry = self._window.saveGeometry().toBase64()
+            self._state["geometry"] = bytes(geometry).decode("ascii")
+            self._controller.set_window_state(self._state)
+        return False
+
+    def _on_splitter_moved(self, name: str, *args) -> None:
+        sizes_by_name = self._state.setdefault("splitters", {})
+        sizes_by_name[name] = self._splitters[name].sizes()
+
+
 def html_escape(text):
     """Basic escape of html syntax symbols in text."""
 

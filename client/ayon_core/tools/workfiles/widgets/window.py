@@ -16,6 +16,7 @@ from ayon_core.tools.utils import (
     FoldersFiltersWidget,
     get_qt_icon,
     ConnectionOverlay,
+    WindowStateKeeper,
 )
 from ayon_core.tools.workfiles.abstract import ActionSelectionData
 from ayon_core.tools.workfiles.control import BaseWorkfileController
@@ -142,6 +143,9 @@ class WorkfilesToolWindow(AYContainer):
         overlay_invalid_host = InvalidHostOverlay(self)
         overlay_invalid_host.setVisible(False)
         connection_overlay = ConnectionOverlay(controller, self)
+        window_state = WindowStateKeeper(
+            self, controller, {"main": split_widget}
+        )
 
         show_timer = QtCore.QTimer()
         show_timer.setSingleShot(True)
@@ -181,6 +185,7 @@ class WorkfilesToolWindow(AYContainer):
         self._overlay_messages_widget = overlay_messages_widget
         self._overlay_invalid_host = overlay_invalid_host
         self._connection_overlay = connection_overlay
+        self._window_state = window_state
         # Refresh was postponed because server was not available
         self._refresh_on_connection = False
         self._home_page_widget = home_page_widget
@@ -342,6 +347,7 @@ class WorkfilesToolWindow(AYContainer):
         if self._first_show:
             self._first_show = False
             self.setStyleSheet(WORKFILE_CSS_PATH.read_text())
+            self._window_state.restore()
 
     def keyPressEvent(self, event):
         """Custom keyPressEvent.

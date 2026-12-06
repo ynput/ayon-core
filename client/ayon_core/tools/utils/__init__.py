@@ -44,6 +44,7 @@ from .lib import (
     get_ayon_qt_app,
     get_qt_icon,
     prefetch_qt_icons,
+    WindowStateKeeper,
 )
 
 from .models import (
@@ -138,6 +139,7 @@ __all__ = (
     "get_ayon_qt_app",
     "get_qt_icon",
     "prefetch_qt_icons",
+    "WindowStateKeeper",
 
     "RecursiveSortFilterProxyModel",
 
