@@ -275,50 +275,52 @@ def test_delegate_formats_size_column(qtbot, task_queue, avatar_tasks):
     assert option.text == ""
 
 
-def _texts(model) -> list[str]:
-    return [model.index(row, 0).data() for row in range(model.rowCount())]
+def _empty_message(model) -> str | None:
+    # Message is shown by the page, not as an item of the model
+    assert model.rowCount() == 0
+    return model.get_empty_message()
 
 
 def test_empty_message_follows_selection(qtbot, task_queue):
     model = workfiles_page.WorkfilesModel(_Controller([]))
 
     model._on_selection_project_changed({"project_name": None})
-    assert _texts(model) == ["Select a project"]
+    assert _empty_message(model) == "Select a project"
 
     model._on_selection_project_changed({"project_name": "demo"})
-    assert _texts(model) == ["Select a folder to see its tasks"]
+    assert _empty_message(model) == "Select a folder to see its tasks"
 
     # Nothing is asked for while tasks of the folder are loading
     model._on_selection_folder_changed(
         {"project_name": "demo", "folder_id": "f"}
     )
-    assert _texts(model) == []
+    assert _empty_message(model) is None
 
     model.set_folder_has_tasks(False)
-    assert _texts(model) == ["This folder has no tasks"]
+    assert _empty_message(model) == "This folder has no tasks"
 
     model._on_selection_folder_changed(
         {"project_name": "demo", "folder_id": "f"}
     )
     model.set_folder_has_tasks(True)
-    assert _texts(model) == ["Select a task to see its workfiles"]
+    assert _empty_message(model) == "Select a task to see its workfiles"
 
     _refresh(qtbot, model)
-    assert _texts(model) == ["No workfiles"]
+    assert _empty_message(model) == "No workfiles"
 
     # Tasks of the folder were refreshed while a task is selected
     model.set_folder_has_tasks(True)
-    assert _texts(model) == ["No workfiles"]
+    assert _empty_message(model) == "No workfiles"
 
     model._on_selection_task_changed(
         {"project_name": "demo", "folder_id": "f", "task_id": None}
     )
-    assert _texts(model) == ["Select a task to see its workfiles"]
+    assert _empty_message(model) == "Select a task to see its workfiles"
 
     model._on_selection_folder_changed(
         {"project_name": "demo", "folder_id": None}
     )
-    assert _texts(model) == ["Select a folder to see its tasks"]
+    assert _empty_message(model) == "Select a folder to see its tasks"
 
 
 class _FailingController(_Controller):
@@ -330,7 +332,31 @@ def test_empty_message_when_fetching_failed(qtbot, task_queue):
     model = workfiles_page.WorkfilesModel(_FailingController([]))
     _refresh(qtbot, model)
 
-    assert _texts(model) == ["Failed to load workfiles"]
+    assert _empty_message(model) == "Failed to load workfiles"
+
+
+def test_page_shows_empty_message_only_without_workfiles(
+    qtbot, task_queue
+):
+    controller = _Controller([])
+    page = workfiles_page.WorkfilesPage(controller, None)
+    qtbot.addWidget(page)
+    model = page._workfiles_model
+
+    _refresh(qtbot, model)
+    assert page._empty_label.text() == "No workfiles"
+    assert not page._empty_label.isHidden()
+    assert not page._empty_icon.isHidden()
+
+    # Message of the previous selection is hidden while loading
+    model._set_loading(True)
+    assert page._empty_label.isHidden()
+    model._set_loading(False)
+
+    controller.workfile_items = [_workfile_item(1, None)]
+    _refresh(qtbot, model)
+    assert page._empty_label.isHidden()
+    assert page._empty_icon.isHidden()
 
 
 def test_users_are_not_queried_without_a_user(qtbot, task_queue):
