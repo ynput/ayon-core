@@ -45,7 +45,7 @@ from .frame import AYFrame, HoverReveal, RowHoverTracker
 from .label import AYLabel
 from .layouts import AYHBoxLayout, AYVBoxLayout
 from .line_edit import AYLineEdit
-from .tag import paint_value_pill, value_pill_width
+from .tag import AYValuePill, paint_value_pill, value_pill_width
 from .table_model import (
     FilterEntry,
     PaginatedTableModel,
@@ -1770,7 +1770,11 @@ class _CriterionBadge(AYContainer):
                 widgets.append(AYLabel("or", dim=True))
             option = options.get(value)
             if option is not None and option.color:
-                widgets.append(_ValuePill(option))
+                widgets.append(AYValuePill(
+                    option.label,
+                    get_pill_colors(option.color, option.filled),
+                    option.icon,
+                ))
             else:
                 widgets.append(AYLabel(criterion_text_value(value)))
         for widget in widgets:
@@ -1785,38 +1789,6 @@ class _CriterionBadge(AYContainer):
             event.accept()
             return
         super().mousePressEvent(event)
-
-
-class _ValuePill(QWidget):
-    """A coloured filter value shown as a pill."""
-
-    PILL_HEIGHT = 20
-
-    def __init__(self, option: ValueOption) -> None:
-        super().__init__()
-        self._option = option
-        self._colors = get_pill_colors(option.color, option.filled)
-
-    def sizeHint(self) -> QSize:
-        return QSize(
-            value_pill_width(
-                QFontMetricsF(self.font()),
-                self._option.label,
-                self._option.icon,
-            ),
-            self.PILL_HEIGHT,
-        )
-
-    def paintEvent(self, event: QPaintEvent) -> None:
-        painter = QPainter(self)
-        painter.setFont(self.font())
-        rect = self.rect()
-        rect.setTop((self.height() - self.PILL_HEIGHT) // 2)
-        rect.setHeight(self.PILL_HEIGHT)
-        paint_value_pill(
-            painter, rect, self._option.label, self._colors,
-            self._option.icon,
-        )
 
 
 class _CriterionListPopup(AYDropdownPopup):
