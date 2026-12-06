@@ -993,7 +993,10 @@ class PublishInstancesViewWidget(QtWidgets.QWidget):
 
             instance_infos.sort(key=lambda i: i.label)
             for instance_info in instance_infos:
-                icon = identifier_icons[instance_info.creator_identifier]
+                icon = (
+                    instance_info.icon
+                    or identifier_icons[instance_info.creator_identifier]
+                )
 
                 widget = PublishInstanceCardWidget(
                     instance_info.id,
