@@ -27,6 +27,9 @@ def _make_widget(current_folder_path, current_task_name):
     controller = mock.MagicMock()
     controller.get_current_folder_path.return_value = current_folder_path
     controller.get_current_task_name.return_value = current_task_name
+    # A mock would record the widget's callbacks, and the reference cycle
+    #   would let the garbage collector delete the widget from any thread
+    controller.register_event_callback = lambda *args, **kwargs: None
     return GlobalAttrsWidget(controller, None)
 
 
