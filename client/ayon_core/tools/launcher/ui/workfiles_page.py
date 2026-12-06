@@ -78,6 +78,8 @@ class WorkfilesModel(QtGui.QStandardItemModel):
         self._selected_project_name = None
         self._selected_folder_id = None
         self._selected_task_id = None
+        # 'None' while tasks of the selected folder are loading
+        self._folder_has_tasks: Optional[bool] = None
 
         # Cache
         self._transparent_icon = None
@@ -96,6 +98,19 @@ class WorkfilesModel(QtGui.QStandardItemModel):
             bool: True if workfiles are being fetched.
         """
         return self._is_loading
+
+    def set_folder_has_tasks(self, has_tasks: bool) -> None:
+        """Tasks of the selected folder were loaded.
+
+        Without a selected task the model asks to select one, or tells
+            that the folder has none.
+
+        Args:
+            has_tasks (bool): Selected folder has at least one task.
+        """
+        self._folder_has_tasks = has_tasks
+        if not self._selected_task_id:
+            self.refresh()
 
     def refresh(self, clear: bool = False) -> None:
         """Refresh workfiles of current selection.
@@ -238,16 +253,11 @@ class WorkfilesModel(QtGui.QStandardItemModel):
                 new_items.extend(items)
 
         if not new_items:
-            title = "< No workfiles >"
-            if not self._selected_project_name:
-                title = "< Select a project >"
-            elif not self._selected_folder_id:
-                title = "< Select a folder >"
-            elif not self._selected_task_id:
-                title = "< Select a task >"
-            item = QtGui.QStandardItem(title)
-            item.setFlags(QtCore.Qt.NoItemFlags)
-            new_items = [item]
+            empty_message = self._get_empty_message()
+            if empty_message:
+                item = QtGui.QStandardItem(empty_message)
+                item.setFlags(QtCore.Qt.NoItemFlags)
+                new_items = [item]
 
         root_item.appendRows(new_items)
 
@@ -255,6 +265,19 @@ class WorkfilesModel(QtGui.QStandardItemModel):
         self._items_by_host_name = items_by_host_name
 
         self.refreshed.emit()
+
+    def _get_empty_message(self) -> Optional[str]:
+        if not self._selected_project_name:
+            return "Select a project"
+        if not self._selected_folder_id:
+            return "Select a folder to see its tasks"
+        if self._selected_task_id:
+            return "No workfiles"
+        if self._folder_has_tasks is None:
+            return None
+        if self._folder_has_tasks:
+            return "Select a task to see its workfiles"
+        return "This folder has no tasks"
 
     def set_group_by_host_name(
         self,
@@ -339,12 +362,14 @@ class WorkfilesModel(QtGui.QStandardItemModel):
         self._selected_project_name = event["project_name"]
         self._selected_folder_id = None
         self._selected_task_id = None
+        self._folder_has_tasks = None
         self.refresh(clear=True)
 
     def _on_selection_folder_changed(self, event) -> None:
         self._selected_project_name = event["project_name"]
         self._selected_folder_id = event["folder_id"]
         self._selected_task_id = None
+        self._folder_has_tasks = None
         self.refresh(clear=True)
 
     def _on_selection_task_changed(self, event) -> None:
@@ -589,6 +614,9 @@ class WorkfilesPage(AYContainer):
 
     def refresh(self) -> None:
         self._workfiles_model.refresh()
+
+    def set_folder_has_tasks(self, has_tasks: bool) -> None:
+        self._workfiles_model.set_folder_has_tasks(has_tasks)
 
     def deselect(self):
         sel_model = self._workfiles_view.selectionModel()

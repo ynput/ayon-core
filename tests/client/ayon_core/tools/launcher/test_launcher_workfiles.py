@@ -275,6 +275,52 @@ def test_delegate_formats_size_column(qtbot, task_queue, avatar_tasks):
     assert option.text == ""
 
 
+def _texts(model) -> list[str]:
+    return [model.index(row, 0).data() for row in range(model.rowCount())]
+
+
+def test_empty_message_follows_selection(qtbot, task_queue):
+    model = workfiles_page.WorkfilesModel(_Controller([]))
+
+    model._on_selection_project_changed({"project_name": None})
+    assert _texts(model) == ["Select a project"]
+
+    model._on_selection_project_changed({"project_name": "demo"})
+    assert _texts(model) == ["Select a folder to see its tasks"]
+
+    # Nothing is asked for while tasks of the folder are loading
+    model._on_selection_folder_changed(
+        {"project_name": "demo", "folder_id": "f"}
+    )
+    assert _texts(model) == []
+
+    model.set_folder_has_tasks(False)
+    assert _texts(model) == ["This folder has no tasks"]
+
+    model._on_selection_folder_changed(
+        {"project_name": "demo", "folder_id": "f"}
+    )
+    model.set_folder_has_tasks(True)
+    assert _texts(model) == ["Select a task to see its workfiles"]
+
+    _refresh(qtbot, model)
+    assert _texts(model) == ["No workfiles"]
+
+    # Tasks of the folder were refreshed while a task is selected
+    model.set_folder_has_tasks(True)
+    assert _texts(model) == ["No workfiles"]
+
+    model._on_selection_task_changed(
+        {"project_name": "demo", "folder_id": "f", "task_id": None}
+    )
+    assert _texts(model) == ["Select a task to see its workfiles"]
+
+    model._on_selection_folder_changed(
+        {"project_name": "demo", "folder_id": None}
+    )
+    assert _texts(model) == ["Select a folder to see its tasks"]
+
+
 def test_users_are_not_queried_without_a_user(qtbot, task_queue):
     controller = _Controller([_workfile_item(1, None)])
     model = workfiles_page.WorkfilesModel(controller)
