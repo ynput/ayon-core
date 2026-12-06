@@ -20,6 +20,8 @@ SYNC_ACTIVE_SITE_PROGRESS = QtCore.Qt.UserRole + 8
 SYNC_REMOTE_SITE_PROGRESS = QtCore.Qt.UserRole + 9
 ACTIVE_SITE_NAME_ROLE = QtCore.Qt.UserRole + 10
 REMOTE_SITE_NAME_ROLE = QtCore.Qt.UserRole + 11
+COLORSPACE_ROLE = QtCore.Qt.UserRole + 12
+COLORSPACE_TOOLTIP_ROLE = QtCore.Qt.UserRole + 13
 
 
 class RepresentationsModel(QtGui.QStandardItemModel):
@@ -28,12 +30,14 @@ class RepresentationsModel(QtGui.QStandardItemModel):
         ("Name", 120),
         ("Product name", 125),
         ("Folder", 125),
+        ("Colorspace", 110),
         ("Active site", 85),
         ("Remote site", 85)
     ]
     column_labels = [label for label, _ in colums_info]
     column_widths = [width for _, width in colums_info]
     folder_column = column_labels.index("Product name")
+    colorspace_column = column_labels.index("Colorspace")
     active_site_column = column_labels.index("Active site")
     remote_site_column = column_labels.index("Remote site")
 
@@ -77,9 +81,9 @@ class RepresentationsModel(QtGui.QStandardItemModel):
         col = index.column()
         if col != 0:
             if role == QtCore.Qt.DecorationRole:
-                if col == 3:
+                if col == self.active_site_column:
                     role = ACTIVE_SITE_ICON_ROLE
-                elif col == 4:
+                elif col == self.remote_site_column:
                     role = REMOTE_SITE_ICON_ROLE
                 else:
                     return None
@@ -89,15 +93,19 @@ class RepresentationsModel(QtGui.QStandardItemModel):
                     role = ACTIVE_SITE_NAME_ROLE
                 elif col == self.remote_site_column:
                     role = REMOTE_SITE_NAME_ROLE
+                elif col == self.colorspace_column:
+                    role = COLORSPACE_TOOLTIP_ROLE
 
             if role == QtCore.Qt.DisplayRole:
                 if col == 1:
                     role = PRODUCT_NAME_ROLE
                 elif col == 2:
                     role = FOLDER_LABEL_ROLE
-                elif col == 3:
+                elif col == self.colorspace_column:
+                    role = COLORSPACE_ROLE
+                elif col == self.active_site_column:
                     role = SYNC_ACTIVE_SITE_PROGRESS
-                elif col == 4:
+                elif col == self.remote_site_column:
                     role = SYNC_REMOTE_SITE_PROGRESS
 
             index = self.index(index.row(), 0, index.parent())
@@ -147,6 +155,11 @@ class RepresentationsModel(QtGui.QStandardItemModel):
         item.setData(repre_id, REPRESENTATION_ID_ROLE)
         item.setData(repre_item.product_name, PRODUCT_NAME_ROLE)
         item.setData(repre_item.folder_label, FOLDER_LABEL_ROLE)
+        colorspace_tooltip = None
+        if repre_item.ocio_config:
+            colorspace_tooltip = f"OCIO config: {repre_item.ocio_config}"
+        item.setData(repre_item.colorspace, COLORSPACE_ROLE)
+        item.setData(colorspace_tooltip, COLORSPACE_TOOLTIP_ROLE)
         item.setData(active_site_icon, ACTIVE_SITE_ICON_ROLE)
         item.setData(remote_site_icon, REMOTE_SITE_ICON_ROLE)
         item.setData(active_site_name, ACTIVE_SITE_NAME_ROLE)
