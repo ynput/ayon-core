@@ -165,39 +165,31 @@ def test_task_selection_aggregates_row_ids(qtbot):
     )
 
 
-def test_task_rows_show_status_shared_by_their_tasks(qtbot):
+def test_task_rows_show_their_task_types(qtbot):
     widget = BrowserTasksWidget(Mock())
     qtbot.addWidget(widget)
     widget._controller.get_task_sorting_mode.return_value = "name"
     task_items = [
         SimpleNamespace(
             task_id=task_id,
-            name=name,
-            task_type="Generic",
+            name="animation",
+            task_type=task_type,
             task_type_order=0,
-            status=status,
         )
-        for task_id, name, status in (
-            ("task-1", "animation", "Done"),
-            ("task-2", "animation", "Done"),
-            ("task-3", "lighting", "Done"),
-            ("task-4", "lighting", "In progress"),
+        for task_id, task_type in (
+            ("task-1", "Animation"),
+            ("task-2", "Layout"),
         )
-    ]
-    status_items = [
-        SimpleNamespace(name=name, icon="check_circle", color="#00ff00")
-        for name in ("Done", "In progress")
     ]
 
-    animation, lighting, no_task = widget._build_rows(
-        task_items, [], status_items
+    animation, no_task = widget._build_rows(task_items, [])
+
+    header = widget._model.headerData(
+        1, QtCore.Qt.Orientation.Horizontal
     )
-
-    assert [len(row) for row in (animation, lighting, no_task)] == [2, 2, 2]
-    assert animation[1].toolTip() == "Done"
-    assert not animation[1].icon().isNull()
-    assert lighting[1].icon().isNull()
-    assert no_task[0].font().italic()
+    assert header == "Task type"
+    assert animation[1].text() == "Animation, Layout"
+    assert no_task[1].text() == ""
 
 
 def test_task_selection_updates_ui_controller():

@@ -11,13 +11,9 @@ from ayon_core.lib.icon_definitions import MaterialSymbolsIcon
 from ayon_core.style import get_default_entity_icon_color
 from ayon_core.tools.utils import TASKS_MODEL_SENDER_NAME
 from ayon_core.tools.utils.lib import RefreshThread, get_qt_icon
-from ayon_core.ui.components.container import AYContainer
 from ayon_core.ui.components.frame import AYFrame
-from ayon_core.ui.components.label import AYLabel
 from ayon_core.ui.components.table_filter import NO_VALUE
-from ayon_core.ui.components.tree_view import AYTreeView, CenteredIconDelegate
-from ayon_core.ui.style_types import get_ayon_style
-from ayon_core.ui.variants import QTreeViewVariants
+from ayon_core.ui.components.table_view import AYTableView
 
 
 TASK_DATA_ROLE = QtCore.Qt.ItemDataRole.UserRole
@@ -48,7 +44,7 @@ def _track_refresh_thread(thread: RefreshThread) -> None:
 
 
 class BrowserTasksWidget(QtWidgets.QWidget):
-    """Tasks section of the Browser slicer panel."""
+    """Browser-native task selector using the shared AYON table styling."""
 
     refreshed = QtCore.Signal()
     task_selection_changed = QtCore.Signal(list, list)
@@ -61,7 +57,6 @@ class BrowserTasksWidget(QtWidgets.QWidget):
         self._task_id_scope: set[str] | None = None
         self._last_task_items: list[Any] = []
         self._last_task_type_items: list[Any] = []
-        self._last_status_items: list[Any] = []
         self._selected_names: set[str] = set()
         self._selected_ids: set[str] = set()
         self._refresh_threads: dict[str, RefreshThread] = {}
@@ -69,53 +64,35 @@ class BrowserTasksWidget(QtWidgets.QWidget):
         self._suppress_selection_changed = False
 
         self._model = QtGui.QStandardItemModel(self)
-        self._model.setHorizontalHeaderLabels(["Tasks", ""])
+        self._model.setHorizontalHeaderLabels(["Task name", "Task type"])
 
-        header = AYContainer(
-            layout=AYContainer.Layout.HBox,
-            variant=AYContainer.Variants.Low,
+        self._view = AYTableView(
+            self,
+            variant=AYTableView.Variants.Low,
         )
-        header.layout().setContentsMargins(6, 5, 6, 5)
-        header.add_widget(AYLabel("Tasks", icon="check_circle"))
-        header.addStretch(1)
-
-        self._view = AYTreeView(self, variant=AYTreeView.Variants.Low)
         self._view.setModel(self._model)
-        self._view.setHeaderHidden(True)
-        self._view.setUniformRowHeights(True)
-        view_header = self._view.header()
-        view_header.setStretchLastSection(False)
-        view_header.setSectionResizeMode(
-            0, QtWidgets.QHeaderView.ResizeMode.Stretch
+        self._view.setSelectionMode(
+            QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection
         )
-        view_header.setSectionResizeMode(
-            1, QtWidgets.QHeaderView.ResizeMode.Fixed
+        self._view.setSelectionBehavior(
+            QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows
         )
-        view_header.setMinimumSectionSize(28)
-        view_header.resizeSection(1, 28)
-        self._view.setItemDelegateForColumn(
-            1,
-            CenteredIconDelegate(
-                parent=self._view,
-                style_model=get_ayon_style().model,
-                variant=QTreeViewVariants.Default.value,
-            )
-        )
+        self._view.setShowGrid(False)
+        self._view.setRootIsDecorated(False)
+        self._view.setItemsExpandable(False)
+        self._view.setIndentation(0)
+        self._view.header().setSortIndicatorShown(False)
         self._view.selectionModel().selectionChanged.connect(
             self._on_selection_changed
         )
 
-        top_separator = AYFrame(variant=AYFrame.Variants.Separator)
-        top_separator.setFixedHeight(1)
-        header_separator = AYFrame(variant=AYFrame.Variants.Separator)
-        header_separator.setFixedHeight(1)
+        separator = AYFrame(variant=AYFrame.Variants.Separator)
+        separator.setFixedHeight(1)
 
         layout = QtWidgets.QVBoxLayout(self)
         layout.setSpacing(0)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(top_separator)
-        layout.addWidget(header)
-        layout.addWidget(header_separator)
+        layout.addWidget(separator)
         layout.addWidget(self._view)
 
     def set_context(
@@ -142,7 +119,6 @@ class BrowserTasksWidget(QtWidgets.QWidget):
             self._current_thread_id = None
             self._last_task_items = []
             self._last_task_type_items = []
-            self._last_status_items = []
             self._replace_rows([])
             self.refreshed.emit()
             return
@@ -188,9 +164,7 @@ class BrowserTasksWidget(QtWidgets.QWidget):
         self._task_id_scope = scope
         self._replace_rows(
             self._build_rows(
-                self._last_task_items,
-                self._last_task_type_items,
-                self._last_status_items,
+                self._last_task_items, self._last_task_type_items
             )
         )
 
@@ -289,7 +263,7 @@ class BrowserTasksWidget(QtWidgets.QWidget):
         self,
         project_name: str,
         folder_ids: list[str],
-    ) -> tuple[list[Any], list[Any], list[Any]]:
+    ) -> tuple[list[Any], list[Any]]:
         task_items = self._controller.get_task_items(
             project_name,
             folder_ids,
@@ -299,11 +273,7 @@ class BrowserTasksWidget(QtWidgets.QWidget):
             project_name,
             sender=TASKS_MODEL_SENDER_NAME,
         )
-        status_items = self._controller.get_project_status_items(
-            project_name,
-            sender=TASKS_MODEL_SENDER_NAME,
-        )
-        return task_items, task_type_items, status_items
+        return task_items, task_type_items
 
     def _on_refresh_finished(self, thread_id: str) -> None:
         thread = self._refresh_threads.pop(thread_id, None)
@@ -320,25 +290,20 @@ class BrowserTasksWidget(QtWidgets.QWidget):
             )
             self._last_task_items = []
             self._last_task_type_items = []
-            self._last_status_items = []
             self._replace_rows([])
             self.refreshed.emit()
             return
 
-        task_items, task_type_items, status_items = result
+        task_items, task_type_items = result
         self._last_task_items = task_items
         self._last_task_type_items = task_type_items
-        self._last_status_items = status_items
-        self._replace_rows(
-            self._build_rows(task_items, task_type_items, status_items)
-        )
+        self._replace_rows(self._build_rows(task_items, task_type_items))
         self.refreshed.emit()
 
     def _build_rows(
         self,
         task_items: list[Any],
         task_type_items: list[Any],
-        status_items: list[Any],
     ) -> list[list[QtGui.QStandardItem]]:
         """Build table rows for *task_items*, grouped and sorted.
 
@@ -346,8 +311,6 @@ class BrowserTasksWidget(QtWidgets.QWidget):
             task_items: Raw task items as returned by the controller.
             task_type_items: Task type items used to resolve icons and
                 (when sorting by type) group ordering.
-            status_items: Project status items used to resolve the
-                status icons.
 
         Returns:
             Row data ready for :meth:`_replace_rows`. When the "My
@@ -363,9 +326,6 @@ class BrowserTasksWidget(QtWidgets.QWidget):
             ]
         type_items_by_name = {
             item.name: item for item in task_type_items
-        }
-        status_items_by_name = {
-            item.name: item for item in status_items
         }
         sort_by_type = (
             self._controller.get_task_sorting_mode(self._project_name)
@@ -387,7 +347,6 @@ class BrowserTasksWidget(QtWidgets.QWidget):
             self._create_task_row(
                 items,
                 type_items_by_name,
-                status_items_by_name,
             )
             for items in grouped_items
         ]
@@ -399,7 +358,6 @@ class BrowserTasksWidget(QtWidgets.QWidget):
         self,
         task_items: list[Any],
         type_items_by_name: dict[str, Any],
-        status_items_by_name: dict[str, Any],
     ) -> list[QtGui.QStandardItem]:
         task_item = task_items[0]
         task_type_item = type_items_by_name.get(task_item.task_type)
@@ -420,41 +378,29 @@ class BrowserTasksWidget(QtWidgets.QWidget):
         task_types = sorted({
             item.task_type for item in task_items if item.task_type
         })
-        name_item.setToolTip(", ".join(task_types))
-        status_item = QtGui.QStandardItem()
-        statuses = {item.status for item in task_items}
-        status = None
-        if len(statuses) == 1:
-            status = status_items_by_name.get(statuses.pop())
-        if status is not None and status.icon:
-            status_item.setIcon(get_qt_icon(
-                MaterialSymbolsIcon(status.icon, color=status.color)
-            ))
-            status_item.setToolTip(status.name)
-        for item in (name_item, status_item):
+        type_item = QtGui.QStandardItem(
+            ", ".join(task_types)
+        )
+        for item in (name_item, type_item):
             item.setEditable(False)
-        return [name_item, status_item]
+        return [name_item, type_item]
 
     def _create_no_task_row(self) -> list[QtGui.QStandardItem]:
-        dim_color = get_ayon_style().model.palette()[
-            "--md-sys-color-outline-dark"
-        ]
         icon = get_qt_icon(
-            MaterialSymbolsIcon("indeterminate_check_box", color=dim_color)
+            MaterialSymbolsIcon(
+                "indeterminate_check_box",
+                color=get_default_entity_icon_color(),
+            )
         )
         name_item = QtGui.QStandardItem(icon, "No Task")
         name_item.setData(
             {"ids": [], "name": NO_VALUE},
             TASK_DATA_ROLE,
         )
-        font = self._view.font()
-        font.setItalic(True)
-        name_item.setFont(font)
-        name_item.setForeground(QtGui.QColor(dim_color))
-        empty_status = QtGui.QStandardItem()
-        for item in (name_item, empty_status):
+        empty_type = QtGui.QStandardItem("")
+        for item in (name_item, empty_type):
             item.setEditable(False)
-        return [name_item, empty_status]
+        return [name_item, empty_type]
 
     def _replace_rows(
         self,
