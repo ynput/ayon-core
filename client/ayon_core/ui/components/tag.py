@@ -1,13 +1,104 @@
 from __future__ import annotations
 
+import math
+
+from qtmaterialsymbols import get_icon
 from qtpy import QtCore, QtGui, QtWidgets
 
-from ..color_utils import compute_color_for_contrast
+from ..color_utils import PillColors, compute_color_for_contrast
 from ..style_types import get_ayon_style
 from ..variants import QFrameVariants
 from .buttons import AYButton
 from .frame import AYFrame
 from .label import AYLabel
+
+
+PILL_RADIUS = 4
+PILL_PADDING = 6
+PILL_ICON_PADDING = 4
+PILL_ICON_SIZE = 16
+PILL_GAP = 4
+
+
+def value_pill_width(
+    metrics: QtGui.QFontMetricsF, text: str, icon: str | None = None
+) -> int:
+    """Width a value pill needs to show ``text`` in full.
+
+    Args:
+        metrics: Metrics of the font the pill is painted with.
+        text: Pill label.
+        icon: Material Symbol shown before the label.
+    """
+    if icon:
+        left = PILL_ICON_PADDING + PILL_ICON_SIZE + PILL_GAP
+    else:
+        left = PILL_PADDING
+    return left + math.ceil(metrics.horizontalAdvance(text)) + PILL_PADDING
+
+
+def paint_value_pill(
+    painter: QtGui.QPainter,
+    rect: QtCore.QRect,
+    text: str,
+    colors: PillColors,
+    icon: str | None = None,
+) -> None:
+    """Paint a coloured value (status, tag) as a pill filling ``rect``.
+
+    The label elides when ``rect`` is narrower than
+    :func:`value_pill_width`.
+
+    Args:
+        painter: Painter with the font to use.
+        rect: Pill geometry.
+        text: Pill label.
+        colors: Pill colours, see :func:`get_pill_colors`.
+        icon: Material Symbol shown before the label.
+    """
+    painter.save()
+    painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
+    pill = QtCore.QRectF(rect)
+    painter.setPen(QtCore.Qt.PenStyle.NoPen)
+    painter.setBrush(QtGui.QColor(colors.background))
+    painter.drawRoundedRect(pill, PILL_RADIUS, PILL_RADIUS)
+    if colors.border:
+        painter.setPen(QtGui.QPen(QtGui.QColor(colors.border), 1))
+        painter.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+        painter.drawRoundedRect(
+            pill.adjusted(0.5, 0.5, -0.5, -0.5),
+            PILL_RADIUS - 0.5,
+            PILL_RADIUS - 0.5,
+        )
+
+    x = rect.left()
+    if icon:
+        x += PILL_ICON_PADDING
+        icon_rect = QtCore.QRect(
+            x,
+            rect.top() + (rect.height() - PILL_ICON_SIZE) // 2,
+            PILL_ICON_SIZE,
+            PILL_ICON_SIZE,
+        )
+        get_icon(icon, color=colors.text).paint(
+            painter, icon_rect, QtCore.Qt.AlignmentFlag.AlignCenter
+        )
+        x += PILL_ICON_SIZE + PILL_GAP
+    else:
+        x += PILL_PADDING
+    text_rect = QtCore.QRect(
+        x, rect.top(), rect.right() + 1 - PILL_PADDING - x, rect.height()
+    )
+    painter.setPen(QtGui.QColor(colors.text))
+    painter.drawText(
+        text_rect,
+        QtCore.Qt.AlignmentFlag.AlignVCenter
+        | QtCore.Qt.AlignmentFlag.AlignLeft,
+        painter.fontMetrics().elidedText(
+            text, QtCore.Qt.TextElideMode.ElideRight, text_rect.width()
+        ),
+    )
+    painter.restore()
 
 
 class AYTag(AYFrame):

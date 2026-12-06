@@ -130,13 +130,16 @@ class ValueOption:
         value: Value stored on the criterion when this row is picked.
         label: Row text, before icon spacing is applied.
         icon: Row icon, if any.
-        color: Icon color, if any.
+        color: Colour of the value, shown as a pill, if any.
+        filled: Fill the pill with ``color`` (a status) instead of
+            tinting it (a tag).
     """
 
     value: str
     label: str
     icon: str | None = None
     color: str | None = None
+    filled: bool = False
 
     @classmethod
     def from_value(

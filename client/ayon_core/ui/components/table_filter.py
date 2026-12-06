@@ -17,11 +17,17 @@ from qtpy.QtCore import (
 from qtpy.QtGui import (
     QCloseEvent,
     QContextMenuEvent,
+    QFontMetricsF,
+    QIcon,
     QKeySequence,
     QMouseEvent,
+    QPainter,
+    QPaintEvent,
 )
 from qtpy.QtWidgets import (
     QFrame,
+    QStyle,
+    QStyleOptionButton,
     QShortcut,
     QScrollArea,
     QSizePolicy,
@@ -29,6 +35,8 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
+from ..color_utils import get_pill_colors
+from ..style_types import get_ayon_style
 from .buttons import AYButton
 from .check_box import AYCheckBox
 from .container import AYClickableRow, AYContainer
@@ -37,6 +45,7 @@ from .frame import AYFrame, HoverReveal, RowHoverTracker
 from .label import AYLabel
 from .layouts import AYHBoxLayout, AYVBoxLayout
 from .line_edit import AYLineEdit
+from .tag import paint_value_pill, value_pill_width
 from .table_model import (
     FilterEntry,
     PaginatedTableModel,
@@ -196,6 +205,11 @@ class FilterCriterion:
         )
 
 
+def criterion_text_value(value: str) -> str:
+    """Return how one criterion value reads in the filter bar."""
+    return {NO_VALUE: "No value", HAS_VALUE: "Has value"}.get(value, value)
+
+
 def criterion_text(criterion: "FilterCriterion") -> str:
     """Return the one-line description shown for a criterion.
 
@@ -209,9 +223,8 @@ def criterion_text(criterion: "FilterCriterion") -> str:
         Text of the form ``"Label: value or other"``, or
         ``"Label: not value or other"`` for an excluding criterion.
     """
-    names = {NO_VALUE: "No value", HAS_VALUE: "Has value"}
     values_text = (
-        " or ".join(names.get(value, value) for value in criterion.values)
+        " or ".join(criterion_text_value(value) for value in criterion.values)
         if criterion.values
         else "…"
     )
@@ -435,6 +448,58 @@ class AYTableFilterProxyModel(QSortFilterProxyModel):
             self.invalidateFilter()
 
 
+class _ValuePillButton(AYButton):
+    """Value row showing a coloured value as a pill, like the web filter.
+
+    The label stays the button text, so searching the values still works.
+    """
+
+    PADDING = 6
+    PILL_HEIGHT = 20
+
+    def __init__(self, option: ValueOption) -> None:
+        super().__init__(
+            option.label,
+            variant=AYButton.Variants.Text,
+            fixed_width=False,
+            checkable=True,
+            label_alignment=Qt.AlignmentFlag.AlignLeft,
+        )
+        self._option = option
+        self._colors = get_pill_colors(option.color, option.filled)
+
+    def _pill_width(self) -> int:
+        return value_pill_width(
+            QFontMetricsF(self.font()), self._option.label, self._option.icon
+        )
+
+    def sizeHint(self) -> QSize:
+        hint = super().sizeHint()
+        width = self._pill_width() + 2 * self.PADDING
+        return QSize(max(hint.width(), width), hint.height())
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        painter = QPainter(self)
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        option.text = ""
+        option.icon = QIcon()
+        self.setFixedHeight(self.sizeHint().height())
+        get_ayon_style().drawControl(
+            QStyle.ControlElement.CE_PushButton, option, painter, self
+        )
+        height = min(self.PILL_HEIGHT, self.height())
+        rect = self.rect().adjusted(self.PADDING, 0, -self.PADDING, 0)
+        rect.setTop((self.height() - height) // 2)
+        rect.setHeight(height)
+        rect.setWidth(min(self._pill_width(), rect.width()))
+        painter.setFont(self.font())
+        paint_value_pill(
+            painter, rect, self._option.label, self._colors,
+            self._option.icon,
+        )
+
+
 # ---------------------------------------------------------------------------
 # Floating two-page dropdown
 # ---------------------------------------------------------------------------
@@ -471,7 +536,7 @@ class _FilterDropdown(AYDropdownPopup):
         self._model = model
         self._table_filter = table_filter
         self._filters = filters
-        self._column_values: dict[str, list[str]] = {}
+        self._column_values: dict[str, list[str | ValueOption]] = {}
         self._filters_by_key: dict[str, FilterEntry] = {}
         self._filters_by_entity: dict[str, list[FilterEntry]] = {}
         self._reindex_filters()
@@ -733,11 +798,26 @@ class _FilterDropdown(AYDropdownPopup):
         self.show_below(anchor)
         self._attr_search.setFocus()
 
-    def set_column_values(self, values: dict[str, list[str]]) -> None:
+    def set_column_values(
+        self, values: dict[str, list[str | ValueOption]]
+    ) -> None:
         """Set stable value lists for columns backed by project metadata."""
         self._column_values = {
             key: list(items) for key, items in values.items()
         }
+
+    def get_value_options(self) -> dict[str, dict[str, ValueOption]]:
+        """Return the known value options per filter key, by value."""
+        output: dict[str, dict[str, ValueOption]] = {}
+        sources = [
+            (entry.key, entry.options) for entry in self._filters
+        ] + list(self._column_values.items())
+        for key, items in sources:
+            by_value = output.setdefault(key, {})
+            for item in items:
+                if isinstance(item, ValueOption):
+                    by_value.setdefault(item.value, item)
+        return output
 
     # ------------------------------------------------------------------
     # Attribute page helpers
@@ -1161,21 +1241,19 @@ class _FilterDropdown(AYDropdownPopup):
                 self._custom_value_btn = custom_btn
 
             for option in options:
-                value_label = self._label_with_icon_spacing(
-                    option.label,
-                    option.icon,
-                )
-                btn = AYButton(
-                    value_label,
-                    icon=option.icon,
-                    icon_color=option.color,
-                    variant=AYButton.Variants.Text,
-                    fixed_width=False,
-                    checkable=True,
-                    label_alignment=Qt.AlignmentFlag.AlignLeft,
-                    # TODO: support icons for enum columns
-                    #       (need to expose in model)
-                )
+                if option.color:
+                    btn = _ValuePillButton(option)
+                else:
+                    btn = AYButton(
+                        self._label_with_icon_spacing(
+                            option.label, option.icon
+                        ),
+                        icon=option.icon,
+                        variant=AYButton.Variants.Text,
+                        fixed_width=False,
+                        checkable=True,
+                        label_alignment=Qt.AlignmentFlag.AlignLeft,
+                    )
                 btn.setSizePolicy(
                     QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
                 )
@@ -1631,6 +1709,7 @@ class _CriterionBadge(AYContainer):
         self,
         criterion: FilterCriterion,
         parent: QWidget | None = None,
+        options: dict[str, ValueOption] | None = None,
     ) -> None:
         super().__init__(
             parent=parent,
@@ -1652,11 +1731,18 @@ class _CriterionBadge(AYContainer):
         )
         self.add_widget(front_icon)
 
-        self._label = AYLabel(criterion_text(criterion))
-        self._label.setAttribute(
-            Qt.WidgetAttribute.WA_TransparentForMouseEvents
-        )
-        self.add_widget(self._label)
+        options = options or {}
+        if any(
+            options.get(value) and options[value].color
+            for value in criterion.values
+        ):
+            self._add_pill_values(criterion, options)
+        else:
+            self._label = AYLabel(criterion_text(criterion))
+            self._label.setAttribute(
+                Qt.WidgetAttribute.WA_TransparentForMouseEvents
+            )
+            self.add_widget(self._label)
 
         self._close_btn = AYButton(
             icon="close",
@@ -1669,12 +1755,68 @@ class _CriterionBadge(AYContainer):
         )
         self.add_widget(self._close_btn)
 
+    def _add_pill_values(
+        self,
+        criterion: FilterCriterion,
+        options: dict[str, ValueOption],
+    ) -> None:
+        """Show the label, then each value as a pill when it has a colour."""
+        label = f"{criterion.attribute_label}:"
+        if criterion.exclude:
+            label += " not"
+        widgets: list[QWidget] = [AYLabel(label)]
+        for i, value in enumerate(criterion.values):
+            if i > 0:
+                widgets.append(AYLabel("or", dim=True))
+            option = options.get(value)
+            if option is not None and option.color:
+                widgets.append(_ValuePill(option))
+            else:
+                widgets.append(AYLabel(criterion_text_value(value)))
+        for widget in widgets:
+            widget.setAttribute(
+                Qt.WidgetAttribute.WA_TransparentForMouseEvents
+            )
+            self.add_widget(widget)
+
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             self.edit_requested.emit(self._criterion)
             event.accept()
             return
         super().mousePressEvent(event)
+
+
+class _ValuePill(QWidget):
+    """A coloured filter value shown as a pill."""
+
+    PILL_HEIGHT = 20
+
+    def __init__(self, option: ValueOption) -> None:
+        super().__init__()
+        self._option = option
+        self._colors = get_pill_colors(option.color, option.filled)
+
+    def sizeHint(self) -> QSize:
+        return QSize(
+            value_pill_width(
+                QFontMetricsF(self.font()),
+                self._option.label,
+                self._option.icon,
+            ),
+            self.PILL_HEIGHT,
+        )
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        painter = QPainter(self)
+        painter.setFont(self.font())
+        rect = self.rect()
+        rect.setTop((self.height() - self.PILL_HEIGHT) // 2)
+        rect.setHeight(self.PILL_HEIGHT)
+        paint_value_pill(
+            painter, rect, self._option.label, self._colors,
+            self._option.icon,
+        )
 
 
 class _CriterionListPopup(AYDropdownPopup):
@@ -2037,7 +2179,7 @@ class AYTableFilter(AYContainer):
 
     def set_column_filter_values(
         self,
-        values: dict[str, list[str]],
+        values: dict[str, list[str | ValueOption]],
     ) -> None:
         """Set project-wide values offered for regular column filters."""
         self._dropdown.set_column_values(values)
@@ -2095,6 +2237,7 @@ class AYTableFilter(AYContainer):
             self._criteria_container.addWidget(empty_btn)
             return
 
+        options_by_key = self._dropdown.get_value_options()
         for i, criterion in enumerate(self._criteria):
             if i > 0:
                 sep = AYLabel("and", dim=True)
@@ -2104,7 +2247,9 @@ class AYTableFilter(AYContainer):
                 )
                 self._criteria_container.addWidget(sep)
 
-            badge = _CriterionBadge(criterion)
+            badge = _CriterionBadge(
+                criterion, options=options_by_key.get(criterion.key)
+            )
             badge.edit_requested.connect(self._on_badge_edit)
             badge.remove_requested.connect(self._on_badge_remove)
             self._criteria_container.addWidget(badge)
