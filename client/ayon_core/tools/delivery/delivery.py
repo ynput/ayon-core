@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import copy
 import html
 import platform
@@ -37,6 +38,7 @@ from ayon_core.pipeline.delivery import (
     get_representations_delivery_template_data,
     resolve_delivery_template,
 )
+from ayon_core.tools.attribute_defs.files_widget import WarningLabel
 from ayon_core.tools.utils import get_qt_icon
 
 # Override filter keys with labels used to explain why an override matched
@@ -45,6 +47,12 @@ _OVERRIDE_FILTER_LABELS = (
     ("extensions", "Extensions"),
     ("product_base_types", "Product base types"),
 )
+# Keys that put the published file name, with its frame number, into
+#   the delivered file name
+_NO_RENUMBER_KEYS_REGEX = re.compile(
+    r"\{(?:originalBasename|publishedFilename)\b"
+)
+
 _REPRE_NAME_COLUMN = 0
 _REPRE_ICON_COLUMN = 1
 # Item data roles of destination paths view
@@ -200,6 +208,9 @@ class DeliveryOptionsDialog(QtWidgets.QDialog):
             QtCore.Qt.TextSelectableByMouse)
 
         renumber_frame = QtWidgets.QCheckBox()
+        renumber_warning = WarningLabel()
+        renumber_warning.setWordWrap(True)
+        renumber_warning.setVisible(False)
 
         first_frame_start = QtWidgets.QSpinBox()
         max_int = (1 << 32) // 2
@@ -318,13 +329,17 @@ class DeliveryOptionsDialog(QtWidgets.QDialog):
         advanced_widgets = []
         for row, (label, widget) in enumerate((
             ("Renumber Frame", renumber_frame),
+            (None, renumber_warning),
             ("Renumber start frame", first_frame_start),
             ("Root", root_line_edit),
             ("List label", list_label_line_edit),
         ), row + 2):
+            input_layout.addWidget(widget, row, 1)
+            # Warning is shown only when needed, even when collapsed
+            if label is None:
+                continue
             label_widget = QtWidgets.QLabel(label, input_widget)
             input_layout.addWidget(label_widget, row, 0)
-            input_layout.addWidget(widget, row, 1)
             advanced_widgets.extend((label_widget, widget))
         for widget in advanced_widgets:
             widget.setVisible(False)
@@ -370,6 +385,7 @@ class DeliveryOptionsDialog(QtWidgets.QDialog):
         self.dropdown = dropdown
         self.first_frame_start = first_frame_start
         self.renumber_frame = renumber_frame
+        self.renumber_warning = renumber_warning
         self.root_line_edit = root_line_edit
         self.list_label_line_edit = list_label_line_edit
         self.repre_list = repre_list
@@ -395,6 +411,10 @@ class DeliveryOptionsDialog(QtWidgets.QDialog):
         root_line_edit.textChanged.connect(self._invalidate_paths)
         list_label_line_edit.textChanged.connect(self._invalidate_paths)
         renumber_frame.toggled.connect(self._invalidate_paths)
+        renumber_frame.toggled.connect(self._update_renumber_warning)
+        repre_list.itemSelectionChanged.connect(
+            self._update_renumber_warning
+        )
         first_frame_start.valueChanged.connect(self._invalidate_paths)
         paths_view.currentItemChanged.connect(self._update_explore_action)
         self._update_explore_action()
@@ -1052,6 +1072,30 @@ class DeliveryOptionsDialog(QtWidgets.QDialog):
             format_file_size(self.size_selected))
         return label
 
+    def _update_renumber_warning(self, *_args):
+        """Warn when templates keep the published frame numbers."""
+        template_names = set()
+        recipe = self.dropdown.currentData()
+        if self.renumber_frame.isChecked() and recipe is not None:
+            for repre_name in self._get_selected_repres():
+                for repre in self._repres_by_name[repre_name]:
+                    match = self._resolve_template(repre, recipe)
+                    template = self.templates.get(match.template_name)
+                    if template and _NO_RENUMBER_KEYS_REGEX.search(
+                        template["directory"] + template["file"]
+                    ):
+                        template_names.add(match.template_name)
+
+        self.renumber_warning.setVisible(bool(template_names))
+        if template_names:
+            joined_names = ", ".join(sorted(template_names))
+            self.renumber_warning.setText(
+                "Frames can't be renumbered with template"
+                f" '{joined_names}': it uses {{originalBasename}} or"
+                " {publishedFilename}, which keep the published frame"
+                " numbers in the file name."
+            )
+
     def _get_selected_repres(self):
         """Returns list of representation names selected in the list."""
         return [
@@ -1084,6 +1128,7 @@ class DeliveryOptionsDialog(QtWidgets.QDialog):
             self.template_file_label.setText(file_text)
             self.btn_delivery.setEnabled(bool(self._get_selected_repres()))
         self._update_template_icons()
+        self._update_renumber_warning()
         self._invalidate_paths()
 
     def _update_progress(self, uploaded):
