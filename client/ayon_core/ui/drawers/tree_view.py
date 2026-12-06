@@ -113,6 +113,7 @@ class TreeViewDrawer:
         is_table: bool,
         is_base_state: bool = False,
         has_children: bool = False,
+        show_grid: bool = True,
     ) -> None:
         """Paint background fill and optional cell borders.
 
@@ -125,6 +126,7 @@ class TreeViewDrawer:
                 'background-color-group' for rows with children,
                 'background-color-item' for the others.
             has_children: Whether the row has children.
+            show_grid: Whether the table draws cell borders.
         """
         painter.save()
         if not is_table or not is_base_state:
@@ -134,7 +136,7 @@ class TreeViewDrawer:
         else:
             bg_key = "background-color-item"
         painter.fillRect(rect, QColor(style.get(bg_key, "transparent")))
-        if is_table:
+        if is_table and show_grid:
             self._draw_cell_border(painter, rect, style)
         painter.restore()
 
@@ -220,6 +222,7 @@ class TreeViewDrawer:
                 is_table,
                 is_base_state=(state_name == "base"),
                 has_children=has_children,
+                show_grid=getattr(tv, "_show_grid", True),
             )
 
         if not has_children:
