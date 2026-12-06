@@ -693,6 +693,10 @@
                 "high-dark": {
                     "background-color": "--md-sys-color-surface-container-high-dark"
                 },
+                "separator": {
+                    "background-color": "--md-sys-color-outline-variant-dark",
+                    "border-radius": 0
+                },
                 "tag": {
                     "border-radius": 10,
                     "border-width": 0
@@ -982,7 +986,17 @@
                     }
                 },
                 "low": {
-                    "background-color": "--md-sys-color-surface-container-low-dark"
+                    "background-color": "--md-sys-color-surface-container-low-dark",
+                    "selected": {
+                        "background-color": "--md-sys-color-primary-container-dark",
+                        "color": "--md-sys-color-on-primary-container-dark",
+                        "font-weight": 600
+                    },
+                    "selected-hover": {
+                        "background-color": "--md-sys-color-primary-container-dark-hover",
+                        "color": "--md-sys-color-on-primary-container-dark",
+                        "font-weight": 600
+                    }
                 },
                 "high": {
                     "background-color": "--md-sys-color-surface-container-dark"
