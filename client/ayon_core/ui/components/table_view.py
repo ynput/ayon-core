@@ -14,6 +14,7 @@ from qtpy.QtCore import (
     QItemSelection,
     QModelIndex,
     QRect,
+    QRectF,
     Qt,
     Signal,
 )
@@ -1246,7 +1247,7 @@ class TableItemDelegate(StyleMixin, QtWidgets.QStyledItemDelegate):
             self._styles_cache = self._style_model.get_styles(
                 "AYTableView",
                 self._variant_str,
-                ["base", "hover", "selected", "selected-hover"],
+                ["base", "hover", "selected", "selected-hover", "current"],
             )
         return self._styles_cache
 
@@ -1486,9 +1487,18 @@ class TableItemDelegate(StyleMixin, QtWidgets.QStyledItemDelegate):
                 )
             )
 
+        view = self.parent()
+        current_style = styles["current"]
+        is_current = (
+            is_selected
+            and isinstance(view, QtWidgets.QAbstractItemView)
+            and view.currentIndex() == index
+        )
+        if is_current:
+            bg_color = QColor(current_style["background-color"])
+
         painter.setBrush(QBrush(bg_color))
 
-        view = self.parent()
         show_grid = getattr(view, "_show_grid", True)
         pen_width = base_style.get("border-width", 0) if show_grid else 0
         if pen_width > 0:
@@ -1513,6 +1523,11 @@ class TableItemDelegate(StyleMixin, QtWidgets.QStyledItemDelegate):
             )
         else:
             painter.drawRect(opt.rect)
+
+        if is_current:
+            painter.setPen(QPen(QColor(current_style["border-color"]), 1))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(QRectF(opt.rect).adjusted(0.5, 0.5, -0.5, -0.5))
 
         if has_widget:
             painter.restore()
