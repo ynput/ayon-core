@@ -19,6 +19,8 @@ from qtpy.QtCore import (
 from qtpy.QtGui import (
     QBrush,
     QColor,
+    QFont,
+    QFontMetrics,
     QIcon,
     QMouseEvent,
     QPainter,
@@ -636,6 +638,15 @@ class TreeViewItemDelegate(StyleMixin, QStyledItemDelegate):
                     * base_style.get("disabled-opacity", 0.5)
                 )
             )
+
+        font_weight = colors_style.get(
+            "font-weight", base_style.get("font-weight")
+        )
+        if font_weight != base_style.get("font-weight"):
+            font = QFont(opt.font)
+            font.setWeight(QFont.Weight(font_weight))
+            opt.font = font
+            opt.fontMetrics = QFontMetrics(font)
 
         if self._paints_cell_background(opt.widget):
             painter.setBrush(QBrush(bg_color))
