@@ -321,6 +321,18 @@ def test_empty_message_follows_selection(qtbot, task_queue):
     assert _texts(model) == ["Select a folder to see its tasks"]
 
 
+class _FailingController(_Controller):
+    def get_workfile_items(self, project_name, task_id):
+        raise RuntimeError("Server is not reachable")
+
+
+def test_empty_message_when_fetching_failed(qtbot, task_queue):
+    model = workfiles_page.WorkfilesModel(_FailingController([]))
+    _refresh(qtbot, model)
+
+    assert _texts(model) == ["Failed to load workfiles"]
+
+
 def test_users_are_not_queried_without_a_user(qtbot, task_queue):
     controller = _Controller([_workfile_item(1, None)])
     model = workfiles_page.WorkfilesModel(controller)

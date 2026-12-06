@@ -181,8 +181,10 @@ class WorkfilesModel(QtGui.QStandardItemModel):
         if refresh_id != self._refresh_id:
             return
         # 'None' means fetching failed
-        workfile_items, user_items_by_name = result or ([], {})
-        self._fill(workfile_items, user_items_by_name)
+        if result is None:
+            self._fill([], {}, "Failed to load workfiles")
+        else:
+            self._fill(*result)
         self._set_loading(False)
 
     def _clear(self) -> None:
@@ -191,7 +193,12 @@ class WorkfilesModel(QtGui.QStandardItemModel):
         self._host_items_by_name = {}
         self._items_by_host_name = collections.defaultdict(list)
 
-    def _fill(self, workfile_items: list, user_items_by_name: dict) -> None:
+    def _fill(
+        self,
+        workfile_items: list,
+        user_items_by_name: dict,
+        empty_message: Optional[str] = None,
+    ) -> None:
         self._group_host_names = set(
             self._controller.get_grouped_host_names()
         )
@@ -253,7 +260,8 @@ class WorkfilesModel(QtGui.QStandardItemModel):
                 new_items.extend(items)
 
         if not new_items:
-            empty_message = self._get_empty_message()
+            if empty_message is None:
+                empty_message = self._get_empty_message()
             if empty_message:
                 item = QtGui.QStandardItem(empty_message)
                 item.setFlags(QtCore.Qt.NoItemFlags)
