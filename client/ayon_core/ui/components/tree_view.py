@@ -395,6 +395,24 @@ class TreeViewItemDelegate(StyleMixin, QStyledItemDelegate):
         self._variant_str = variant
         self._icon_cache: dict[str, QIcon] = {}
         self._styles_cache: dict[str, dict] | None = None
+        self._row_height: int | None = None
+
+    def get_row_height(self) -> int:
+        """Height of rows, set by 'set_row_height' or from the style."""
+        if self._row_height:
+            return self._row_height
+        return int(self._tv_styles()["base"].get("item-height", 28))
+
+    def set_row_height(self, height: int | None) -> None:
+        """Change height of rows, 'None' to use the height of the style.
+
+        Items with their own size hint keep it.
+        """
+        if height == self._row_height:
+            return
+        self._row_height = height
+        # Views lay out all items again on this signal
+        self.sizeHintChanged.emit(QModelIndex())
 
     def _tv_styles(self) -> dict[str, dict]:
         """Return *base*, *hover* and *selected* style dicts at once.
@@ -457,8 +475,7 @@ class TreeViewItemDelegate(StyleMixin, QStyledItemDelegate):
         if sh is not None:
             return sh
 
-        h = int(self._tv_styles()["base"].get("item-height", 28))
-        return QSize(option.rect.width(), h)
+        return QSize(option.rect.width(), self.get_row_height())
 
     def _get_reserved_right_width(
         self,

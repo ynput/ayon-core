@@ -18,6 +18,7 @@ from ayon_core.tools.utils import (
     get_qt_icon,
     FoldersFiltersWidget,
     ConnectionOverlay,
+    WindowStateKeeper,
 )
 from ayon_core.tools.attribute_defs import AttributeDefinitionsDialog
 from ayon_core.tools.utils.lib import center_window
@@ -259,6 +260,16 @@ class LoaderWindow(QtWidgets.QWidget):
 
         connection_overlay = ConnectionOverlay(controller, self)
 
+        window_state = WindowStateKeeper(
+            self,
+            controller,
+            {
+                "main": main_splitter,
+                "context": context_splitter,
+                "right_panel": right_panel_splitter,
+            },
+        )
+
         show_timer = QtCore.QTimer()
         show_timer.setInterval(1)
 
@@ -327,6 +338,7 @@ class LoaderWindow(QtWidgets.QWidget):
         )
 
         self._connection_overlay = connection_overlay
+        self._window_state = window_state
         # Refresh was postponed because server was not available
         self._refresh_on_connection = False
         self._overlay_object = overlay_object
@@ -429,7 +441,8 @@ class LoaderWindow(QtWidgets.QWidget):
             [thumbnail_height, info_height, info_height]
         )
         self.setStyleSheet(load_stylesheet())
-        center_window(self)
+        if not self._window_state.restore():
+            center_window(self)
 
     def _on_show_timer(self):
         if self._show_counter < 2:

@@ -265,6 +265,59 @@ class AbstractLauncherFrontEnd(AbstractLauncherCommon):
     def set_grouped_host_names(self, host_names: list[str | None]):
         """Set list of host names that will group workfiles."""
 
+    @abstractmethod
+    def get_view_preferences(self, view_name: str) -> dict[str, Any]:
+        """User preferences of how items of a view are shown.
+
+        Used by views, e.g. folders view uses 'folders'. Preferences are
+        received from the server on first call, which blocks.
+
+        Args:
+            view_name (str): Name of the view, e.g. 'folders'.
+
+        Returns:
+            dict[str, Any]: Values by name, e.g. '{"thumbnails": False}',
+                empty if the user did not change any.
+
+        """
+        pass
+
+    @abstractmethod
+    def set_view_preference(
+        self, view_name: str, key: str, value: Any
+    ) -> None:
+        """Store a user preference of a view.
+
+        Does not wait for the server.
+
+        Args:
+            view_name (str): Name of the view, e.g. 'folders'.
+            key (str): Name of the value, e.g. 'thumbnails'.
+            value (Any): JSON serializable value.
+
+        """
+        pass
+
+    @abstractmethod
+    def get_window_state(self) -> dict[str, Any]:
+        """Size and position of the window stored on this machine.
+
+        Returns:
+            dict[str, Any]: State of the window, see 'WindowStateKeeper'.
+
+        """
+        pass
+
+    @abstractmethod
+    def set_window_state(self, state: dict[str, Any]) -> None:
+        """Store size and position of the window on this machine.
+
+        Args:
+            state (dict[str, Any]): State of the window.
+
+        """
+        pass
+
     # Entity items for UI
     @abstractmethod
     def get_project_items(

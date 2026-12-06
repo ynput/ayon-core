@@ -24,6 +24,7 @@ from .entity_thumbnails import (
     EntityThumbnailsPainter,
     EntityThumbnailDelegate,
 )
+from .view_preferences import ViewPreferences
 
 TASKS_MODEL_SENDER_NAME = "qt_tasks_model"
 ITEM_ID_ROLE = QtCore.Qt.UserRole + 1
@@ -501,26 +502,30 @@ class TasksWidget(QtWidgets.QWidget):
         header.setMinimumSectionSize(28)
         header.resizeSection(1, 28)
         tasks_view.setColumnHidden(1, True)
-        tasks_view.setItemDelegateForColumn(
-            1,
-            CenteredIconDelegate(
-                parent=tasks_view,
-                style_model=get_ayon_style().model,
-                variant=QTreeViewVariants.Default.value,
-            )
+        status_delegate = CenteredIconDelegate(
+            parent=tasks_view,
+            style_model=get_ayon_style().model,
+            variant=QTreeViewVariants.Default.value,
         )
+        tasks_view.setItemDelegateForColumn(1, status_delegate)
         # Thumbnails are painted on the right side of task label
         thumbnails_painter = EntityThumbnailsPainter(
             tasks_view, controller, "task", ITEM_ID_ROLE
         )
-        tasks_view.setItemDelegateForColumn(
-            0,
-            EntityThumbnailDelegate(
-                thumbnails_painter,
-                parent=tasks_view,
-                style_model=get_ayon_style().model,
-                variant=QTreeViewVariants.Default.value,
-            )
+        label_delegate = EntityThumbnailDelegate(
+            thumbnails_painter,
+            parent=tasks_view,
+            style_model=get_ayon_style().model,
+            variant=QTreeViewVariants.Default.value,
+        )
+        tasks_view.setItemDelegateForColumn(0, label_delegate)
+        view_preferences = ViewPreferences(
+            tasks_view,
+            controller,
+            "tasks",
+            thumbnails_painter=thumbnails_painter,
+            status_column=1,
+            delegates=(label_delegate, status_delegate),
         )
 
         main_layout = QtWidgets.QHBoxLayout(self)
@@ -552,6 +557,7 @@ class TasksWidget(QtWidgets.QWidget):
         self._tasks_model = tasks_model
         self._tasks_proxy_model = tasks_proxy_model
         self._thumbnails_painter = thumbnails_painter
+        self._view_preferences = view_preferences
 
         self._selected_folder_id = None
 

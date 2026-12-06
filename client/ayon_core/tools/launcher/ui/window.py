@@ -8,6 +8,7 @@ from ayon_core.tools.utils import (
     MessageOverlayObject,
     ProjectsWidget,
     ConnectionOverlay,
+    WindowStateKeeper,
 )
 from ayon_core.ui.components import (
     AYContainer,
@@ -174,6 +175,17 @@ class LauncherWindow(AYContainer):
 
         connection_overlay = ConnectionOverlay(controller, self)
 
+        window_state = WindowStateKeeper(
+            self,
+            controller,
+            {
+                "content": content_body,
+                "hierarchy": hierarchy_page.get_splitter(),
+            },
+        )
+
+        self._window_state = window_state
+        self._first_show = True
         self._overlay_object = overlay_object
         self._connection_overlay = connection_overlay
         # Refresh was postponed because server was not available
@@ -201,6 +213,9 @@ class LauncherWindow(AYContainer):
         self.resize(1100, 740)
 
     def showEvent(self, event):
+        if self._first_show:
+            self._first_show = False
+            self._window_state.restore()
         super().showEvent(event)
         self._window_is_active = True
         if not self._actions_refresh_timer.isActive():

@@ -12,6 +12,7 @@ from ayon_core.tools.utils.folders_widget import (
     FOLDER_ID_ROLE,
 )
 from ayon_core.tools.utils.entity_thumbnails import EntityThumbnailsPainter
+from ayon_core.tools.utils.view_preferences import ViewPreferences
 
 UNDERLINE_COLORS_ROLE = QtCore.Qt.UserRole + 50
 
@@ -28,17 +29,27 @@ class UnderlinesFolderDelegate(QtWidgets.QItemDelegate):
     def __init__(self, *args, thumbnails_painter=None, **kwargs):
         super().__init__(*args, **kwargs)
         self._thumbnails_painter = thumbnails_painter
+        self._row_height = None
         colors = get_objected_colors("loader", "asset-view")
         self._selected_color = colors["selected"].get_qcolor()
         self._hover_color = colors["hover"].get_qcolor()
         self._selected_hover_color = colors["selected-hover"].get_qcolor()
 
+    def set_row_height(self, height: Optional[int]) -> None:
+        """Change height of rows, 'None' for the default height."""
+        if height == self._row_height:
+            return
+        self._row_height = height
+        # Views lay out all items again on this signal
+        self.sizeHintChanged.emit(QtCore.QModelIndex())
+
     def sizeHint(self, option, index):
         """Add bar height to size hint."""
         result = super().sizeHint(option, index)
-        height = result.height()
-        result.setHeight(height + self.bar_height)
-
+        if self._row_height:
+            result.setHeight(self._row_height)
+        else:
+            result.setHeight(result.height() + self.bar_height)
         return result
 
     def paint(self, painter, option, index):
@@ -280,7 +291,20 @@ class LoaderFoldersWidget(QtWidgets.QWidget):
         folders_view.setModel(folders_proxy_model)
         folders_view.setItemDelegate(folders_label_delegate)
 
+        header = folders_view.header()
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
+        header.setSectionResizeMode(1, QtWidgets.QHeaderView.Fixed)
+        header.resizeSection(1, 28)
         folders_view.setColumnHidden(1, True)
+        view_preferences = ViewPreferences(
+            folders_view,
+            controller,
+            "folders",
+            thumbnails_painter=thumbnails_painter,
+            status_column=1,
+            delegates=(folders_label_delegate,),
+        )
 
         main_layout = QtWidgets.QHBoxLayout(self)
         main_layout.setSpacing(6)
@@ -311,6 +335,7 @@ class LoaderFoldersWidget(QtWidgets.QWidget):
         self._folders_proxy_model = folders_proxy_model
         self._folders_label_delegate = folders_label_delegate
         self._thumbnails_painter = thumbnails_painter
+        self._view_preferences = view_preferences
 
         self._expected_selection = None
 
