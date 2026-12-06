@@ -693,6 +693,10 @@
                 "high-dark": {
                     "background-color": "--md-sys-color-surface-container-high-dark"
                 },
+                "separator": {
+                    "background-color": "--md-sys-color-outline-variant-dark",
+                    "border-radius": 0
+                },
                 "tag": {
                     "border-radius": 10,
                     "border-width": 0

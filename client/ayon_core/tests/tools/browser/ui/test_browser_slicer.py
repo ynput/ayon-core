@@ -165,6 +165,41 @@ def test_task_selection_aggregates_row_ids(qtbot):
     )
 
 
+def test_task_rows_show_status_shared_by_their_tasks(qtbot):
+    widget = BrowserTasksWidget(Mock())
+    qtbot.addWidget(widget)
+    widget._controller.get_task_sorting_mode.return_value = "name"
+    task_items = [
+        SimpleNamespace(
+            task_id=task_id,
+            name=name,
+            task_type="Generic",
+            task_type_order=0,
+            status=status,
+        )
+        for task_id, name, status in (
+            ("task-1", "animation", "Done"),
+            ("task-2", "animation", "Done"),
+            ("task-3", "lighting", "Done"),
+            ("task-4", "lighting", "In progress"),
+        )
+    ]
+    status_items = [
+        SimpleNamespace(name=name, icon="check_circle", color="#00ff00")
+        for name in ("Done", "In progress")
+    ]
+
+    animation, lighting, no_task = widget._build_rows(
+        task_items, [], status_items
+    )
+
+    assert [len(row) for row in (animation, lighting, no_task)] == [2, 2, 2]
+    assert animation[1].toolTip() == "Done"
+    assert not animation[1].icon().isNull()
+    assert lighting[1].icon().isNull()
+    assert no_task[0].font().italic()
+
+
 def test_task_selection_updates_ui_controller():
     ui_controller = Mock()
     task_names_changed = Mock()
