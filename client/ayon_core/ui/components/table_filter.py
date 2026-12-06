@@ -2126,6 +2126,12 @@ class AYTableFilter(AYContainer):
                 filter bar.
         """
         self._criteria = list(criteria)
+        filter_keys = {entry.key for entry in self._filters}
+        for criterion in self._criteria:
+            if criterion.key in filter_keys:
+                criterion.attribute_label = self._get_criterion_label(
+                    criterion.key
+                )
         self._editing_criterion = None
         self._rebuild_bar()
         self._update_proxy()
@@ -2275,8 +2281,10 @@ class AYTableFilter(AYContainer):
             (item for item in self._filters if item.key == key),
             None,
         )
-        if entry is None or entry.entity == "Other":
-            return entry.label if entry is not None else key
+        if entry is None:
+            return key
+        if entry.entity == "Other" or entry.label.startswith(entry.entity):
+            return entry.label
         return f"{entry.entity} {entry.label}"
 
     def _on_criterion_ready(
