@@ -10,6 +10,7 @@ from qtpy.QtCore import (
     QModelIndex,
     QPersistentModelIndex,
     QRect,
+    QRectF,
     QSize,
     Qt,
     Signal,
@@ -100,6 +101,7 @@ class AYTreeView(StyleMixin, QTreeView):
         self.viewport().setMouseTracking(True)
         self.viewport().installEventFilter(self)
         self._mouse_pos: QPoint = QPoint(-1, -1)
+        self._row_styles: dict[str, dict] | None = None
         self._sync_viewport_palette()
 
         # Custom item delegate — paints items directly, avoids QSS.
@@ -285,6 +287,73 @@ class AYTreeView(StyleMixin, QTreeView):
         # Let QTreeView draw its items on top.
         super().paintEvent(event)
 
+    def _get_row_styles(self) -> dict[str, dict]:
+        """Return the row style of each state, resolved once."""
+        if self._row_styles is None:
+            self._row_styles = get_ayon_style().model.get_styles(
+                "QTreeView",
+                self._variant_str,
+                ["base", "hover", "selected", "selected-hover"],
+            )
+        return self._row_styles
+
+    @property
+    def paints_row_background(self) -> bool:
+        """Whether the view paints hovered and selected rows itself.
+
+        Rows are then rounded shapes across the whole row, so the item
+        delegate and the branch indicators leave the background alone.
+        """
+        return bool(self._get_row_styles()["base"].get("row-radius"))
+
+    def drawRow(self, painter, option, index) -> None:
+        if self.paints_row_background and self.isEnabled():
+            self._paint_row_background(painter, option.rect, index)
+        super().drawRow(painter, option, index)
+
+    def _paint_row_background(
+        self, painter: QPainter, row_rect: QRect, index: QModelIndex
+    ) -> None:
+        """Paint the hovered or selected row as a rounded shape.
+
+        Args:
+            painter: Painter of the viewport.
+            row_rect: Rectangle with the vertical position of the row.
+            index: Index of the row.
+        """
+        selection_model = self.selectionModel()
+        is_selected = (
+            selection_model is not None and selection_model.isSelected(index)
+        )
+        hovered_idx = self.indexAt(self._mouse_pos)
+        is_hovered = (
+            self._get_index_rows(index)
+            == self._get_index_rows(hovered_idx)
+        )
+        if is_selected and is_hovered:
+            state = "selected-hover"
+        elif is_selected:
+            state = "selected"
+        elif is_hovered:
+            state = "hover"
+        else:
+            return
+
+        styles = self._get_row_styles()
+        base_style = styles["base"]
+        margin_v, margin_h = base_style.get("row-margin", [0, 0])
+        radius = base_style.get("row-radius", 0)
+        rect = QRect(
+            0, row_rect.y(), self.viewport().width(), row_rect.height()
+        ).adjusted(margin_h, margin_v, -margin_h, -margin_v)
+
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(styles[state]["background-color"]))
+        painter.drawRoundedRect(QRectF(rect), radius, radius)
+        painter.restore()
+
     def eventFilter(self, obj, event):
         if obj is self.viewport():
             if event.type() == QEvent.Type.MouseMove:
@@ -302,6 +371,19 @@ class AYTreeView(StyleMixin, QTreeView):
         QSS ``QTreeView::branch`` rules on top of (or instead of) ours.
         """
         style = get_ayon_style()  # the raw AYONStyle, never wrapped
+
+        if self.paints_row_background:
+            # Qt fills the branch area before this (with the highlight of
+            #   a parent stylesheet), paint the row over it again.
+            painter.save()
+            painter.setClipRect(rect)
+            painter.fillRect(
+                rect,
+                QColor(self._get_row_styles()["base"]["background-color"]),
+            )
+            if self.isEnabled():
+                self._paint_row_background(painter, rect, index)
+            painter.restore()
 
         opt = QStyleOption()
         opt.rect = rect
@@ -537,9 +619,10 @@ class TreeViewItemDelegate(StyleMixin, QStyledItemDelegate):
                 )
             )
 
-        painter.setBrush(QBrush(bg_color))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawRect(opt.rect)
+        if not getattr(opt.widget, "paints_row_background", False):
+            painter.setBrush(QBrush(bg_color))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.drawRect(opt.rect)
 
         # --- icon + text layout ----------------------------------------
         item_padding = base_style.get("item-padding", [4, 8])
@@ -656,9 +739,10 @@ class CenteredIconDelegate(TreeViewItemDelegate):
 
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setBrush(QBrush(bg_color))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawRect(opt.rect)
+        if not getattr(opt.widget, "paints_row_background", False):
+            painter.setBrush(QBrush(bg_color))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.drawRect(opt.rect)
 
         icon = opt.icon
         if icon.isNull():

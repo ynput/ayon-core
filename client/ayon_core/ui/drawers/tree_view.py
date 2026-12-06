@@ -112,6 +112,7 @@ class TreeViewDrawer:
         style: dict,
         is_table: bool,
         is_base_state: bool = False,
+        has_children: bool = False,
     ) -> None:
         """Paint background fill and optional cell borders.
 
@@ -120,13 +121,18 @@ class TreeViewDrawer:
             rect: The rectangle to fill.
             style: The style data dictionary.
             is_table: Whether this is an AYTableView cell.
-            is_base_state: If True and is_table, use 'background-color-item'.
+            is_base_state: If True and is_table, use the row colour:
+                'background-color-group' for rows with children,
+                'background-color-item' for the others.
+            has_children: Whether the row has children.
         """
         painter.save()
-        if is_table and is_base_state:
-            bg_key = "background-color-item"
-        else:
+        if not is_table or not is_base_state:
             bg_key = "background-color"
+        elif has_children:
+            bg_key = "background-color-group"
+        else:
+            bg_key = "background-color-item"
         painter.fillRect(rect, QColor(style.get(bg_key, "transparent")))
         if is_table:
             self._draw_cell_border(painter, rect, style)
@@ -205,15 +211,18 @@ class TreeViewDrawer:
             widget_class, variant=variant, state=state_name
         )
 
-        # Items without children only need background/border painting
-        if not has_children:
+        # A view painting rounded rows has already filled the background
+        if not getattr(tv, "paints_row_background", False):
             self._paint_cell_background(
                 painter,
                 option.rect,
                 t_style,
                 is_table,
                 is_base_state=(state_name == "base"),
+                has_children=has_children,
             )
+
+        if not has_children:
             return
 
         is_open = bool(option.state & QStyle.StateFlag.State_Open)
@@ -221,9 +230,6 @@ class TreeViewDrawer:
         icon_name = t_style.get(
             "expanded-icon-name" if is_open else "expand-icon-name"
         )
-
-        # Paint background for items with children
-        self._paint_cell_background(painter, option.rect, t_style, is_table)
 
         if icon_name:
             key = f"{icon_name}-{color.name()}"

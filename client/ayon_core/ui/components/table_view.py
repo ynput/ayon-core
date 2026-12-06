@@ -21,7 +21,6 @@ from qtpy.QtGui import (
     QBrush,
     QColor,
     QCursor,
-    QFont,
     QIcon,
     QPainter,
     QPaintEvent,
@@ -124,17 +123,18 @@ class AYTableHeader(StyleMixin, QHeaderView):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setClipRect(rect)
 
-        # Draw cell background and border
-        painter.setBrush(
-            QBrush(QColor(tbl_style.get("header-background-color", "#272d35")))
+        # Draw cell background and the column separator on its right edge
+        painter.fillRect(
+            rect, QColor(tbl_style.get("header-background-color", "#272d35"))
         )
-        painter.setPen(
-            QPen(
-                QColor(tbl_style.get("header-border-color", "#41474d")),
-                tbl_style.get("header-border-width", 1),
-            )
+        border_width = int(tbl_style.get("header-border-width", 1))
+        painter.fillRect(
+            rect.right() + 1 - border_width,
+            rect.top(),
+            border_width,
+            rect.height(),
+            QColor(tbl_style.get("header-border-color", "#41474d")),
         )
-        painter.drawRect(rect)
 
         # Label text
         padding = tbl_style.get("header-padding", [4, 8])
@@ -143,9 +143,7 @@ class AYTableHeader(StyleMixin, QHeaderView):
         text_rect = rect.adjusted(h_pad, v_pad, -h_pad, -v_pad)
 
         painter.setPen(QColor(tbl_style.get("header-color", "#c1c7ce")))
-        font = self.font()
-        font.setWeight(QFont.Weight.DemiBold)
-        painter.setFont(font)
+        painter.setFont(self.font())
 
         model = self.model()
         if model is not None:
@@ -1481,7 +1479,9 @@ class TableItemDelegate(StyleMixin, QtWidgets.QStyledItemDelegate):
         else:
             bg_color = QColor(
                 base_style.get(
-                    "background-color-item" if is_item else "background-color",
+                    "background-color-item"
+                    if is_item
+                    else "background-color-group",
                     "transparent",
                 )
             )
