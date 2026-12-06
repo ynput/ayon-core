@@ -1832,7 +1832,8 @@ class BrowserTable(AYContainer):
             TableColumn(
                 "thumb",
                 "Thumbnail",
-                width=_w("Thumbnail"),
+                width=46,
+                icon="image",
                 sortable=False,
                 filterable=False,
                 widget_factory=_thumb_widget_factory,
@@ -1926,7 +1927,10 @@ class BrowserTable(AYContainer):
             TableColumn(
                 "createdAt",
                 "Time",
-                width=_w("Time", 110),
+                width=_w(
+                    "Time",
+                    metrics.horizontalAdvance("Dec 30 2026 20:00") + 16,
+                ),
                 icon="schedule",
                 delegate=self._time_delegate,
             ),
@@ -2030,7 +2034,10 @@ class BrowserTable(AYContainer):
             TableColumn(
                 "createdAt",
                 "Time",
-                width=_w("Time", 110),
+                width=_w(
+                    "Time",
+                    metrics.horizontalAdvance("Dec 30 2026 20:00") + 16,
+                ),
                 icon="schedule",
                 delegate=self._time_delegate,
             ),

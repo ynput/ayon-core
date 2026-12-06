@@ -641,14 +641,19 @@ class PaginatedTableModel(QAbstractItemModel):
             role: Qt item data role.
 
         Returns:
-            Column label for horizontal DisplayRole, otherwise ``None``.
+            Column label for horizontal DisplayRole and ToolTipRole, its
+            icon name for DecorationRole, otherwise ``None``.
         """
         if (
-            orientation == Qt.Orientation.Horizontal
-            and role == Qt.ItemDataRole.DisplayRole
+            orientation != Qt.Orientation.Horizontal
+            or not 0 <= section < len(self._columns)
         ):
-            if 0 <= section < len(self._columns):
-                return self._columns[section].label
+            return None
+        column = self._columns[section]
+        if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
+            return column.label
+        if role == Qt.ItemDataRole.DecorationRole:
+            return column.icon
         return None
 
     def sort(

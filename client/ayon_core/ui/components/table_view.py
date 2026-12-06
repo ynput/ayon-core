@@ -153,7 +153,24 @@ class AYTableHeader(StyleMixin, QHeaderView):
                 self.orientation(),
                 Qt.ItemDataRole.DisplayRole,
             )
-            if label is not None:
+            icon_name = model.headerData(
+                logical_index,
+                self.orientation(),
+                Qt.ItemDataRole.DecorationRole,
+            )
+            if (
+                isinstance(icon_name, str)
+                and label is not None
+                and self.fontMetrics().horizontalAdvance(str(label))
+                > text_rect.width()
+            ):
+                size = min(18, text_rect.height())
+                target = QRect(0, 0, size, size)
+                target.moveCenter(rect.center())
+                get_icon(
+                    icon_name, color=painter.pen().color()
+                ).paint(painter, target)
+            elif label is not None:
                 painter.drawText(
                     text_rect,
                     Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
