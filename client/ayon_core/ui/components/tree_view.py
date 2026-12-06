@@ -561,6 +561,24 @@ class TreeViewItemDelegate(StyleMixin, QStyledItemDelegate):
         """
         return 0
 
+    @staticmethod
+    def _paints_cell_background(widget: QWidget | None) -> bool:
+        """Whether the item background is left to the delegate.
+
+        A view painting rounded rows skips them while it is disabled,
+        the background of a parent stylesheet would show through then.
+
+        Args:
+            widget: The view the item is painted in.
+
+        Returns:
+            True if the delegate should fill the item background.
+        """
+        return not (
+            getattr(widget, "paints_row_background", False)
+            and widget.isEnabled()
+        )
+
     def paint(
         self,
         painter: QPainter,
@@ -619,7 +637,7 @@ class TreeViewItemDelegate(StyleMixin, QStyledItemDelegate):
                 )
             )
 
-        if not getattr(opt.widget, "paints_row_background", False):
+        if self._paints_cell_background(opt.widget):
             painter.setBrush(QBrush(bg_color))
             painter.setPen(Qt.PenStyle.NoPen)
             painter.drawRect(opt.rect)
@@ -739,7 +757,7 @@ class CenteredIconDelegate(TreeViewItemDelegate):
 
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        if not getattr(opt.widget, "paints_row_background", False):
+        if self._paints_cell_background(opt.widget):
             painter.setBrush(QBrush(bg_color))
             painter.setPen(Qt.PenStyle.NoPen)
             painter.drawRect(opt.rect)
