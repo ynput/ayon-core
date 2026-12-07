@@ -1,14 +1,15 @@
 import os
 
-import qtawesome
 from qtpy import QtCore, QtGui
 
+from ayon_core.lib.icon_definitions import MaterialSymbolsIcon
 from ayon_core.style import (
     get_default_entity_icon_color,
     get_disabled_entity_icon_color,
 )
 from ayon_core.ui.components import AYContainer, AYMenu, AYTreeView
 from ayon_core.ui.style_types import get_ayon_style
+from ayon_core.tools.utils import get_qt_icon
 
 from .utils import (
     USERNAME_ROLE,
@@ -62,10 +63,10 @@ class WorkAreaFilesModel(QtGui.QStandardItemModel):
             self._on_save_as_finished
         )
 
-        self._file_icon = qtawesome.icon(
-            "fa.file-o",
-            color=get_default_entity_icon_color()
-        )
+        self._file_icon = get_qt_icon(MaterialSymbolsIcon(
+            "home_repair_service",
+            color=get_default_entity_icon_color(),
+        ))
         self._controller = controller
         self._items_by_filename = {}
         self._missing_context_item = None
@@ -92,10 +93,10 @@ class WorkAreaFilesModel(QtGui.QStandardItemModel):
         if self._missing_context_item is None:
             message = "Select folder and task"
             item = QtGui.QStandardItem(message)
-            icon = qtawesome.icon(
-                "fa.times",
-                color=get_disabled_entity_icon_color()
-            )
+            icon = get_qt_icon(MaterialSymbolsIcon(
+                "folder_open",
+                color=get_disabled_entity_icon_color(),
+            ))
             item.setData(icon, QtCore.Qt.DecorationRole)
             item.setFlags(QtCore.Qt.NoItemFlags)
             item.setColumnCount(self.columnCount())
@@ -129,10 +130,10 @@ class WorkAreaFilesModel(QtGui.QStandardItemModel):
         if self._empty_root_item is None:
             message = "Work area is empty"
             item = QtGui.QStandardItem(message)
-            icon = qtawesome.icon(
-                "fa.exclamation-circle",
-                color=get_disabled_entity_icon_color()
-            )
+            icon = get_qt_icon(MaterialSymbolsIcon(
+                "home_repair_service",
+                color=get_disabled_entity_icon_color(),
+            ))
             item.setData(icon, QtCore.Qt.DecorationRole)
             item.setFlags(QtCore.Qt.NoItemFlags)
             item.setColumnCount(self.columnCount())
