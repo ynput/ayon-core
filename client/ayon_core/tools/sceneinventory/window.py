@@ -53,6 +53,7 @@ class SceneInventoryWindow(QtWidgets.QDialog):
 
         headers_widget = QtWidgets.QWidget(self)
         headers_layout = QtWidgets.QHBoxLayout(headers_widget)
+        headers_layout.setSpacing(6)
         headers_layout.setContentsMargins(0, 0, 0, 0)
         headers_layout.addWidget(filter_label, 0)
         headers_layout.addWidget(text_filter, 1)
@@ -63,6 +64,8 @@ class SceneInventoryWindow(QtWidgets.QDialog):
         view = SceneInventoryView(controller, self)
 
         main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.setContentsMargins(11, 11, 11, 11)
+        main_layout.setSpacing(6)
         main_layout.addWidget(headers_widget, 0)
         main_layout.addWidget(view, 1)
 
