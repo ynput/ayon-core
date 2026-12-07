@@ -1348,7 +1348,9 @@ def deserialize_attr_defs(
 for _attr_class in (
     UISeparatorDef,
     UILabelDef,
+    ButtonDef,
     UnknownDef,
+    HiddenDef,
     NumberDef,
     TextDef,
     EnumDef,
