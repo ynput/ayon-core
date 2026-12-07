@@ -926,11 +926,15 @@ class IntegrateAsset(pyblish.api.ContextPlugin):
             if not is_sequence_representation:
                 files = [files]
 
+            ext_suffix = f".{repre['ext']}".lower()
             repre_context = None
             transfers = []
             for src_file_name in files:
-                template_data["originalBasename"], _ = os.path.splitext(
-                    src_file_name)
+                if src_file_name.lower().endswith(ext_suffix):
+                    basename = src_file_name[:-len(ext_suffix)]
+                else:
+                    basename, _ = os.path.splitext(src_file_name)
+                template_data["originalBasename"] = basename
 
                 dst = path_template_obj.format_strict(template_data)
                 src = os.path.join(stagingdir, src_file_name)
