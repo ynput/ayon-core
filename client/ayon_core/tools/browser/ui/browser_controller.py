@@ -3144,6 +3144,7 @@ class BrowserWidgetController(QtCore.QObject):
         search: str | None = None,
         include_folder_children: bool = False,
         featured_version_order: list[str] | None = None,
+        with_latest_version: bool = False,
     ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         """Fetch a single page of products via GraphQL.
 
@@ -3168,6 +3169,8 @@ class BrowserWidgetController(QtCore.QObject):
             featured_version_order: Priority order used to pick the
                 featured version of each product. Defaults to the
                 featured version customization.
+            with_latest_version: Whether to include the creation and
+                update time of the latest version of each product.
 
         Returns:
             Tuple of (edges list, pageInfo dict).
@@ -3200,6 +3203,7 @@ class BrowserWidgetController(QtCore.QObject):
             "featuredVersionOrder": (
                 featured_version_order or self._featured_version_order
             ),
+            "withLatestVersion": with_latest_version,
         }
         if descending:
             variables["last"] = page_size
@@ -3266,7 +3270,10 @@ class BrowserWidgetController(QtCore.QObject):
 
         The products are sorted by the table's sort column, like the
         frontend's Products page. Columns products cannot be sorted by
-        fall back to the product path, ascending.
+        fall back to the product path, ascending. Sorted by creation or
+        update time, the rows follow the latest version of their
+        products, the time of the product itself does not change when
+        versions are published.
 
         Args:
             group_counts: Version count per product ID, or ``None``.
@@ -3280,6 +3287,7 @@ class BrowserWidgetController(QtCore.QObject):
         query_filters = self._get_query_filters()
         all_edges: list[dict[str, Any]] = []
         cursor: str | None = None
+        sort_by_latest_version = sort_by in ("createdAt", "updatedAt")
         product_sort_by = get_product_sort_by(sort_by)
         if product_sort_by is None:
             product_sort_by = "path"
@@ -3309,6 +3317,7 @@ class BrowserWidgetController(QtCore.QObject):
                 search=query_filters["search"],
                 include_folder_children=self._include_folder_children,
                 featured_version_order=query_filters["featured_types"],
+                with_latest_version=sort_by_latest_version,
             )
             all_edges.extend(edges)
 
@@ -3354,6 +3363,26 @@ class BrowserWidgetController(QtCore.QObject):
         ] = {}
         for item in unique_product_data:
             product_data_by_name.setdefault(item[1], []).append(item)
+
+        if sort_by_latest_version:
+            latest_version_times: dict[str, str] = {}
+            for edge in all_edges:
+                node = edge.get("node", {})
+                latest_version = node.get("latestVersion") or {}
+                product_id = _normalize_entity_id(node.get("id", ""))
+                latest_version_times[product_id] = (
+                    latest_version.get(sort_by) or ""
+                )
+            # Timestamps of one field share the format, so they sort as
+            #   strings.
+            product_data_by_name = dict(sorted(
+                product_data_by_name.items(),
+                key=lambda name_items: max(
+                    latest_version_times[item[0]] for item in name_items[1]
+                ),
+                reverse=descending,
+            ))
+
         self._product_ids_by_group_name = {
             p_name: [item[0] for item in items]
             for p_name, items in product_data_by_name.items()

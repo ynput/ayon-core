@@ -376,7 +376,8 @@ query GetProducts(
   $first: Int,
   $before: String,
   $last: Int,
-  $sortBy: String
+  $sortBy: String,
+  $withLatestVersion: Boolean = false
 ) {
   project(name: $projectName) {
     products(
@@ -418,6 +419,10 @@ query GetProducts(
             version
             featuredVersionType
             heroVersionId
+          }
+          latestVersion @include(if: $withLatestVersion) {
+            createdAt
+            updatedAt
           }
         }
         cursor

@@ -406,6 +406,68 @@ class SameNameProductsStub(ProductGroupsStub):
         }
 
 
+class LatestVersionProductsStub(ProductGroupsStub):
+    """Serve products in an order that differs from their latest versions.
+
+    ``renderMain`` exists in two folders, ``emptyMain`` has no versions.
+    """
+
+    def _get_products_page(self, *args: Any, **kwargs: Any):
+        self.calls.append(kwargs)
+        edges = []
+        for product_id, name, day in (
+            ("a_model", "modelMain", 1),
+            ("a_render", "renderMain", 2),
+            ("a_empty", "emptyMain", None),
+            ("a_plate", "plateMain", 4),
+            ("b_render", "renderMain", 5),
+        ):
+            latest_version = None
+            if day is not None and kwargs["with_latest_version"]:
+                timestamp = f"2026-01-0{day}T12:00:00.000000+00:00"
+                latest_version = {
+                    "createdAt": timestamp,
+                    "updatedAt": timestamp,
+                }
+            edges.append({"node": {
+                "id": product_id,
+                "name": name,
+                "productType": "render",
+                "latestVersion": latest_version,
+            }})
+        return edges, {
+            "startCursor": None,
+            "endCursor": None,
+            "hasNextPage": False,
+            "hasPreviousPage": False,
+        }
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("sort_by", ["createdAt", "updatedAt"])
+@pytest.mark.parametrize("descending", [False, True])
+def test_product_group_headers_sort_by_latest_version_time(
+    monkeypatch, sort_by: str, descending: bool
+) -> None:
+    """Sorted by time, product rows follow their newest version."""
+    monkeypatch.setattr(
+        browser_queries,
+        "get_server_products_sort_options",
+        lambda: frozenset({"createdAt", "updatedAt", "path"}),
+    )
+    controller = LatestVersionProductsStub()
+
+    rows = controller._fetch_product_group_headers(
+        None, sort_by, descending
+    )
+
+    expected = ["emptyMain", "modelMain", "plateMain", "renderMain"]
+    if descending:
+        expected.reverse()
+    assert [row["id"] for row in rows] == expected
+    assert controller.calls[0]["with_latest_version"] is True
+
+
 @pytest.mark.unit
 @pytest.mark.parametrize("descending", [False, True])
 def test_product_group_headers_follow_table_sort(
@@ -448,6 +510,7 @@ def test_product_group_headers_fall_back_to_path(monkeypatch) -> None:
     assert (
         controller.calls[0]["sort_by"], controller.calls[0]["descending"]
     ) == ("path", False)
+    assert controller.calls[0]["with_latest_version"] is False
 
 
 @pytest.mark.unit
