@@ -2370,8 +2370,7 @@ DEFAULT_PUBLISH_VALUES = {
                         "filter": {
                             "families": [
                                 "render",
-                                "review",
-                                "ftrack"
+                                "review"
                             ],
                             "product_names": [],
                             "custom_tags": [],
@@ -2423,8 +2422,7 @@ DEFAULT_PUBLISH_VALUES = {
                         "filter": {
                             "families": [
                                 "render",
-                                "review",
-                                "ftrack"
+                                "review"
                             ],
                             "product_names": [],
                             "custom_tags": [],
@@ -2471,8 +2469,7 @@ DEFAULT_PUBLISH_VALUES = {
                         "filter": {
                             "families": [
                                 "render",
-                                "review",
-                                "ftrack"
+                                "review"
                             ],
                             "product_names": [],
                             "custom_tags": [],
@@ -2524,8 +2521,7 @@ DEFAULT_PUBLISH_VALUES = {
                         "filter": {
                             "families": [
                                 "render",
-                                "review",
-                                "ftrack"
+                                "review"
                             ],
                             "product_names": [],
                             "custom_tags": [],
