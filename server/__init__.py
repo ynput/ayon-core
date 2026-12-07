@@ -24,6 +24,11 @@ from .settings import (
     convert_settings_overrides,
 )
 
+# 'client_types' is available since ayon-server 1.17.9
+delivery_kwargs: dict[str, list[str]] = {}
+if "client_types" in getattr(SimpleActionManifest, "model_fields", {}):
+    delivery_kwargs["client_types"] = ["web"]
+
 
 class CleanupFolderThumbnailsRequestModel(OPModel):
     folder_ids: list[str]
@@ -94,6 +99,7 @@ class CoreAddon(BaseServerAddon):
                     entity_type="version",
                     entity_subtypes=None,
                     allow_multiselection=True,
+                    **delivery_kwargs,
                 )
             )
             output.append(
@@ -111,6 +117,7 @@ class CoreAddon(BaseServerAddon):
                         "version:generic",
                     ],
                     allow_multiselection=False,
+                    **delivery_kwargs,
                 )
             )
 

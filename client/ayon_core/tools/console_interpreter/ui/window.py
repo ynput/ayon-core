@@ -73,6 +73,8 @@ class ConsoleInterpreterWindow(QtWidgets.QWidget):
         widgets_splitter.setSizes([height, self.default_height - height])
 
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(11, 11, 11, 11)
+        layout.setSpacing(6)
         layout.addWidget(widgets_splitter)
 
         line_check_timer = QtCore.QTimer()

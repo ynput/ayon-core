@@ -49,6 +49,8 @@ class ColorPickerWidget(QtWidgets.QWidget):
         ]
 
         layout = QtWidgets.QGridLayout(self)
+        layout.setHorizontalSpacing(6)
+        layout.setVerticalSpacing(6)
 
         empty_col = 1
         label_col = empty_col + 1
@@ -94,6 +96,7 @@ class ColorPickerWidget(QtWidgets.QWidget):
             )
 
             alpha_slider_layout = QtWidgets.QHBoxLayout(alpha_slider_proxy)
+            alpha_slider_layout.setSpacing(6)
             alpha_slider_layout.setContentsMargins(5, 5, 5, 5)
             alpha_slider_layout.addWidget(alpha_slider, 1)
 
