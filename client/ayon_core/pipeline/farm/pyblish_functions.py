@@ -390,16 +390,11 @@ def _add_review_families(families):
     """Adds review flag to families.
 
     Handles situation when new instances are created which should have review
-    in families. In that case they should have 'ftrack' too.
-
-    TODO: This is ugly and needs to be refactored. Ftrack family should be
-          added in different way (based on if the module is enabled?)
+    in families.
 
     """
     # if we have one representation with preview tag
-    # flag whole instance for review and for ftrack
-    if "ftrack" not in families and os.environ.get("FTRACK_SERVER"):
-        families.append("ftrack")
+    # flag whole instance for review
     if "review" not in families:
         families.append("review")
     return families
