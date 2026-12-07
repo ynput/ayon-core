@@ -476,12 +476,15 @@ class InvalidContextOverlay(QtWidgets.QFrame):
         label_widget.setAttribute(QtCore.Qt.WA_TranslucentBackground)
 
         mid_layout = QtWidgets.QVBoxLayout(mid_widget)
+        mid_layout.setSpacing(6)
         mid_layout.setContentsMargins(0, 0, 0, 0)
         mid_layout.addWidget(label_widget, 0)
         mid_layout.addSpacing(30)
         mid_layout.addWidget(confirm_btn, 0)
 
         main_layout = QtWidgets.QGridLayout(self)
+        main_layout.setHorizontalSpacing(6)
+        main_layout.setVerticalSpacing(6)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.addWidget(mid_widget, 1, 1)
         main_layout.setRowStretch(0, 1)
@@ -578,6 +581,7 @@ class ContextDialog(QtWidgets.QDialog):
         )
 
         left_side_layout = QtWidgets.QVBoxLayout(left_side_widget)
+        left_side_layout.setSpacing(6)
         left_side_layout.setContentsMargins(0, 0, 0, 0)
         left_side_layout.addWidget(project_combobox, 0)
         left_side_layout.addWidget(folders_widget, 1)
@@ -597,11 +601,14 @@ class ContextDialog(QtWidgets.QDialog):
         ok_btn = QtWidgets.QPushButton("OK", self)
 
         buttons_layout = QtWidgets.QHBoxLayout()
+        buttons_layout.setSpacing(6)
         buttons_layout.setContentsMargins(0, 0, 0, 0)
         buttons_layout.addStretch(1)
         buttons_layout.addWidget(ok_btn, 0)
 
         main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.setContentsMargins(11, 11, 11, 11)
+        main_layout.setSpacing(6)
         main_layout.addWidget(main_splitter, 1)
         main_layout.addLayout(buttons_layout, 0)
 

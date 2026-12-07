@@ -262,13 +262,6 @@ class ExtractBurnin(publish.Extractor):
                 review_data.get("customData", instance.data.get("customData"))
                 or {}
             )
-            # Backwards compatibility (since 2022/04/07)
-            custom_data.update(
-                review_data.get(
-                    "customBurninData",
-                    instance.data.get("custom_burnin_data"),
-                ) or {}
-            )
 
             # Add context data burnin_data.
             burnin_data["custom"] = custom_data
