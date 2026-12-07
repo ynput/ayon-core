@@ -1,146 +1,235 @@
 import copy
+import os
+import shutil
+
 import pyblish.api
-from typing import List
 
 from ayon_core.lib import EnumDef
-from ayon_core.pipeline import OptionalPyblishPluginMixin
-
-from ayon_core.plugins.publish.prepare_attach_reviewables import (
-    ATTACH_TARGET_ID_KEY,
-)
+from ayon_core.pipeline import OptionalPyblishPluginMixin, PublishError
+from ayon_core.pipeline import get_temp_dir
+from ayon_core.pipeline.publish.lib import add_repre_files_for_cleanup
 
 
 class AttachReviewables(
     pyblish.api.InstancePlugin, OptionalPyblishPluginMixin
 ):
-    """Attach reviewable to other instances
-
-    This pre-integrator plugin allows instances to be 'attached to' other
-    instances by moving all its representations over to the other instance.
-    Even though this technically could work for any representation the current
-    intent is to use for reviewables only, like e.g. `review` or `render`
-    product type.
-
-    When the reviewable is attached to another instance, the instance itself
-    will not be published as a separate entity. Instead, the representations
-    will be copied/moved to the instances it is attached to.
-    """
+    """Copy extracted review representations to target instances."""
 
     families = ["render", "review"]
-    order = pyblish.api.IntegratorOrder - 0.499
+    order = pyblish.api.ExtractorOrder + 0.025
     label = "Attach reviewables"
-
     settings_category = "core"
 
     def process(self, instance):
-        target_id = instance.data.get(ATTACH_TARGET_ID_KEY)
-        if target_id:
-            self._attach_to_target(instance, target_id)
+        """Attach review representations after review extraction."""
+        attach_to = self.get_attr_values_from_data(instance.data).get(
+            "attach", []
+        )
+        if not attach_to:
             return
 
-        # TODO: Support farm.
-        #  If instance is being submitted to the farm we should pass through
-        #  the 'attached reviewables' metadata to the farm job
-        # TODO: Reviewable frame range and resolutions
-        #  Because we are attaching the data to another instance, how do we
-        #  correctly propagate the resolution + frame rate to the other
-        #  instance? Do we even need to?
-        # TODO: If this were to attach 'renders' to another instance that would
-        #  mean there wouldn't necessarily be a render publish separate as a
-        #  result. Is that correct expected behavior?
-        attr_values = self.get_attr_values_from_data(instance.data)
-        attach_to = attr_values.get("attach", [])
-        if not attach_to:
+        representations = [
+            repre
+            for repre in instance.data.get("representations", [])
+            if set(repre.get("tags") or [])
+            & {"review", "webreview", "thumbnail", "need_thumbnail"}
+        ]
+        if not representations:
             self.log.debug(
-                "Reviewable is not set to attach to another instance."
+                "Reviewable has no extracted representations to attach."
             )
             return
 
-        attach_instances: List[pyblish.api.Instance] = []
-        for attach_instance_id in attach_to:
-            # Find the `pyblish.api.Instance` matching the `CreatedInstance.id`
-            # in the `attach_to` list
-            attach_instance = next(
+        target_instances = self._get_target_instances(instance, attach_to)
+        if not target_instances:
+            return
+
+        cleanup_paths = instance.context.data.setdefault(
+            "cleanupFullPaths", []
+        )
+        cleanup_paths_before = set(cleanup_paths)
+        copied_by_target = []
+        try:
+            for target_instance in target_instances:
+                copied_by_target.append((
+                    target_instance,
+                    self._copy_representations(
+                        instance, target_instance, representations
+                    ),
+                ))
+        except Exception:
+            for path in set(cleanup_paths) - cleanup_paths_before:
+                if os.path.isdir(path):
+                    shutil.rmtree(path, ignore_errors=True)
+                cleanup_paths.remove(path)
+            raise
+
+        for target_instance, copied_representations in copied_by_target:
+            target_instance.data.setdefault(
+                "representations", []
+            ).extend(copied_representations)
+            for key in ("slateFrames", "slateFrame"):
+                if key in instance.data and key not in target_instance.data:
+                    target_instance.data[key] = copy.deepcopy(
+                        instance.data[key]
+                    )
+
+        for representation in representations:
+            instance.data["representations"].remove(representation)
+        if not instance.data["representations"]:
+            instance.data["integrate"] = False
+
+    def _get_target_instances(self, instance, attach_to):
+        target_instances = []
+        for target_id in attach_to:
+            target_instance = next(
                 (
-                    _inst
-                    for _inst in instance.context
-                    if _inst.data.get("instance_id") == attach_instance_id
+                    candidate
+                    for candidate in instance.context
+                    if candidate.data.get("instance_id") == target_id
                 ),
                 None,
             )
-            if attach_instance is None:
+            if target_instance is None:
+                self.log.warning(
+                    "Attached instance id '%s' was not found in context.",
+                    target_id,
+                )
                 continue
-
-            # Skip inactive instances
-            if not attach_instance.data.get("publish", True):
+            if not target_instance.data.get("active", True):
                 continue
-
-            # For now do not support attaching to 'farm' instances until we
-            # can pass the 'attaching' on to the farm jobs.
-            if attach_instance.data.get("farm"):
+            if not target_instance.data.get("publish", True):
+                continue
+            if target_instance.data.get("farm"):
                 self.log.warning(
                     "Attaching to farm instances is not supported yet."
                 )
                 continue
+            target_instances.append(target_instance)
+        return target_instances
 
-            attach_instances.append(attach_instance)
+    def _copy_representations(
+        self, source_instance, target_instance, representations
+    ):
+        copied_representations = []
+        project_name = source_instance.context.data["projectName"]
 
-        instances_names = ", ".join(
-            instance.name for instance in attach_instances
-        )
-        self.log.info(
-            f"Attaching reviewable to other instances: {instances_names}"
-        )
+        for representation in representations:
+            files = representation.get("files")
+            if not files:
+                raise PublishError(
+                    "Cannot attach representation without files: {}".format(
+                        representation.get("name", "<unnamed>")
+                    )
+                )
 
-        # Copy the representations of this reviewable instance to the other
-        # instance
-        representations = instance.data.get("representations", [])
-        for attach_instance in attach_instances:
-            self.log.info(f"Attaching to {attach_instance.name}")
-            attach_instance.data.setdefault("representations", []).extend(
-                copy.deepcopy(representations)
+            source_staging_dir = (
+                representation.get("stagingDir")
+                or source_instance.data.get("stagingDir")
             )
+            source_files = files if isinstance(files, (list, tuple)) else [
+                files
+            ]
+            source_paths = []
+            target_filenames = set()
+            for filename in source_files:
+                source_path = filename
+                if not os.path.isabs(filename):
+                    if not source_staging_dir:
+                        raise PublishError(
+                            "Cannot attach representation without a staging "
+                            "directory: {}".format(filename)
+                        )
+                    source_path = os.path.join(source_staging_dir, filename)
+                if not os.path.isfile(source_path):
+                    raise PublishError(
+                        "Cannot attach representation because source file "
+                        "is missing: {}".format(source_path)
+                    )
+                source_paths.append(source_path)
+                target_filename = (
+                    os.path.basename(filename)
+                    if os.path.isabs(filename)
+                    else os.path.normpath(filename)
+                )
+                if target_filename in target_filenames:
+                    raise PublishError(
+                        "Cannot attach representation because multiple "
+                        "files have the same staging filename: {}".format(
+                            target_filename
+                        )
+                    )
+                target_filenames.add(target_filename)
 
-        # Delete representations on the reviewable instance itself
-        for repre in representations:
-            self.log.debug(
-                "Marking representation as deleted because it was "
-                f"attached to other instances instead: {repre}"
+            target_staging_dir = get_temp_dir(
+                project_name=project_name,
+                prefix="ay_attach_",
+                use_local_temp=True,
             )
-            repre.setdefault("tags", []).append("delete")
+            copied = copy.deepcopy(representation)
+            copied["stagingDir"] = target_staging_dir
+            copied["stagingDir_persistent"] = False
+            for repre_key, instance_key in (
+                ("reviewFrameStart", "frameStart"),
+                ("reviewFrameEnd", "frameEnd"),
+                ("reviewHandleStart", "handleStart"),
+                ("reviewHandleEnd", "handleEnd"),
+            ):
+                if (
+                    repre_key not in copied
+                    and instance_key in source_instance.data
+                ):
+                    copied[repre_key] = source_instance.data[instance_key]
+            source_instance.context.data.setdefault(
+                "cleanupFullPaths", []
+            ).append(target_staging_dir)
 
-        # Stop integrator from trying to integrate this instance
-        if attach_to:
-            instance.data["integrate"] = False
+            copied_files = []
+            for source_path, filename in zip(source_paths, source_files):
+                target_filename = (
+                    os.path.basename(filename)
+                    if os.path.isabs(filename)
+                    else os.path.normpath(filename)
+                )
+                target_path = os.path.abspath(
+                    os.path.join(target_staging_dir, target_filename)
+                )
+                target_root = os.path.abspath(target_staging_dir)
+                try:
+                    is_inside = os.path.commonpath(
+                        (target_root, target_path)
+                    ) == target_root
+                except ValueError:
+                    is_inside = False
+                if not is_inside:
+                    raise PublishError(
+                        "Attached filename escapes its staging directory: "
+                        "{}".format(filename)
+                    )
+                os.makedirs(os.path.dirname(target_path), exist_ok=True)
+                shutil.copy2(source_path, target_path)
+                copied_files.append(os.path.relpath(target_path, target_root))
 
-    def _attach_to_target(self, instance, target_id):
-        """Move prepared representations to their single target."""
-        target_instance = next(
-            (
-                _inst
-                for _inst in instance.context
-                if _inst.data.get("instance_id") == target_id
-            ),
-            None,
-        )
-        if target_instance is None:
-            self.log.warning(
-                "Attached instance id '%s' was not found in context.",
-                target_id,
-            )
-            return
+            if isinstance(files, tuple):
+                copied["files"] = tuple(copied_files)
+            elif isinstance(files, list):
+                copied["files"] = copied_files
+            else:
+                copied["files"] = copied_files[0]
 
-        representations = instance.data.get("representations", [])
-        self.log.info("Attaching prepared reviewable to %s", target_instance)
-        target_instance.data.setdefault("representations", []).extend(
-            copy.deepcopy(representations)
-        )
-        instance.data["integrate"] = False
+            if copied.get("sequence_file") and os.path.isabs(
+                copied["sequence_file"]
+            ):
+                copied["sequence_file"] = os.path.basename(
+                    copied["sequence_file"]
+                )
+            add_repre_files_for_cleanup(target_instance, copied)
+            copied_representations.append(copied)
+
+        return copied_representations
 
     @classmethod
     def get_attr_defs_for_instance(cls, create_context, instance):
-        # TODO: Check if instance is actually a 'reviewable'
-        # Filtering of instance, if needed, can be customized
         if not cls.instance_matches_plugin_families(instance):
             return []
 
@@ -148,17 +237,12 @@ class AttachReviewables(
         for other_instance in create_context.instances:
             if other_instance == instance:
                 continue
-
-            # Do not allow attaching to other reviewable instances
             if other_instance.product_base_type in cls.families:
                 continue
-
-            items.append(
-                {
-                    "label": other_instance.label,
-                    "value": str(other_instance.id),
-                }
-            )
+            items.append({
+                "label": other_instance.label,
+                "value": str(other_instance.id),
+            })
 
         return [
             EnumDef(

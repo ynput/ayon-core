@@ -25,8 +25,6 @@ class ExtractReviewSlate(publish.Extractor):
 
     label = "Review with Slate frame"
     order = pyblish.api.ExtractorOrder + 0.031
-    families = ["slate", "review"]
-    match = pyblish.api.Subset
 
     SUFFIX = "_slate"
 
@@ -35,8 +33,12 @@ class ExtractReviewSlate(publish.Extractor):
 
     def process(self, instance):
         inst_data = instance.data
-        if "representations" not in inst_data:
-            raise RuntimeError("Burnin needs already created mov to work on.")
+        representations = inst_data.get("representations") or []
+        if not representations:
+            self.log.debug(
+                "Instance does not have representations. Skipping."
+            )
+            return
 
         # get slates frame from upstream
         slates_data = inst_data.get("slateFrames")
@@ -61,7 +63,7 @@ class ExtractReviewSlate(publish.Extractor):
         fps = inst_data.get("fps")
         self.log.debug("fps {} ".format(fps))
 
-        for idx, repre in enumerate(inst_data["representations"]):
+        for idx, repre in enumerate(representations):
             self.log.debug("repre ({}): `{}`".format(idx + 1, repre))
 
             p_tags = repre.get("tags", [])
@@ -173,12 +175,17 @@ class ExtractReviewSlate(publish.Extractor):
                 "-frames:v", "1",
             ])
 
-            # add timecode from source to the slate, substract one frame
+            # add timecode from source to the slate, subtract one frame
             offset_timecode = ""
             if input_timecode:
+                timecode_fps = repre.get("fps") or fps or input_frame_rate
+                if isinstance(timecode_fps, str) and "/" in timecode_fps:
+                    numerator, denominator = timecode_fps.split("/", 1)
+                    timecode_fps = float(numerator) / float(denominator)
+                timecode_fps = float(timecode_fps or 24)
                 offset_timecode = self._tc_offset(
                     str(input_timecode),
-                    framerate=fps,
+                    framerate=timecode_fps,
                     frame_offset=-1
                 )
                 self.log.debug("Slate Timecode: `{}`".format(
@@ -218,7 +225,7 @@ class ExtractReviewSlate(publish.Extractor):
                     height_scale = to_height
                     height_half_pad = 0
                 else:
-                    self.log.debug("heigher then delivery")
+                    self.log.debug("higher then delivery")
                     width_scale = to_width
                     width_half_pad = 0
                     height_scale = int(slate_height * scale_factor_by_width)
@@ -301,7 +308,7 @@ class ExtractReviewSlate(publish.Extractor):
                 slate_v_path = slate_silent_path
 
             # concat slate and videos together with concat filter
-            # this will reencode the output
+        # this will re-encode the output
             if input_audio:
                 fmap = [
                     "-filter_complex",
@@ -566,7 +573,7 @@ class ExtractReviewSlate(publish.Extractor):
 
     def add_video_filter_args(self, args, inserting_arg):
         """
-        Fixing video filter argumets to be one long string
+        Fixing video filter arguments to be one long string
 
         Args:
             args (list): list of string arguments

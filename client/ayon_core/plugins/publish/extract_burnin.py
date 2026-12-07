@@ -24,10 +24,6 @@ from ayon_core.pipeline.publish.lib import (
     get_default_reviewable_layers,
     get_file_collections,
 )
-from ayon_core.plugins.publish.prepare_attach_reviewables import (
-    ATTACH_TARGET_ID_KEY,
-    get_target_version,
-)
 
 
 class ExtractBurnin(publish.Extractor):
@@ -42,7 +38,6 @@ class ExtractBurnin(publish.Extractor):
     label = "Extract burnins"
     order = pyblish.api.ExtractorOrder + 0.03
 
-    families = ["review", "burnin"]
     settings_category = "core"
 
     optional = True
@@ -199,13 +194,6 @@ class ExtractBurnin(publish.Extractor):
             return
 
         burnin_options = self._get_burnin_options()
-        target_instance = self._get_attached_target(instance)
-        target_version = None
-        if target_instance is not None:
-            target_version = get_target_version(target_instance)
-
-        # Prepare basic data for processing
-        _burnin_data, _temp_data = self.prepare_basic_data(instance)
 
         anatomy = instance.context.data["anatomy"]
         scriptpath = self.burnin_script_path()
@@ -215,9 +203,9 @@ class ExtractBurnin(publish.Extractor):
         # Args that will execute the script
         executable_args = ["run", scriptpath]
         for repre, repre_burnin_defs in burnins_per_repres:
-            # Create copy of `_burnin_data` and `_temp_data` for repre.
-            burnin_data = copy.deepcopy(_burnin_data)
-            temp_data = copy.deepcopy(_temp_data)
+            burnin_data, temp_data = self.prepare_basic_data(
+                instance, repre
+            )
 
             # Prepare representation based data.
             self.prepare_repre_data(instance, repre, burnin_data, temp_data)
@@ -283,9 +271,6 @@ class ExtractBurnin(publish.Extractor):
 
             # Add data members.
             burnin_data.update(instance.data.get("burninDataMembers", {}))
-            if target_version is not None:
-                burnin_data["version"] = int(target_version)
-
             # Add source camera name to burnin data
             camera_name = repre.get("camera_name")
             if camera_name:
@@ -469,11 +454,12 @@ class ExtractBurnin(publish.Extractor):
 
         return burnin_options
 
-    def prepare_basic_data(self, instance):
+    def prepare_basic_data(self, instance, repre=None):
         """Pick data from instance for processing and for burnin strings.
 
         Args:
             instance (Instance): Currently processed instance.
+            repre (dict): Representation currently being processed.
 
         Returns:
             tuple: `(burnin_data, temp_data)` - `burnin_data` contain data for
@@ -487,13 +473,9 @@ class ExtractBurnin(publish.Extractor):
         if version is None:
             version = context.data.get("version")
 
-        target_instance = self._get_attached_target(instance)
-        if target_instance is not None:
-            target_version = get_target_version(target_instance)
-            if target_version is not None:
-                version = target_version
-
-        frame_start = instance.data.get("frameStart")
+        frame_start = (repre or {}).get("reviewFrameStart")
+        if frame_start is None:
+            frame_start = instance.data.get("frameStart")
         if frame_start is None:
             self.log.warning(
                 "Key \"frameStart\" is not set. Setting to \"0\"."
@@ -501,7 +483,9 @@ class ExtractBurnin(publish.Extractor):
             frame_start = 0
         frame_start = int(frame_start)
 
-        frame_end = instance.data.get("frameEnd")
+        frame_end = (repre or {}).get("reviewFrameEnd")
+        if frame_end is None:
+            frame_end = instance.data.get("frameEnd")
         if frame_end is None:
             self.log.warning(
                 "Key \"frameEnd\" is not set. Setting to \"1\"."
@@ -509,11 +493,15 @@ class ExtractBurnin(publish.Extractor):
             frame_end = 1
         frame_end = int(frame_end)
 
-        handle_start = instance.data.get("handleStart")
+        handle_start = (repre or {}).get("reviewHandleStart")
+        if handle_start is None:
+            handle_start = instance.data.get("handleStart")
         if handle_start is None:
             handle_start = context.data.get("handleStart") or 0
 
-        handle_end = instance.data.get("handleEnd")
+        handle_end = (repre or {}).get("reviewHandleEnd")
+        if handle_end is None:
+            handle_end = instance.data.get("handleEnd")
         if handle_end is None:
             handle_end = context.data.get("handleEnd") or 0
 
@@ -552,20 +540,6 @@ class ExtractBurnin(publish.Extractor):
         )
 
         return burnin_data, temp_data
-
-    def _get_attached_target(self, instance):
-        target_id = instance.data.get(ATTACH_TARGET_ID_KEY)
-        if not target_id:
-            return None
-
-        return next(
-            (
-                candidate
-                for candidate in instance.context
-                if candidate.data.get("instance_id") == target_id
-            ),
-            None,
-        )
 
     def repres_is_valid(self, repre):
         """Validation if representation should be processed.
@@ -748,10 +722,7 @@ class ExtractBurnin(publish.Extractor):
         burnin_slate_frame_start = burnin_frame_start
 
         # Move frame start by 1 frame when slate is used.
-        if (
-            "slate" in instance.data["families"]
-            and "slate-frame" in repre["tags"]
-        ):
+        if "slate-frame" in repre["tags"]:
             burnin_slate_frame_start -= 1
 
         self.log.debug("burnin_slate_frame_start: {}".format(

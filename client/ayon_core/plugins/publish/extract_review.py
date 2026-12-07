@@ -167,7 +167,7 @@ def frame_to_timecode(frame: int, fps: float) -> str:
 
 
 class ExtractReview(pyblish.api.InstancePlugin):
-    """Extracting Reviewable medias
+    """Extracting Reviewable media
 
     Compulsory attribute of representation is tags list with "review",
     otherwise the representation is ignored.
@@ -646,6 +646,10 @@ class ExtractReview(pyblish.api.InstancePlugin):
                 os.unlink(filepath)
 
             new_repre.update({
+                "reviewFrameStart": temp_data.frame_start,
+                "reviewFrameEnd": temp_data.frame_end,
+                "reviewHandleStart": temp_data.handle_start,
+                "reviewHandleEnd": temp_data.handle_end,
                 "fps": temp_data.fps,
                 "name": "{}_{}".format(output_name, output_ext),
                 "outputName": output_name,
@@ -1562,7 +1566,7 @@ class ExtractReview(pyblish.api.InstancePlugin):
         reformat_in_baking = (
             "reformatted" in new_repre["tags"]
             # Backwards compatibility
-            or "reformated" in new_repre["tags"]
+            or "reformated" in new_repre["tags"]  # codespell:ignore
         )
         self.log.debug("reformat_in_baking: `{}`".format(reformat_in_baking))
 
