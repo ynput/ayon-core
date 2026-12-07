@@ -858,7 +858,8 @@ class BrowserTable(AYContainer):
         Statuses and tags carry their colour, so they show as pills.
 
         Returns:
-            Mapping of filter key to its values, sorted for display.
+            Mapping of filter key to its values. Statuses and task types
+                keep the project's order, like the web filters.
         """
         by_name = self._controller.project_info.get("by_name", {})
         statuses = self._controller.project_info.get("statuses", [])
@@ -881,7 +882,7 @@ class BrowserTable(AYContainer):
                 key = status_scopes.get(scope)
                 if key is not None:
                     status_values[key].append(status["name"])
-        all_status_names = sorted(by_name.get("statuses", {}))
+        all_status_names = list(by_name.get("statuses", {}))
         for key, values in status_values.items():
             if not values:
                 status_values[key] = all_status_names
@@ -902,12 +903,12 @@ class BrowserTable(AYContainer):
                         color=statuses_by_name.get(name, {}).get("color"),
                         filled=True,
                     )
-                    for name in sorted(values)
+                    for name in values
                 ]
                 for key, values in status_values.items()
             },
             "productType": sorted(by_name.get("productTypes", {})),
-            "taskType": sorted(by_name.get("taskTypes", {})),
+            "taskType": list(by_name.get("taskTypes", {})),
             "tags": tags,
             "taskTags": tags,
             "representationTags": tags,
