@@ -5,7 +5,7 @@ import uuid
 import typing
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional, Any
+from typing import Optional, Any, Set
 
 import ayon_api
 from ayon_api.operations import OperationsSession
@@ -182,7 +182,7 @@ def get_last_published_workfile_representation(
     project_name: str,
     folder_id: str,
     task_id: str,
-    extensions: Optional[typing.Iterable[str]] = None,
+    extensions: Set[str],
     anatomy: Optional["Anatomy"] = None,
     project_settings: Optional[dict[str, Any]] = None,
 ) -> Optional[dict[str, Any]]:
@@ -192,7 +192,7 @@ def get_last_published_workfile_representation(
         project_name (str): Project name.
         folder_id (str): Folder id.
         task_id (str): Task id (used to filter published versions).
-        extensions (Optional[Iterable[str]]): Allowed workfile extensions.
+        extensions (Set[str]): Allowed workfile extensions.
             If None, first representation with an existing path is used.
         anatomy (Optional[Anatomy]): Project anatomy. Resolved from
             project_name if not provided.
@@ -202,9 +202,6 @@ def get_last_published_workfile_representation(
     Returns:
         Optional[dict[str, Any]]: Representation entity, or None.
     """
-    if not extensions:
-        return None
-
     if anatomy is None:
         from ayon_core.pipeline import Anatomy
         anatomy = Anatomy(project_name)
