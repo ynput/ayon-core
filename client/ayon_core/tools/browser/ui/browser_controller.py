@@ -3272,8 +3272,8 @@ class BrowserWidgetController(QtCore.QObject):
         frontend's Products page. Columns products cannot be sorted by
         fall back to the product path, ascending. Sorted by creation or
         update time, the rows follow the latest version of their
-        products, the time of the product itself does not change when
-        versions are published.
+        products. Servers that can't sort products by it return the
+        times with the products and the rows are sorted here.
 
         Args:
             group_counts: Version count per product ID, or ``None``.
@@ -3287,11 +3287,16 @@ class BrowserWidgetController(QtCore.QObject):
         query_filters = self._get_query_filters()
         all_edges: list[dict[str, Any]] = []
         cursor: str | None = None
-        sort_by_latest_version = sort_by in ("createdAt", "updatedAt")
         product_sort_by = get_product_sort_by(sort_by)
+        # TODO: Backwards compatibility for AYON server < 1.17.10.
+        #   Remove this once 1.17.10 is the minimum supported server.
+        sort_by_latest_version = (
+            product_sort_by is None and sort_by in ("createdAt", "updatedAt")
+        )
+        products_descending = descending
         if product_sort_by is None:
             product_sort_by = "path"
-            descending = False
+            products_descending = False
 
         for _page in range(_MAX_GROUP_PAGES):
             edges, page_info = self._get_products_page(
@@ -3300,7 +3305,7 @@ class BrowserWidgetController(QtCore.QObject):
                 page_size=1000,
                 cursor=cursor,
                 sort_by=product_sort_by,
-                descending=descending,
+                descending=products_descending,
                 folder_ids=folder_ids,
                 product_filter=query_filters["product_filter"],
                 version_filter=(
@@ -3322,7 +3327,9 @@ class BrowserWidgetController(QtCore.QObject):
             all_edges.extend(edges)
 
             # See _page_cursor: descending pages continue from endCursor.
-            has_more, cursor = self._page_cursor(page_info, descending)
+            has_more, cursor = self._page_cursor(
+                page_info, products_descending
+            )
             if not has_more:
                 break
             if not cursor:
@@ -3356,14 +3363,6 @@ class BrowserWidgetController(QtCore.QObject):
                 if group_counts.get(item[0], 0) > 0
             ]
 
-        # Products of the same name in different folders share one group,
-        #   represented by the first of them in the sort order.
-        product_data_by_name: dict[
-            str, list[tuple[str, str, str, str, dict[str, Any]]]
-        ] = {}
-        for item in unique_product_data:
-            product_data_by_name.setdefault(item[1], []).append(item)
-
         if sort_by_latest_version:
             latest_version_times: dict[str, str] = {}
             for edge in all_edges:
@@ -3375,12 +3374,28 @@ class BrowserWidgetController(QtCore.QObject):
                 )
             # Timestamps of one field share the format, so they sort as
             #   strings.
+            unique_product_data.sort(
+                key=lambda item: latest_version_times[item[0]],
+                reverse=descending,
+            )
+
+        # Products of the same name in different folders share one group,
+        #   represented by the first of them in the sort order.
+        product_data_by_name: dict[
+            str, list[tuple[str, str, str, str, dict[str, Any]]]
+        ] = {}
+        for item in unique_product_data:
+            product_data_by_name.setdefault(item[1], []).append(item)
+
+        if sort_by in ("createdAt", "updatedAt") and not descending:
+            # A group sorts by the time of its newest product, its last
+            #   product in ascending order.
+            positions = {
+                item[0]: idx for idx, item in enumerate(unique_product_data)
+            }
             product_data_by_name = dict(sorted(
                 product_data_by_name.items(),
-                key=lambda name_items: max(
-                    latest_version_times[item[0]] for item in name_items[1]
-                ),
-                reverse=descending,
+                key=lambda name_items: positions[name_items[1][-1][0]],
             ))
 
         self._product_ids_by_group_name = {

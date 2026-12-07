@@ -20,6 +20,8 @@ servers lack, and the Browser does without on them:
   scrubbed on hover.
 - Up to 1.17.4: the ``contains`` filter operator, so typed text is
   matched with an escaped ``like`` pattern instead.
+- Up to 1.17.9: sorting products by the time of their latest version,
+  so the Browser sorts the Group By Product rows by it itself.
 
 Server 1.14 and older can't be supported the same way: they lack more
 than optional arguments, e.g. filtering by product base type (1.15.0),
@@ -81,6 +83,12 @@ _PRODUCTS_SORT_OPTIONS: dict[tuple[int, int, int], frozenset[str]] = {
     # TODO: Backwards compatibility for AYON server < 1.15.5.
     #   Merge into the above once 1.15.5 is the minimum supported server.
     (1, 15, 5): frozenset({"version"}),
+    # TODO: Backwards compatibility for AYON server < 1.17.10.
+    #   Merge into the above once 1.17.10 is the minimum supported server.
+    (1, 17, 10): frozenset({
+        "latestVersionCreatedAt",
+        "latestVersionUpdatedAt",
+    }),
 }
 
 

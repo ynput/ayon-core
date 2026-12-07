@@ -314,7 +314,11 @@ def test_get_product_sort_by() -> None:
     assert get_product_sort_by(None, options) is None
     assert get_product_sort_by("path", options) == "path"
     assert get_product_sort_by("productName", options) == "name"
-    assert get_product_sort_by("createdAt", options) == "createdAt"
+    # Products sort by their latest version, older servers can't.
+    assert get_product_sort_by("createdAt", options) is None
+    assert get_product_sort_by(
+        "createdAt", options | {"latestVersionCreatedAt"}
+    ) == "latestVersionCreatedAt"
     assert get_product_sort_by("attrib.fps", options) == "attrib.fps"
     # Versions only, the products resolver does not list them.
     assert get_product_sort_by("author", options) is None
@@ -449,7 +453,7 @@ class LatestVersionProductsStub(ProductGroupsStub):
 def test_product_group_headers_sort_by_latest_version_time(
     monkeypatch, sort_by: str, descending: bool
 ) -> None:
-    """Sorted by time, product rows follow their newest version."""
+    """Sorted by time on older servers, product rows are sorted here."""
     monkeypatch.setattr(
         browser_queries,
         "get_server_products_sort_options",
@@ -465,7 +469,9 @@ def test_product_group_headers_sort_by_latest_version_time(
     if descending:
         expected.reverse()
     assert [row["id"] for row in rows] == expected
-    assert controller.calls[0]["with_latest_version"] is True
+    call = controller.calls[0]
+    assert (call["sort_by"], call["descending"]) == ("path", False)
+    assert call["with_latest_version"] is True
 
 
 @pytest.mark.unit
@@ -477,7 +483,7 @@ def test_product_group_headers_follow_table_sort(
     monkeypatch.setattr(
         browser_queries,
         "get_server_products_sort_options",
-        lambda: frozenset({"createdAt", "path"}),
+        lambda: frozenset({"createdAt", "path", "latestVersionCreatedAt"}),
     )
     controller = ProductGroupsStub()
 
@@ -487,11 +493,16 @@ def test_product_group_headers_follow_table_sort(
 
     assert [row["id"] for row in rows] == ["product_1", "product_2"]
     assert [
-        (call["sort_by"], call["descending"], call["cursor"])
+        (
+            call["sort_by"],
+            call["descending"],
+            call["cursor"],
+            call["with_latest_version"],
+        )
         for call in controller.calls
     ] == [
-        ("createdAt", descending, None),
-        ("createdAt", descending, "end_1"),
+        ("latestVersionCreatedAt", descending, None, False),
+        ("latestVersionCreatedAt", descending, "end_1", False),
     ]
 
 
@@ -541,6 +552,23 @@ def test_product_group_headers_merge_same_names(monkeypatch) -> None:
         "renderMain": ["a_render", "b_render"],
         "modelMain": ["a_model"],
     }
+
+
+@pytest.mark.unit
+def test_product_group_headers_sort_same_names_by_newest(monkeypatch) -> None:
+    """Sorted by time, a shared header sorts by its newest product."""
+    monkeypatch.setattr(
+        browser_queries,
+        "get_server_products_sort_options",
+        lambda: frozenset({"path", "latestVersionCreatedAt"}),
+    )
+    controller = SameNameProductsStub()
+    controller._selected_folder_ids = ["folder_a", "folder_b"]
+
+    # The server lists the products by time, b_render is the newest.
+    rows = controller._fetch_product_group_headers(None, "createdAt", False)
+
+    assert [row["id"] for row in rows] == ["modelMain", "renderMain"]
 
 
 @pytest.mark.unit

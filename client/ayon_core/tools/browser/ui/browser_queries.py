@@ -535,9 +535,12 @@ def get_sort_by(
 
 
 #: Version ``sortBy`` values that the products resolver names
-#: differently.
+#: differently. Products sort by the times of their latest version, their
+#: own times do not change when versions are published.
 VERSION_TO_PRODUCT_SORT_BY: dict[str, str] = {
     "productName": "name",
+    "createdAt": "latestVersionCreatedAt",
+    "updatedAt": "latestVersionUpdatedAt",
 }
 
 
