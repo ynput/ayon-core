@@ -50,7 +50,7 @@ class CollectSceneVersion(pyblish.api.ContextPlugin):
                 "Unable to collect scene version because the filename does"
                 f" not contain a version number: {filename}"
             )
-            context.data["sceneVersionMissing"] = True
+            context.data["workfileVersionMissing"] = True
             return
 
         context.data['version'] = int(version)
