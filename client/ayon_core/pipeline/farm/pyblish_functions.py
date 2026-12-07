@@ -31,6 +31,11 @@ if typing.TYPE_CHECKING:
 
 log = Logger.get_logger(__name__)
 
+# Families always transferred from the source instance to farm instances,
+#   so a decision made on the source instance (e.g. by the ftrack addon's
+#   'Collect Ftrack Family') is kept.
+_FORCED_FAMILIES_TRANSFER = ["ftrack"]
+
 
 @attr.s
 class TimeData(object):
@@ -228,7 +233,8 @@ def create_skeleton_instance(
         instance (pyblish.api.Instance): Original instance to
             be used as a source of data.
         families_transfer (list): List of family names to transfer
-            from the original instance to the skeleton.
+            from the original instance to the skeleton. 'ftrack' is
+            always transferred.
         instance_transfer (dict): Dict with keys as families and
             values as a list of property names to transfer to the
             new skeleton.
@@ -357,9 +363,10 @@ def create_skeleton_instance(
         instance_skeleton_data["version"] = instance_version
 
     # transfer specific families from original instance to new render
-    for item in families_transfer:
-        if item in instance.data.get("families", []):
-            instance_skeleton_data["families"] += [item]
+    source_families = instance.data.get("families", [])
+    for item in [*families_transfer, *_FORCED_FAMILIES_TRANSFER]:
+        if item in source_families and item not in families:
+            families.append(item)
 
     slate_representation_ext = instance.data.get(
         "slateRepresentationExt")
@@ -1290,6 +1297,10 @@ def create_skeleton_instance_cache(instance):
     # validating expected and rendered files
     # during publishing job.
     families = ["render", product_base_type]
+    source_families = instance.data.get("families", [])
+    for item in _FORCED_FAMILIES_TRANSFER:
+        if item in source_families and item not in families:
+            families.append(item)
 
     instance_skeleton_data = {
         "productName": data["productName"],
