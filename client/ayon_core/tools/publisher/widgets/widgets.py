@@ -209,7 +209,7 @@ class CreateBtn(AYButton):
             parent=parent,
             variant=AYButton.Variants.Filled,
             icon="add",
-            tooltip="Create new product/s",
+            tooltip="Create new product(s)",
         )
 
 
