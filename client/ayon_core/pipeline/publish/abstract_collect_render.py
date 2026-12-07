@@ -9,6 +9,8 @@ from abc import abstractmethod
 import attr
 import pyblish.api
 
+from ayon_core.lib import get_ayon_username
+
 from .publish_plugins import AbstractMetaContextPlugin
 
 
@@ -125,9 +127,14 @@ class RenderInstance(object):
 class AbstractCollectRender(
     pyblish.api.ContextPlugin, metaclass=AbstractMetaContextPlugin
 ):
-    """Gather all publishable render layers from renderSetup."""
+    """Gather all publishable render layers from renderSetup.
 
-    order = pyblish.api.CollectorOrder + 0.01
+    Runs after 'CollectContextEntities' and 'CollectSceneVersion' and
+    before 'CollectInstanceEntities', so instances created or changed
+    here are processed by all other instance collectors.
+    """
+
+    order = pyblish.api.CollectorOrder - 0.42
     label = "Collect Render"
     sync_workfile_version = False
 
@@ -207,7 +214,7 @@ class AbstractCollectRender(
                 "frameEndHandle": frame_end_handle,
                 "byFrameStep": int(render_instance.frameStep),
 
-                "author": context.data["user"],
+                "author": get_ayon_username(),
                 # Add source to allow tracing back to the scene from
                 # which was submitted originally
                 "expectedFiles": exp_files,
