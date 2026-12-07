@@ -308,7 +308,7 @@ class ExtractReviewSlate(publish.Extractor):
                 slate_v_path = slate_silent_path
 
             # concat slate and videos together with concat filter
-        # this will re-encode the output
+            # this will re-encode the output
             if input_audio:
                 fmap = [
                     "-filter_complex",
