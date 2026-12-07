@@ -73,7 +73,7 @@ class SidePanelWidget(AYContainer):
 
         # ── Note/Comment section reused for both ────────────
         self._note_label = AYLabel(
-            "Artist Note", rel_text_size=1, parent=self
+            "Artist note", rel_text_size=1, parent=self
         )
         self.add_widget(self._note_label)
 
@@ -132,7 +132,7 @@ class SidePanelWidget(AYContainer):
     def set_published_mode(self, published_mode: bool) -> None:
         """Change published mode.
 
-        In published mode we replace  "Artist Note" with "Comment"
+        In published mode we replace  "Artist note" with "Comment"
         , make it not editable and hides save button. viceversa
         when published mode false
 
@@ -141,7 +141,7 @@ class SidePanelWidget(AYContainer):
         """
         self._published_mode = published_mode
         self._note_label.setText(
-            "Comment" if published_mode else "Artist Note"
+            "Comment" if published_mode else "Artist note"
         )
         self._btn_description_save.setVisible(not published_mode)
         self._description_input.setReadOnly(published_mode)

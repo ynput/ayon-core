@@ -55,7 +55,7 @@ class SaveAsDialog(QtWidgets.QDialog):
         description=None,
     ):
         super(SaveAsDialog, self).__init__(parent=parent)
-        self.setWindowTitle("Save Workfile As")
+        self.setWindowTitle("Save workfile as")
         self.setMinimumWidth(330)
 
         self._controller = controller
@@ -100,7 +100,7 @@ class SaveAsDialog(QtWidgets.QDialog):
 
         # Last version checkbox
         last_version_check = AYCheckBox(
-            "Next Available Version", parent=surface,
+            "Next available version", parent=surface,
         )
         last_version_check.setChecked(True)
         last_version_check.setSizePolicy(
@@ -167,7 +167,7 @@ class SaveAsDialog(QtWidgets.QDialog):
         subversion_label = AYLabel("Subversion:", parent=surface)
         extension_label = AYLabel("Extension:", parent=surface)
         preview_label = AYLabel("Preview:", parent=surface)
-        description_label = AYLabel("Artist Note:", parent=surface)
+        description_label = AYLabel("Artist note:", parent=surface)
 
         # Hint shown when the save switches the context of the host. The
         # message is intentionally short and constant so it is not elided;

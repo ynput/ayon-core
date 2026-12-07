@@ -42,9 +42,9 @@ class PublishedFilesModel(QtGui.QStandardItemModel):
     columns = [
         "Name",
         "Author",
-        "Date Modified",
+        "Date modified",
     ]
-    date_modified_col = columns.index("Date Modified")
+    date_modified_col = columns.index("Date modified")
 
     def __init__(self, controller):
         super(PublishedFilesModel, self).__init__()

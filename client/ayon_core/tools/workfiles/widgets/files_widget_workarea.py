@@ -37,9 +37,9 @@ class WorkAreaFilesModel(QtGui.QStandardItemModel):
     columns = [
         "Name",
         "Author",
-        "Date Modified",
+        "Date modified",
     ]
-    date_modified_col = columns.index("Date Modified")
+    date_modified_col = columns.index("Date modified")
 
     def __init__(self, controller):
         super(WorkAreaFilesModel, self).__init__()
@@ -127,7 +127,7 @@ class WorkAreaFilesModel(QtGui.QStandardItemModel):
 
     def _get_empty_root_item(self):
         if self._empty_root_item is None:
-            message = "Work Area is empty.."
+            message = "Work area is empty"
             item = QtGui.QStandardItem(message)
             icon = qtawesome.icon(
                 "fa.exclamation-circle",

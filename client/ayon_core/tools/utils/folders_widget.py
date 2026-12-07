@@ -1372,7 +1372,7 @@ class FoldersFiltersWidget(QtWidgets.QWidget):
         # TODO: fix the focus/unfoucs text color when click out of window
         # text changing to black which looking odd fix this at all AYLineEdit
         folders_filter_input = AYLineEdit(
-            placeholder="Folder name filter...",
+            placeholder="Filter folders...",
             variant=AYLineEdit.Variants.Search_Field,
             parent=self,
         )
