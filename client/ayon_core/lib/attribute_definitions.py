@@ -1189,7 +1189,9 @@ class FileDef(AbstractAttrDef):
             dict_items = []
             for item in value:
                 if isinstance(item, str):
-                    string_paths.append(item.strip())
+                    item = item.strip()
+                    if item:
+                        string_paths.append(item)
                 elif isinstance(item, dict):
                     try:
                         FileDefItem.from_dict(item)
