@@ -80,7 +80,7 @@ class ValidateSceneVersion(pyblish.api.ContextPlugin):
     actions = [SaveByVersionUpAction, ShowWorkfilesAction]
 
     def process(self, context):
-        if not context.data.get("sceneVersionMissing"):
+        if not context.data.get("workfileVersionMissing"):
             return
 
         filename = os.path.basename(context.data["currentFile"])
