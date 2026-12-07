@@ -1562,11 +1562,11 @@ class ExtractReview(pyblish.api.InstancePlugin):
         """
         filters = []
 
-        # if reformat input video file is already reforamted from upstream
+        # if reformat input video file is already reformatted from upstream
         reformat_in_baking = (
             "reformatted" in new_repre["tags"]
             # Backwards compatibility
-            or "reformated" in new_repre["tags"]  # codespell:ignore
+            or "reformated" in new_repre["tags"]
         )
         self.log.debug("reformat_in_baking: `{}`".format(reformat_in_baking))
 

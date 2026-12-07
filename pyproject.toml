@@ -57,7 +57,7 @@ test = [
 
 [tool.codespell]
 # Ignore words that are not in the dictionary.
-ignore-words-list = "ayon,ynput,parms,parm,hda,developpement"
+ignore-words-list = "ayon,ynput,parms,parm,hda,developpement,reformated"
 
 # Ignore lines that contain this regex. This is hack for missing inline ignore.
 # Remove with next codespell release (>2.2.6)
