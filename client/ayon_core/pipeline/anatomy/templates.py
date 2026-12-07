@@ -529,7 +529,7 @@ class AnatomyTemplates:
                     root_key += "[{}]".format(key)
 
             root_key = "{" + root_key + "}"
-            output = output.replace(str(used_value), root_key)
+            output = output.replace(str(used_value), root_key, 1)
 
         # Make sure rootless path is with forward slashes
         if _IS_WINDOWS:
