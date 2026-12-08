@@ -193,6 +193,10 @@ def usd_contribution_layer_types():
     ]
 
 
+def usd_default_contribution_layer_types():
+    return ["asset", "shot"]
+
+
 class ContributionLayersModel(BaseSettingsModel):
     _layout = "compact"
     name: str = SettingsField(
@@ -204,7 +208,7 @@ class ContributionLayersModel(BaseSettingsModel):
         # because lists are mutable. However, the frontend can't interpret
         # the callable. It will fail to apply it as the default. Specifying
         # this default directly did not show any ill side effects.
-        default=["asset", "shot"],
+        default_factory=usd_default_contribution_layer_types,
         title="Scope",
         min_items=1,
         enum_resolver=usd_contribution_layer_types)
