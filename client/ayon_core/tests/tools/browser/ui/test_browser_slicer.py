@@ -195,7 +195,7 @@ def test_task_rows_show_their_task_types_and_shared_status(qtbot):
 
     assert animation[0].text() == "animation (Animation, Layout)"
     assert lighting[0].text() == "lighting (Lighting)"
-    assert no_task[0].text() == "No Task"
+    assert no_task[0].text() == "No task"
     assert animation[1].toolTip() == "Done"
     assert not animation[1].icon().isNull()
     assert lighting[1].icon().isNull()

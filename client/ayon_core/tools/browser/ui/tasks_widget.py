@@ -444,7 +444,7 @@ class BrowserTasksWidget(QtWidgets.QWidget):
         icon = get_qt_icon(
             MaterialSymbolsIcon("indeterminate_check_box", color=dim_color)
         )
-        name_item = QtGui.QStandardItem(icon, "No Task")
+        name_item = QtGui.QStandardItem(icon, "No task")
         name_item.setData(
             {"ids": [], "name": NO_VALUE},
             TASK_DATA_ROLE,
