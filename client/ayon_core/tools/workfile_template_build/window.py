@@ -1,4 +1,7 @@
-import os
+from __future__ import annotations
+
+import typing
+from typing import Any, Optional
 
 from qtpy import QtWidgets
 
@@ -6,29 +9,44 @@ from ayon_core import style
 from ayon_core.lib import Logger
 from ayon_core.tools.attribute_defs import AttributeDefinitionsWidget
 
+from .control import TemplateBuildController
+
+if typing.TYPE_CHECKING:
+    from .abstract import AbstractTemplateBuildController
+
 
 class WorkfileBuildPlaceholderDialog(QtWidgets.QDialog):
-    def __init__(self, host, builder, parent=None):
-        super(WorkfileBuildPlaceholderDialog, self).__init__(parent)
+    """Dialog to create or update placeholders of workfile template.
+
+    Args:
+        host (Any): Host integration, used if controller is not passed.
+        builder (Any): Template builder, used if controller is not passed.
+        parent (Optional[QtWidgets.QWidget]): Parent widget.
+        controller (Optional[AbstractTemplateBuildController]): Controller,
+            e.g. controller communicating with host via IPC.
+
+    """
+    def __init__(
+        self,
+        host: Any = None,
+        builder: Any = None,
+        parent: Optional[QtWidgets.QWidget] = None,
+        controller: Optional[AbstractTemplateBuildController] = None,
+    ) -> None:
+        super().__init__(parent)
         self.setWindowTitle("Workfile Placeholder Manager")
+
+        if controller is None:
+            controller = TemplateBuildController(host, builder)
+        self._controller = controller
 
         self._log = None
 
         self._first_show = True
         self._first_refreshed = False
 
-        self._builder = builder
-        self._host = host
-        # Mode can be 0 (create) or 1 (update)
-        # TODO write it a little bit better
-        self._mode = 0
-        self._update_item = None
+        self._update_mode = False
         self._last_selected_plugin = None
-
-        host_name = getattr(self._host, "name", None)
-        if not host_name:
-            host_name = os.getenv("AYON_HOST_NAME") or "NA"
-        self._host_name = host_name
 
         plugins_combo = QtWidgets.QComboBox(self)
 
@@ -82,6 +100,7 @@ class WorkfileBuildPlaceholderDialog(QtWidgets.QDialog):
         return self._log
 
     def _clear_content_widget(self):
+        self._attr_defs_widget = None
         while self._content_layout.count() > 0:
             item = self._content_layout.takeAt(0)
             widget = item.widget()
@@ -94,104 +113,102 @@ class WorkfileBuildPlaceholderDialog(QtWidgets.QDialog):
         self._content_layout.addWidget(msg_label, 0)
         self._content_layout.addStretch(1)
 
+    def _get_host_label(self) -> str:
+        return self._controller.get_host_name() or "NA"
+
     def refresh(self):
+        """Refresh content based on mode and state of controller."""
         self._first_refreshed = True
+        self._update_mode = self._controller.is_update_mode()
 
         self._clear_content_widget()
 
-        if not self._builder:
+        if not self._controller.is_builder_available():
             self._add_message_to_content((
                 "Host \"{}\" does not have implemented logic"
                 " for template workfile build."
-            ).format(self._host_name))
-            self._update_ui_visibility()
+            ).format(self._get_host_label()))
+            self._update_ui_visibility(False)
             return
 
-        placeholder_plugins = self._builder.placeholder_plugins
-
-        if self._mode == 1:
-            self._last_selected_plugin
-            plugin = self._builder.placeholder_plugins.get(
-                self._last_selected_plugin
-            )
+        if self._update_mode:
+            update_info = self._controller.get_update_item_info()
+            if update_info is None:
+                self._add_message_to_content((
+                    "Nothing to update."
+                    " (You maybe don't have selected placeholder.)"
+                ))
+                self._update_ui_visibility(False)
+                return
             self._create_option_widgets(
-                plugin, self._update_item.to_dict()
+                update_info["plugin_identifier"], update_info["data"]
             )
-            self._update_ui_visibility()
+            self._update_ui_visibility(True)
             return
 
-        if not placeholder_plugins:
+        plugin_items = self._controller.get_placeholder_plugin_items()
+        if not plugin_items:
             self._add_message_to_content((
                 "Host \"{}\" does not have implemented plugins"
                 " for template workfile build."
-            ).format(self._host_name))
-            self._update_ui_visibility()
+            ).format(self._get_host_label()))
+            self._update_ui_visibility(False)
             return
 
         last_selected_plugin = self._last_selected_plugin
         self._last_selected_plugin = None
+        self._plugins_combo.blockSignals(True)
         self._plugins_combo.clear()
-        for identifier, plugin in placeholder_plugins.items():
-            label = plugin.label or identifier
-            self._plugins_combo.addItem(label, identifier)
+        for item in plugin_items:
+            self._plugins_combo.addItem(item["label"], item["identifier"])
 
         index = self._plugins_combo.findData(last_selected_plugin)
         if index < 0:
             index = 0
         self._plugins_combo.setCurrentIndex(index)
+        self._plugins_combo.blockSignals(False)
         self._on_plugin_change()
 
-        self._update_ui_visibility()
+        self._update_ui_visibility(True)
 
     def set_create_mode(self):
-        if self._mode == 0:
-            return
-
-        self._mode = 0
-        self._update_item = None
+        """Create new placeholders, controller must support modes."""
+        self._controller.set_create_mode()
         self.refresh()
 
     def set_update_mode(self, update_item):
-        if self._mode == 1:
-            return
+        """Update a placeholder, controller must support modes.
 
-        self._mode = 1
-        self._update_item = update_item
-        if update_item:
-            self._last_selected_plugin = update_item.plugin.identifier
-            self.refresh()
-            return
+        Args:
+            update_item (Optional[PlaceholderItem]): Placeholder to update.
 
+        """
+        self._controller.set_update_mode(update_item)
+        self.refresh()
+
+    def _create_option_widgets(self, plugin_identifier, options=None):
         self._clear_content_widget()
-        self._add_message_to_content((
-            "Nothing to update."
-            " (You maybe don't have selected placeholder.)"
-        ))
-        self._update_ui_visibility()
-
-    def _create_option_widgets(self, plugin, options=None):
-        self._clear_content_widget()
-        attr_defs = plugin.get_placeholder_options(options)
+        try:
+            attr_defs = self._controller.get_placeholder_options(
+                plugin_identifier, options
+            )
+        except Exception as exc:
+            self.log.warning("Failed to get options", exc_info=True)
+            self._add_message_to_content(
+                f"Failed to get placeholder options.\n{exc}"
+            )
+            return
         widget = AttributeDefinitionsWidget(attr_defs, self._content_widget)
         self._content_layout.addWidget(widget, 0)
         self._content_layout.addStretch(1)
         self._attr_defs_widget = widget
-        self._last_selected_plugin = plugin.identifier
+        self._last_selected_plugin = plugin_identifier
 
-    def _update_ui_visibility(self):
-        create_mode = self._mode == 0
-        self._plugins_combo.setVisible(create_mode)
-
-        if not self._builder:
-            self._save_btn.setVisible(False)
-            self._create_btn.setVisible(False)
-            return
-
-        save_enabled = not create_mode
-        if save_enabled:
-            save_enabled = self._update_item is not None
-        self._save_btn.setVisible(save_enabled)
-        self._create_btn.setVisible(create_mode)
+    def _update_ui_visibility(self, has_options):
+        create_mode = not self._update_mode
+        self._plugins_combo.setVisible(create_mode and has_options)
+        self._save_btn.setVisible(not create_mode and has_options)
+        self._create_btn.setVisible(create_mode and has_options)
 
     def _on_plugin_change(self):
         index = self._plugins_combo.currentIndex()
@@ -199,45 +216,41 @@ class WorkfileBuildPlaceholderDialog(QtWidgets.QDialog):
         if plugin_identifier == self._last_selected_plugin:
             return
 
-        plugin = self._builder.placeholder_plugins.get(plugin_identifier)
-        self._create_option_widgets(plugin)
+        self._create_option_widgets(plugin_identifier)
+
+    def _show_error(self, exc):
+        self.log.warning("Something went wrong", exc_info=True)
+        QtWidgets.QMessageBox.critical(
+            self, "Something went wrong", str(exc) or "Something went wrong"
+        )
 
     def _on_save_click(self):
+        if self._attr_defs_widget is None:
+            return
         options = self._attr_defs_widget.current_value()
-        plugin = self._builder.placeholder_plugins.get(
-            self._last_selected_plugin
-        )
-        # TODO much better error handling
         try:
-            plugin.update_placeholder(self._update_item, options)
-            self.accept()
-        except Exception:
-            self.log.warning("Something went wrong", exc_info=True)
-            dialog = QtWidgets.QMessageBox(self)
-            dialog.setWindowTitle("Something went wrong")
-            dialog.setText("Something went wrong")
-            dialog.exec_()
+            self._controller.update_placeholder(options)
+        except Exception as exc:
+            self._show_error(exc)
+            return
+        self.accept()
 
     def _on_create_click(self):
+        if self._attr_defs_widget is None:
+            return
         options = self._attr_defs_widget.current_value()
-        plugin = self._builder.placeholder_plugins.get(
-            self._last_selected_plugin
-        )
-        # TODO much better error handling
         try:
-            plugin.create_placeholder(options)
-        except Exception:
-            self.log.warning("Something went wrong", exc_info=True)
-            dialog = QtWidgets.QMessageBox(self)
-            dialog.setWindowTitle("Something went wrong")
-            dialog.setText("Something went wrong")
-            dialog.exec_()
+            self._controller.create_placeholder(
+                self._last_selected_plugin, options
+            )
+        except Exception as exc:
+            self._show_error(exc)
 
     def _on_close_click(self):
         self.reject()
 
     def showEvent(self, event):
-        super(WorkfileBuildPlaceholderDialog, self).showEvent(event)
+        super().showEvent(event)
         if not self._first_refreshed:
             self.refresh()
 

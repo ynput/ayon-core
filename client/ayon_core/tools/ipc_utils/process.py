@@ -20,6 +20,9 @@ from ayon_core.tools.publisher.ipc_frontend_control import (
 from ayon_core.tools.sceneinventory.ipc_frontend_control import (
     IPCSceneInventoryFrontend
 )
+from ayon_core.tools.workfile_template_build.ipc_frontend_control import (
+    IPCTemplateBuildFrontend
+)
 from ayon_core.tools.ipc_utils.utils import (
     start_main_thread_helper,
     execute_in_main_thread,
@@ -83,6 +86,9 @@ class IPCProcess:
         self.publisher_handler = IPCPublisherFrontend(self.com_info)
         self.workfiles_handler = IPCWorkfilesFrontend(self.com_info)
         self.scene_inventory_handler = IPCSceneInventoryFrontend(
+            self.com_info
+        )
+        self.template_build_handler = IPCTemplateBuildFrontend(
             self.com_info
         )
 

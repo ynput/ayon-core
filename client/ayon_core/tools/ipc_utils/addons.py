@@ -15,7 +15,12 @@ logger = logging.getLogger(__name__)
 
 # Channels used by AYON tools, can't be registered by hosts and addons
 CORE_CHANNELS = (
-    "loader", "browser", "publisher", "workfiles", "sceneinventory"
+    "loader",
+    "browser",
+    "publisher",
+    "workfiles",
+    "sceneinventory",
+    "workfile_template",
 )
 
 
