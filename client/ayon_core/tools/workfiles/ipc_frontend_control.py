@@ -151,6 +151,16 @@ class IPCWorkfilesFrontend(AbstractWorkfilesFrontend):
         """
         return self._trigger_getter("get_current_project_name")
 
+    def get_current_context(self) -> dict[str, str | None]:
+        """Folder id and task name from current context of host.
+
+        Returns:
+            dict[str, str | None]: Context with 'folder_id' and
+                'task_name'.
+
+        """
+        return self._trigger_getter("get_current_context")
+
     def is_save_enabled(self) -> bool:
         """Is workfile save enabled.
 

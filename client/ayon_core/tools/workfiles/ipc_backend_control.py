@@ -18,6 +18,8 @@ def _get_ipc_methods() -> frozenset[str]:
     methods.update((
         "duplicate_workfile",
         "get_current_project_name",
+        # Used by Save As dialog
+        "get_current_context",
     ))
     return frozenset(methods)
 
