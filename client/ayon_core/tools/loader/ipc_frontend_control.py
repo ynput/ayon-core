@@ -395,6 +395,7 @@ class IPCLoaderFrontend(FrontendLoaderController):
         data: dict[str, Any] | None,
         options: dict[str, Any],
         form_values: dict[str, Any],
+        alternative_identifier: str | None,
     ) -> None:
         self._trigger_method(
             "trigger_action_item",
@@ -405,6 +406,7 @@ class IPCLoaderFrontend(FrontendLoaderController):
             data=data,
             options=options,
             form_values=form_values,
+            alternative_identifier=alternative_identifier,
         )
 
     def change_products_group(
