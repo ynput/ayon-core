@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from enum import Enum
 import typing
 from typing import Iterable, Any, Callable
 
@@ -58,6 +59,75 @@ class RepreItem:
 
 
 @dataclass
+class ProductGroupsInfo:
+    """Product group names related to a selection of products.
+
+    Attributes:
+        selected (set[str]): Group names set on the selected products.
+        available (set[str]): Group names used by any product in the
+            folders of the selected products.
+    """
+
+    selected: set[str] = field(default_factory=set)
+    available: set[str] = field(default_factory=set)
+
+    def to_data(self) -> dict[str, Any]:
+        return dict(
+            selected=list(self.selected),
+            available=list(self.available),
+        )
+
+    @classmethod
+    def from_data(cls, data) -> ProductGroupsInfo:
+        return cls(
+            selected=set(data["selected"]),
+            available=set(data["available"]),
+        )
+
+
+class LoadersGrouping(Enum):
+    """How the actions menu lists loaders that load per representation.
+
+    Attributes:
+        UNGROUPED: An item for each loader and representation.
+        GROUPED: A submenu for each loader, listing its representations.
+        GROUPED_IF_MULTIPLE: A submenu only for the loaders that can load
+            more than one representation, the others get a single item.
+
+    """
+    UNGROUPED = "ungrouped"
+    GROUPED = "grouped"
+    GROUPED_IF_MULTIPLE = "grouped_if_multiple"
+
+
+@dataclass
+class ActionAlternativeItem:
+    """Alternative way how to launch an action.
+
+    Args:
+        identifier (str): Alternative launch identifier.
+        icon (IconBase | dict[str, Any] | None): Icon definition. Default
+            option box icon is used if not set.
+        tooltip (str | None): Tooltip.
+
+    """
+    identifier: str
+    icon: IconBase | dict[str, Any] | None = None
+    tooltip: str | None = None
+
+    def to_data(self) -> dict[str, Any]:
+        return dict(
+            identifier=self.identifier,
+            icon=self.icon,
+            tooltip=self.tooltip,
+        )
+
+    @classmethod
+    def from_data(cls, data: dict[str, Any]) -> "ActionAlternativeItem":
+        return cls(**data)
+
+
+@dataclass
 class ActionItem:
     """Action item that can be triggered.
 
@@ -74,6 +144,9 @@ class ActionItem:
         data (dict[str, Any] | None): Additional action data.
         options (list[AbstractAttrDef] | None):
             Action options. Note: 'qargparse' is considered as deprecated.
+        alternative_launch_items (list[ActionAlternativeItem]): Alternative
+            ways how to launch the action. A button is shown next to
+            the action for each of them.
 
     """
     identifier: str
@@ -84,6 +157,7 @@ class ActionItem:
     order: int
     data: dict[str, Any] | None
     options: list[AbstractAttrDef] | None
+    alternative_launch_items: list[ActionAlternativeItem]
 
     def _options_to_data(self):
         options = self.options
@@ -111,6 +185,10 @@ class ActionItem:
             order=self.order,
             data=self.data,
             options=options,
+            alternative_launch_items=[
+                item.to_data()
+                for item in self.alternative_launch_items
+            ],
         )
 
     @classmethod
@@ -119,6 +197,10 @@ class ActionItem:
         if options:
             options = deserialize_attr_defs(options)
         data["options"] = options
+        data["alternative_launch_items"] = [
+            ActionAlternativeItem.from_data(item)
+            for item in data["alternative_launch_items"]
+        ]
         return cls(**data)
 
 
@@ -127,6 +209,48 @@ class AbstractBrowserController(ABC):
 
     Abstract base class that is required for both frontend and backed.
     """
+
+    @abstractmethod
+    def process_server_events(self) -> None:
+        """Process AYON server events received via websocket.
+
+        Server events are received in a background thread and are queued.
+        This method must be called from the main (UI) thread periodically,
+        the queued events are emitted as controller events:
+        - "ayon.connection.opened"
+        - "ayon.connection.closed"
+        - "ayon.auth.failed"
+        - "ayon.server.restart"
+
+        """
+        pass
+
+    @abstractmethod
+    def check_server_available(self) -> bool:
+        """Check if server is available.
+
+        Request to server is sent only if the connection state is not
+        known yet. Starts listening to server events, so
+        "ayon.connection.opened" is emitted once connection is established.
+
+        Can be used to postpone refresh of UI until the server is available.
+
+        Returns:
+            bool: 'False' if server is not available.
+
+        """
+        pass
+
+    @abstractmethod
+    def get_server_connection_state(self) -> bool | None:
+        """Server connection state.
+
+        Returns:
+            bool | None: 'True' if connected, 'False' if disconnected
+                and 'None' if state is not known yet.
+
+        """
+        pass
 
     @abstractmethod
     def get_window_subtitle(self) -> str | None:
@@ -316,6 +440,33 @@ class AbstractBrowserController(ABC):
         pass
 
     @abstractmethod
+    def get_thumbnail_paths(
+        self,
+        project_name: str,
+        entity_type: str,
+        entity_ids: set[str],
+        use_server_fallback: bool = True,
+    ) -> dict[str, str | None]:
+        """Get paths to thumbnails of entities.
+
+        Thumbnails that are not cached yet are downloaded from server, so
+        the method should not be called from the main thread.
+
+        Args:
+            project_name (str): Project name.
+            entity_type (str): Entity type, e.g. 'folder' or 'task'.
+            entity_ids (set[str]): Entity ids.
+            use_server_fallback (bool): Let the server resolve thumbnails
+                of entities without own thumbnail, like AYON frontend
+                does. Requires a request for each such entity.
+
+        Returns:
+            dict[str, str | None]: Thumbnail path by entity id.
+
+        """
+        pass
+
+    @abstractmethod
     def get_task_type_items(self, project_name, sender=None):
         """Task type items for a project.
 
@@ -402,6 +553,57 @@ class AbstractBrowserController(ABC):
         pass
 
     @abstractmethod
+    def get_product_groups_info(
+        self, project_name: str, product_ids: set[str]
+    ) -> ProductGroupsInfo:
+        """Product group names related to passed products.
+
+        Args:
+            project_name (str): Project name.
+            product_ids (set[str]): Product ids.
+
+        Returns:
+            ProductGroupsInfo: Group names of the products and group names
+                available in their folders.
+
+        """
+        pass
+
+    @abstractmethod
+    def can_change_products_group(self, project_name: str) -> bool:
+        """Whether current user may write the product group attribute.
+
+        Args:
+            project_name (str): Project name.
+
+        Returns:
+            bool: Product group attribute can be changed by the user.
+
+        """
+        pass
+
+    @abstractmethod
+    def change_products_group(
+        self, project_name: str, product_ids: set[str], group_name: str
+    ) -> None:
+        """Change group name of passed products.
+
+        Triggers event "products.group.changed" with data:
+            {
+                "project_name": project_name,
+                "product_ids": product_ids,
+                "group_name": group_name,
+            }
+
+        Args:
+            project_name (str): Project name.
+            product_ids (set[str]): Product ids to change group name for.
+            group_name (str): Group name to set, empty string to ungroup.
+
+        """
+        pass
+
+    @abstractmethod
     def set_selected_project(self, project_name: str) -> None:
         """Set selected project.
 
@@ -417,6 +619,7 @@ class AbstractBrowserController(ABC):
         project_name: str,
         entity_ids: set[str],
         entity_type: str,
+        loaders_grouping: LoadersGrouping,
     ) -> list[ActionItem]:
         """Action items for versions selection.
 
@@ -424,6 +627,10 @@ class AbstractBrowserController(ABC):
             project_name (str): Project name.
             entity_ids (set[str]): Entity ids.
             entity_type (str): Entity type.
+            loaders_grouping (LoadersGrouping): Whether the items of a
+                loader that loads per representation are grouped under
+                the loader label, with the representation name as item
+                label.
 
         Returns:
             list[ActionItem]: List of action items.
@@ -470,6 +677,7 @@ class AbstractBrowserController(ABC):
         data: dict[str, Any] | None,
         options: dict[str, Any],
         form_values: dict[str, Any],
+        alternative_identifier: str | None,
     ):
         """Trigger action item.
 
@@ -494,6 +702,8 @@ class AbstractBrowserController(ABC):
             data (dict[str, Any] | None): Additional action item data.
             options (dict[str, Any]): Action option values from UI.
             form_values (dict[str, Any]): Action form values from UI.
+            alternative_identifier (str | None): Identifier of alternative
+                launch used to launch the action.
 
         """
         pass

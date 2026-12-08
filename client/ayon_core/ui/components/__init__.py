@@ -13,12 +13,17 @@ from .label import AYLabel
 from .layouts import AYGridLayout, AYHBoxLayout, AYVBoxLayout
 from .line_edit import AYLineEdit
 from .spinbox import AYSpinBox
+from .progress_bar import (
+    AYProgressBar,
+    ProgressBarState,
+)
 from .option_action import (
     AYMenu,
     AYOptionalMenu,
     AYOptionalAction,
     AYOptionalActionWidget,
     AYOptionBox,
+    AYOptionBoxItem,
 )
 from .text_edit import AYTextEdit
 from .tree_view import AYTreeView
@@ -49,12 +54,15 @@ __all__ = (
     "AYHBoxLayout",
     "AYVBoxLayout",
     "AYGridLayout",
+    "AYProgressBar",
+    "ProgressBarState",
     "AYLineEdit",
     "AYSpinBox",
     "AYTextEdit",
     "AYTreeView",
     "AYFrame",
     "AYOptionBox",
+    "AYOptionBoxItem",
     "AYOptionalAction",
     "AYOptionalActionWidget",
     "AYOptionalMenu",

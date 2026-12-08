@@ -27,6 +27,7 @@ from ayon_core.tools.utils import (
     MarkdownLabel,
     PlaceholderLineEdit,
     PlaceholderPlainTextEdit,
+    CodePlainTextEdit,
     set_style_property,
     get_qt_icon,
 )
@@ -186,6 +187,8 @@ class AttributeDefinitionsWidget(QtWidgets.QWidget):
             layout.deleteLater()
 
         new_layout = QtWidgets.QGridLayout()
+        new_layout.setHorizontalSpacing(6)
+        new_layout.setVerticalSpacing(6)
         new_layout.setContentsMargins(0, 0, 0, 0)
         new_layout.setColumnStretch(0, 0)
         new_layout.setColumnStretch(1, 1)
@@ -309,6 +312,7 @@ class BaseAttrDefWidget(QtWidgets.QWidget):
         self._handle_revert_to_default: bool = handle_revert_to_default
 
         main_layout = QtWidgets.QHBoxLayout(self)
+        main_layout.setSpacing(6)
         main_layout.setContentsMargins(0, 0, 0, 0)
 
         self.main_layout = main_layout
@@ -542,7 +546,9 @@ class TextAttrWidget(BaseAttrDefWidget):
         # self.attr_def.regex
 
         self.multiline = self.attr_def.multiline
-        if self.multiline:
+        if self.multiline and self.attr_def.syntax:
+            input_widget = CodePlainTextEdit(self, self.attr_def.syntax)
+        elif self.multiline:
             input_widget = PlaceholderPlainTextEdit(self)
         else:
             input_widget = PlaceholderLineEdit(self)
@@ -820,8 +826,8 @@ class EnumAttrWidget(BaseAttrDefWidget):
 class UnknownAttrWidget(BaseAttrDefWidget):
     def _ui_init(self):
         input_widget = QtWidgets.QLabel(self)
-        self._value = self.attr_def.default
-        input_widget.setText(str(self._value))
+        self._value = str(self.attr_def.default)
+        input_widget.setText(self._value)
 
         self._input_widget = input_widget
 
@@ -834,9 +840,11 @@ class UnknownAttrWidget(BaseAttrDefWidget):
 
     def set_value(self, value, multivalue=False):
         if multivalue:
-            set_value = set(value)
-            if len(set_value) == 1:
-                value = tuple(set_value)[0]
+            # Unknown values can be unhashable (e.g. list or dict) so
+            #   they can't be deduplicated using 'set'
+            values = list(value)
+            if values and all(item == values[0] for item in values):
+                value = values[0]
             else:
                 value = "< Multiselection >"
 

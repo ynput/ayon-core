@@ -49,6 +49,17 @@ class FoldersDialogController:
             project_name, sender
         )
 
+    def get_thumbnail_paths(
+        self,
+        project_name: str,
+        entity_type: str,
+        entity_ids: set[str],
+        use_server_fallback: bool = True,
+    ) -> dict[str, str | None]:
+        return self._controller.get_thumbnail_paths(
+            project_name, entity_type, entity_ids, use_server_fallback
+        )
+
     def set_selected_folder(self, folder_id: str) -> None:
         pass
 
@@ -83,11 +94,14 @@ class FoldersDialog(QtWidgets.QDialog):
         cancel_btn = QtWidgets.QPushButton("Cancel", self)
 
         btns_layout = QtWidgets.QHBoxLayout()
+        btns_layout.setContentsMargins(0, 0, 0, 0)
+        btns_layout.setSpacing(6)
         btns_layout.addStretch(1)
         btns_layout.addWidget(ok_btn)
         btns_layout.addWidget(cancel_btn)
 
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(11, 11, 11, 11)
         layout.setSpacing(5)
         layout.addLayout(header_layout, 0)
         layout.addWidget(folders_widget, 1)

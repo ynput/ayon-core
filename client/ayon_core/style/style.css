@@ -617,6 +617,9 @@ QProgressBar:vertical {
 QProgressBar::chunk {
     /* must be single like because of Nuke*/
     background: qlineargradient(x1: 0, y1: 0.5,x2: 1, y2: 0.5,stop: 0 {palette:blue-base},stop: 1 {palette:green-base});
+    /* -1 is Qt's "unset": draw one chunk even if a host stylesheet sets a size */
+    width: -1px;
+    height: -1px;
 }
 
 /* Scroll bars */
@@ -726,28 +729,11 @@ QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
 /* Messages overlay */
 OverlayMessageWidget {
     border-radius: 0.2em;
-    background: {color:overlay-messages:bg-success};
-}
-
-OverlayMessageWidget:hover {
-    background: {color:overlay-messages:bg-success-hover};
-}
-
-OverlayMessageWidget[type="error"] {
-    background: {color:overlay-messages:bg-error};
-}
-OverlayMessageWidget[type="error"]:hover {
-    background: {color:overlay-messages:bg-error-hover};
-}
-
-OverlayMessageWidget[type="info"] {
-    background: {color:overlay-messages:bg-info};
-}
-OverlayMessageWidget[type="info"]:hover {
-    background: {color:overlay-messages:bg-info-hover};
+    background: {color:overlay-messages:bg};
 }
 
 OverlayMessageWidget QWidget {
+    color: {color:overlay-messages:font};
     background: transparent;
 }
 
@@ -947,16 +933,25 @@ SearchItemDisplayWidget #ValueWidget {
     border-radius: 0px;
 }
 
+#CodePlainTextEdit {
+    font-family: "Noto Sans Mono";
+}
+
 #ProductView::item, #RepresentationView:item {
     padding: 5px 1px;
     border: 0px;
 }
 
-#OptionalActionBody, #OptionalActionOption {
+#OptionalAction, #OptionalActionBody, #OptionalActionOption {
     background: transparent;
 }
 
-#OptionalActionBody[state="hover"], #OptionalActionOption[state="hover"] {
+#OptionalActionOption {
+    border-radius: 4px;
+}
+
+/* Option box is painted over the row hover background -> is brighter */
+#OptionalAction[state="hover"], #OptionalActionOption[state="hover"] {
     background: {color:bg-view-hover};
 }
 
@@ -1040,6 +1035,10 @@ PixmapButton:disabled {
 
 #PublishLogConsole {
     font-family: "Noto Sans Mono";
+}
+#PublishLogMatches {
+    font-family: "Noto Sans Mono";
+    background: {color:publisher:tab-bg};
 }
 #VariantInput[state="new"], #VariantInput[state="new"]:focus, #VariantInput[state="new"]:hover {
     border-color: {color:publisher:success};
@@ -1494,11 +1493,26 @@ AttributeDefinitionsWidget QAbstractSpinBox, AttributeDefinitionsWidget QLineEdi
 AttributeDefinitionsWidget QComboBox {
     padding: 1px 1px 1px 0.2em;
 }
-InViewButton, InViewButton:disabled {
+FilesView::item {
+    /* Item widgets define their own size, padding would cut them */
+    padding: 0px;
+}
+FilesOverlay {
     background: transparent;
 }
+InViewButton {
+    background: {color:bg-buttons};
+}
 InViewButton:hover {
-    background: rgba(255, 255, 255, 37);
+    background: {color:bg-buttons-hover};
+}
+InViewButton:disabled {
+    background: {color:bg-buttons-disabled};
+}
+WarningLabel {
+    color: {color:publisher:warning};
+    background: {color:bg-view};
+    padding: 2px 4px;
 }
 SupportLabel {
     color: {color:font-disabled};

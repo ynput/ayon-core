@@ -28,8 +28,18 @@ def _mock_sitesync_addon(monkeypatch):
     addon_manager = Mock()
     addon_manager.get.return_value = None
     monkeypatch.setattr(
-        "ayon_core.tools.browser.sitesync_columns.AddonsManager",
+        "ayon_core.tools.browser.sitesync_columns.get_addons_manager",
         lambda: addon_manager,
+    )
+
+
+@pytest.fixture(autouse=True)
+def _mock_contains_operator(monkeypatch):
+    # Match typed text with 'like', as servers older than 1.17.5 do.
+    monkeypatch.setattr(
+        "ayon_core.tools.browser.ui.browser_controller"
+        ".server_supports_contains_operator",
+        lambda: False,
     )
 
 
@@ -97,7 +107,7 @@ def test_has_reviewables_filter_is_forwarded_to_versions_query(
         ),
         (
             "comment", ["final"], True,
-            {"key": "attrib.comment", "value": "final", "operator": "like"},
+            {"key": "attrib.comment", "value": "%final%", "operator": "like"},
         ),
         (
             "intent", ["wip"], False,
@@ -175,7 +185,7 @@ def _conditions(encoded: str) -> list:
             ]},
         ),
         (
-            "attr:version:comment", ["noValue", "%fin%"], "version_filter",
+            "attr:version:comment", ["noValue", "fin"], "version_filter",
             {"operator": "or", "conditions": [
                 {"operator": "or", "conditions": [
                     {"key": "attrib.comment", "operator": "isnull"},
@@ -317,6 +327,61 @@ def test_fetch_product_group_headers_fetches_all_pages_and_deduplicates(
         "Product 3",
     ]
     assert [row["child_count"] for row in rows] == [2, 3, 1]
+
+
+def test_fetch_product_group_headers_uses_featured_filter_types(
+    monkeypatch,
+):
+    controller = BrowserWidgetController(BrowserController())
+    controller._current_project = "test_project"
+    controller._featured_version_order = ["latestDone", "latest", "hero"]
+    orders: list[list[str] | None] = []
+
+    def fake_get_products_page(*args, **kwargs):
+        orders.append(kwargs["featured_version_order"])
+        return [], {"hasNextPage": False, "endCursor": None}
+
+    monkeypatch.setattr(
+        controller, "_get_products_page", fake_get_products_page
+    )
+
+    controller._fetch_product_group_headers({})
+    controller.set_filter_criteria([
+        FilterCriterion("version", "Version", ["Hero"]),
+    ])
+    controller._fetch_product_group_headers({})
+
+    # Without a featured type filter the customization order is used
+    assert orders == [None, ["hero"]]
+
+
+def test_hero_group_header_acts_on_hero_version():
+    controller = BrowserWidgetController(BrowserController())
+    controller._current_project = "test_project"
+    group_option = controller._group_by_options["product"]
+
+    def build(featured_version):
+        return controller._build_group_header_row(
+            group_option,
+            value="prod_1",
+            label="Product 1",
+            product_type="render",
+            featured_version=featured_version,
+        )
+
+    base = {"id": "v3", "name": "v003", "parents": ["shot", "Product 1"]}
+
+    hero_row = build({
+        **base, "featuredVersionType": "hero", "heroVersionId": "hero_id"
+    })
+    assert hero_row["_version_id"] == "v3"
+    assert hero_row["_action_version_id"] == "hero_id"
+
+    # A regular version flagged as hero source is not the hero itself
+    latest_row = build({
+        **base, "featuredVersionType": "latest", "heroVersionId": "hero_id"
+    })
+    assert "_action_version_id" not in latest_row
 
 
 def test_fetch_versions_page_prepends_folders_and_tracks_cursors(

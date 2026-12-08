@@ -84,6 +84,7 @@ class BaseGroupWidget(QtWidgets.QWidget):
         label_layout.addWidget(line_widget, 1)
 
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(label_layout, 0)
 
@@ -220,10 +221,12 @@ class ContextCardWidget(CardWidget):
         )
 
         icon_layout = QtWidgets.QHBoxLayout()
+        icon_layout.setSpacing(6)
         icon_layout.setContentsMargins(5, 5, 5, 5)
         icon_layout.addWidget(icon_widget)
 
         layout = QtWidgets.QHBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 2, 10, 2)
         layout.addLayout(icon_layout, 0)
         layout.addWidget(label_widget, 1)
@@ -253,10 +256,12 @@ class ConvertorItemCardWidget(CardWidget):
         label_widget = QtWidgets.QLabel(item.label, self)
 
         icon_layout = QtWidgets.QHBoxLayout()
+        icon_layout.setSpacing(6)
         icon_layout.setContentsMargins(10, 5, 5, 5)
         icon_layout.addWidget(icon_widget)
 
         layout = QtWidgets.QHBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 2, 10, 2)
         layout.addLayout(icon_layout, 0)
         layout.addWidget(label_widget, 1)
@@ -305,6 +310,7 @@ class InstanceCardWidget(CardWidget):
         context_warning = ContextWarningLabel(self)
 
         icon_layout = QtWidgets.QHBoxLayout()
+        icon_layout.setSpacing(6)
         icon_layout.setContentsMargins(10, 5, 5, 5)
         icon_layout.addWidget(icon_widget)
         icon_layout.addWidget(context_warning)
@@ -321,6 +327,8 @@ class InstanceCardWidget(CardWidget):
         expand_btn.setEnabled(False)
 
         top_layout = QtWidgets.QHBoxLayout()
+        top_layout.setContentsMargins(0, 0, 0, 0)
+        top_layout.setSpacing(6)
         top_layout.addLayout(icon_layout, 0)
         top_layout.addWidget(label_widget, 1)
         top_layout.addWidget(context_warning, 0)
@@ -331,6 +339,7 @@ class InstanceCardWidget(CardWidget):
         detail_widget.setVisible(False)
 
         layout = QtWidgets.QHBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 2, 10, 2)
         layout.addLayout(top_layout)
         layout.addWidget(detail_widget)
@@ -365,6 +374,7 @@ class InstanceCardWidget(CardWidget):
             return
         if active is None:
             active = not self._is_active
+        self._is_active = active
         self._set_checked(active)
 
     def is_parent_active(self) -> bool:
@@ -553,10 +563,12 @@ class InstanceCardView(AbstractInstanceView):
         scroll_area.setWidget(content_widget)
 
         content_layout = QtWidgets.QVBoxLayout(content_widget)
+        content_layout.setSpacing(6)
         content_layout.setContentsMargins(0, 0, 0, 0)
         content_layout.addStretch(1)
 
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(scroll_area)
 
@@ -619,7 +631,7 @@ class InstanceCardView(AbstractInstanceView):
             affected_ids.add(instance_id)
             parent_id = instance_id
             while True:
-                parent_id = self._parent_id_by_id[parent_id]
+                parent_id = self._parent_id_by_id.get(parent_id)
                 if parent_id is None:
                     break
                 affected_ids.add(parent_id)
@@ -627,6 +639,23 @@ class InstanceCardView(AbstractInstanceView):
             child_ids = set(self._instance_ids_by_parent_id[instance_id])
             affected_queue.extend(child_ids - affected_ids)
         return affected_ids
+
+    def _get_root_ids_with_active(self) -> list[tuple[set[str], bool]]:
+        """Top level instance ids with their parent active state.
+
+        Orphaned instances, which parent is not available, are considered
+            to have inactive parent.
+
+        Returns:
+            list[tuple[set[str], bool]]: Instance ids with parent active
+                state.
+
+        """
+        output = [(set(self._instance_ids_by_parent_id.get(None, ())), True)]
+        for parent_id, children_ids in self._instance_ids_by_parent_id.items():
+            if parent_id is not None and parent_id not in self._widgets_by_id:
+                output.append((set(children_ids), False))
+        return output
 
     def _toggle_instances(
         self,
@@ -646,8 +675,7 @@ class InstanceCardView(AbstractInstanceView):
 
         affected_ids = self._get_affected_ids(instance_ids)
 
-        _queue = deque()
-        _queue.append((set(self._instance_ids_by_parent_id[None]), True))
+        _queue = deque(self._get_root_ids_with_active())
         discarted_ids = set()
         while _queue:
             if not instance_ids:
@@ -670,8 +698,10 @@ class InstanceCardView(AbstractInstanceView):
                     if value is None:
                         value = not old_value
 
-                    widget.set_active(value)
-                    if widget.is_parent_active():
+                    # Skip instances that can't be changed by user
+                    #   (mandatory, or disabled by parent)
+                    if widget.is_checkbox_enabled():
+                        widget.set_active(value)
                         active_by_id[instance_id] = widget.is_active()
 
                 children_ids = self._instance_ids_by_parent_id[instance_id]
@@ -787,6 +817,10 @@ class InstanceCardView(AbstractInstanceView):
         }
         _queue = deque()
         _queue.append((None, True))
+        # Orphaned instances have inactive parent
+        for parent_id in instance_ids_by_parent_id:
+            if parent_id is not None and parent_id not in instances_by_id:
+                _queue.append((parent_id, False))
         while _queue:
             parent_id, is_parent_active = _queue.popleft()
             for instance_id in instance_ids_by_parent_id[parent_id]:
@@ -1038,8 +1072,7 @@ class InstanceCardView(AbstractInstanceView):
 
         affected_ids = self._get_affected_ids(instance_ids)
 
-        _queue = deque()
-        _queue.append((set(self._instance_ids_by_parent_id[None]), True))
+        _queue = deque(self._get_root_ids_with_active())
         while _queue:
             if not affected_ids:
                 break

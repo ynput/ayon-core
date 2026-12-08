@@ -34,6 +34,7 @@ class PreCreateWidget(QtWidgets.QWidget):
 
         attributes_widget = AttributesWidget(controller, contet_widget)
         contet_layout = QtWidgets.QVBoxLayout(contet_widget)
+        contet_layout.setSpacing(6)
         contet_layout.setContentsMargins(0, 0, 0, 0)
         contet_layout.addWidget(attributes_widget, 0)
         contet_layout.addStretch(1)
@@ -58,11 +59,13 @@ class PreCreateWidget(QtWidgets.QWidget):
         empty_label.setVisible(False)
 
         empty_layout = QtWidgets.QVBoxLayout(empty_widget)
+        empty_layout.setSpacing(6)
         empty_layout.setContentsMargins(0, 0, 0, 0)
         empty_layout.addWidget(empty_label, 0, QtCore.Qt.AlignCenter)
         empty_layout.addWidget(no_creator_label, 0, QtCore.Qt.AlignCenter)
 
         main_layout = QtWidgets.QHBoxLayout(self)
+        main_layout.setSpacing(6)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.addWidget(scroll_area, 1)
         main_layout.addWidget(empty_widget, 1)
@@ -110,9 +113,12 @@ class PreCreateWidget(QtWidgets.QWidget):
         self._no_creator_label.setVisible(not creator_selected)
 
     def _pre_create_attr_changed(self, event):
-        identifier = event["identifiers"]
-        self._attrs_cache.pop(identifier, None)
-        if self._current_identifier != identifier:
+        identifiers = event["identifiers"]
+        for identifier in identifiers:
+            self._attrs_cache.pop(identifier, None)
+
+        identifier = self._current_identifier
+        if identifier not in identifiers:
             return
 
         attr_defs = self._get_pre_create_attr_defs(identifier)
@@ -208,6 +214,7 @@ class AttributesWidget(QtWidgets.QWidget):
 
             if label:
                 label_widget = QtWidgets.QLabel(label, self)
+                label_widget.setVisible(attr_def.visible)
                 tooltip = attr_def.tooltip
                 if tooltip:
                     label_widget.setToolTip(tooltip)

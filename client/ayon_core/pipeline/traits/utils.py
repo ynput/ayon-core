@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
-from ayon_core.addon import AddonsManager, ITraits
+from ayon_core.addon import AddonsManager, ITraits, get_addons_manager
 
 if TYPE_CHECKING:
 
@@ -17,7 +17,7 @@ def get_available_traits(
 
     Args:
         addons_manager (Optional[AddonsManager]): Addons manager instance.
-            If not provided, a new one will be created. Within pyblish
+            If not provided, shared addons manager is used. Within pyblish
             plugins, you can use an already collected instance of
             AddonsManager from context `context.data["ayonAddonsManager"]`.
 
@@ -26,8 +26,7 @@ def get_available_traits(
 
     """
     if addons_manager is None:
-        # Create a new instance of AddonsManager
-        addons_manager = AddonsManager()
+        addons_manager = get_addons_manager()
 
     # Get active addons
     enabled_addons = addons_manager.get_enabled_addons()

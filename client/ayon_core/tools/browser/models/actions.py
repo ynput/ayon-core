@@ -14,6 +14,7 @@ from ayon_core.lib import NestedCacheItem, Logger
 from ayon_core.pipeline.actions import (
     LoaderActionsContext,
     LoaderActionSelection,
+    LoaderActionTriggerInfo,
     SelectionEntitiesCache,
 )
 from ayon_core.pipeline.load import (
@@ -27,10 +28,16 @@ from ayon_core.pipeline.load import (
     LoadError,
     IncompatibleLoaderError,
 )
-from ayon_core.tools.browser.abstract import ActionItem
+from ayon_core.tools.browser.abstract import (
+    ActionItem,
+    ActionAlternativeItem,
+    LoadersGrouping,
+)
 
 ACTIONS_MODEL_SENDER = "actions.model"
 LOADER_PLUGIN_ID = "__loader_plugin__"
+# Alternative launch of loader plugins showing options dialog
+LOADER_OPTIONS_LAUNCH_ID = "options"
 NOT_SET = object()
 
 
@@ -142,11 +149,27 @@ class LoaderActionsModel:
         project_name: str,
         entity_ids: set[str],
         entity_type: str,
+        loaders_grouping: LoadersGrouping,
     ) -> list[ActionItem]:
+        """Action items for the selected entities.
+
+        Args:
+            project_name (str): Project name.
+            entity_ids (set[str]): Selected entity ids.
+            entity_type (str): Selected entity type.
+            loaders_grouping (LoadersGrouping): Whether the items of a
+                loader that loads per representation are grouped under
+                the loader label, with the representation name as item
+                label.
+
+        Returns:
+            list[ActionItem]: List of action items.
+
+        """
         # Wait for a running prefetch instead of doing the same work twice
         with self._lock:
             return self._get_action_items(
-                project_name, entity_ids, entity_type
+                project_name, entity_ids, entity_type, loaders_grouping
             )
 
     def _get_action_items(
@@ -154,6 +177,7 @@ class LoaderActionsModel:
         project_name: str,
         entity_ids: set[str],
         entity_type: str,
+        loaders_grouping: LoadersGrouping,
     ) -> list[ActionItem]:
         version_context_by_id = {}
         repre_context_by_id = {}
@@ -172,7 +196,8 @@ class LoaderActionsModel:
         action_items = self._get_action_items_for_contexts(
             project_name,
             version_context_by_id,
-            repre_context_by_id
+            repre_context_by_id,
+            loaders_grouping,
         )
         action_items.extend(self._get_loader_action_items(
             project_name,
@@ -192,6 +217,7 @@ class LoaderActionsModel:
         data: Optional[dict[str, Any]],
         options: dict[str, Any],
         form_values: dict[str, Any],
+        alternative_identifier: str | None,
     ):
         """Trigger action by identifier.
 
@@ -209,6 +235,8 @@ class LoaderActionsModel:
             data (Optional[dict[str, Any]]): Additional action item data.
             options (dict[str, Any]): Loader option values.
             form_values (dict[str, Any]): Form values.
+            alternative_identifier (str | None): Identifier of alternative
+                launch used to launch the action.
 
         """
         event_data = {
@@ -217,6 +245,7 @@ class LoaderActionsModel:
             "selected_ids": list(selected_ids),
             "selected_entity_type": selected_entity_type,
             "data": data,
+            "alternative_identifier": alternative_identifier,
             "id": uuid.uuid4().hex,
         }
         self._controller.emit_event(
@@ -237,6 +266,9 @@ class LoaderActionsModel:
                     ),
                     data=data,
                     form_values=form_values,
+                    trigger_info=LoaderActionTriggerInfo(
+                        alternative_identifier=alternative_identifier,
+                    ),
                 )
 
             except Exception:
@@ -394,11 +426,22 @@ class LoaderActionsModel:
         contexts,
         entity_ids,
         entity_type,
+        group_by_loader,
         repre_name=None,
     ):
         label = self._get_action_label(loader)
-        if repre_name:
+        group_label = None
+        if repre_name and group_by_loader:
+            group_label = label
+            label = repre_name
+        elif repre_name:
             label = f"{label} ({repre_name})"
+        options = loader.get_options(contexts)
+        alternative_launch_items = []
+        if options:
+            alternative_launch_items.append(
+                ActionAlternativeItem(LOADER_OPTIONS_LAUNCH_ID)
+            )
         return ActionItem(
             LOADER_PLUGIN_ID,
             data={
@@ -407,11 +450,12 @@ class LoaderActionsModel:
                 "loader": get_loader_identifier(loader),
             },
             label=label,
-            group_label=None,
+            group_label=group_label,
             icon=self._get_action_icon(loader),
             tooltip=self._get_action_tooltip(loader),
             order=loader.order,
-            options=loader.get_options(contexts),
+            options=options,
+            alternative_launch_items=alternative_launch_items,
         )
 
     def _get_loaders(self, project_name):
@@ -806,7 +850,8 @@ class LoaderActionsModel:
         self,
         project_name,
         version_context_by_id,
-        repre_context_by_id
+        repre_context_by_id,
+        loaders_grouping,
     ):
         """Prepare action items based on contexts.
 
@@ -818,6 +863,8 @@ class LoaderActionsModel:
             version_context_by_id (dict[str, dict[str, Any]]): Version
                 contexts by version id.
             repre_context_by_id (dict[str, dict[str, Any]]): Representation
+            loaders_grouping (LoadersGrouping): Whether the items of a
+                representation loader are grouped under the loader label.
         """
 
         action_items = []
@@ -832,6 +879,7 @@ class LoaderActionsModel:
             repre_contexts_by_name[repre_name].append(repre_context)
 
         for loader in repre_loaders:
+            loader_repres = []
             for repre_name, repre_contexts in repre_contexts_by_name.items():
                 filtered_repre_contexts = filter_repre_contexts_by_loader(
                     repre_contexts, loader)
@@ -842,12 +890,22 @@ class LoaderActionsModel:
                     repre_context["representation"]["id"]
                     for repre_context in filtered_repre_contexts
                 }
+                loader_repres.append((repre_name, repre_contexts, repre_ids))
 
+            group_by_loader = (
+                loaders_grouping is LoadersGrouping.GROUPED
+                or (
+                    loaders_grouping is LoadersGrouping.GROUPED_IF_MULTIPLE
+                    and len(loader_repres) > 1
+                )
+            )
+            for repre_name, repre_contexts, repre_ids in loader_repres:
                 item = self._create_loader_action_item(
                     loader,
                     repre_contexts,
                     repre_ids,
                     "representation",
+                    group_by_loader=group_by_loader,
                     repre_name=repre_name,
                 )
                 action_items.append(item)
@@ -867,6 +925,8 @@ class LoaderActionsModel:
                 version_contexts,
                 version_ids,
                 "version",
+                # A loader of whole versions has no representations to list
+                group_by_loader=False,
             )
             action_items.append(item)
         return action_items
@@ -916,7 +976,15 @@ class LoaderActionsModel:
                 tooltip=None,  # action.tooltip,
                 order=action.order,
                 data=action.data,
-                options=None,  # action.options,
+                options=None,
+                alternative_launch_items=[
+                    ActionAlternativeItem(
+                        identifier=item.identifier,
+                        icon=item.icon,
+                        tooltip=item.tooltip,
+                    )
+                    for item in action.alternative_launch_items
+                ],
             ))
         return items
 

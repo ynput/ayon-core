@@ -6,6 +6,7 @@ from enum import Enum
 from typing import Any, Iterator, Literal
 
 from ayon_core.ui.components.card_view import AYCardView
+from ayon_core.ui.components.entity_card import AYEntityCard
 from ayon_core.ui.components.buttons import AYButton
 from ayon_core.ui.components.container import AYContainer
 from ayon_core.ui.components.table_filter import (
@@ -33,6 +34,7 @@ from ayon_core.ui.style import get_ayon_style_data
 from qtpy import QtCore, QtGui, QtWidgets, shiboken
 
 from ayon_core.lib import Logger, get_ayon_username
+from ayon_core.tools.browser.abstract import LoadersGrouping
 from ayon_core.tools.browser.ui.browser_controller import (
     BrowserWidgetController,
 )
@@ -41,7 +43,10 @@ from ayon_core.tools.browser.ui.browser_group_by import (
     GroupByOption,
     get_attribute_icon,
 )
-from ayon_core.tools.browser.ui.browser_types import BrowserSlicerCategory
+from ayon_core.tools.browser.ui.browser_types import (
+    FOLDER_SLICER_CATEGORIES,
+    BrowserSlicerCategory,
+)
 from ayon_core.tools.browser.view_defaults import BROWSER_VIEW_DEFAULTS
 
 from ._browser_cell_delegates import (
@@ -52,6 +57,11 @@ from ._browser_cell_delegates import (
     UserDelegate,
 )
 from ._browser_model import VisibilityAwarePaginatedTableModel
+from ._browser_filmstrip import (
+    FilmstripOverlay,
+    filmstrips_enabled,
+    get_card_filmstrip,
+)
 from ._browser_thumbnails import (
     LazyThumbnailWidget,
     PlaceholderThumbnail,
@@ -144,6 +154,9 @@ class BrowserTable(AYContainer):
             self._avatar_cache, parent=self._table
         )
         self._table.viewport().installEventFilter(self)
+        self._table.viewport().setMouseTracking(True)
+        # Filmstrip of the thumbnail cell under the cursor
+        self._scrubbed_filmstrip: FilmstripOverlay | None = None
         self._table.header().setSectionsMovable(True)
         # Qt's default floor (38 px here) is wider than an icon-only cell,
         # so columns whose content degrades to a single glyph - an avatar,
@@ -220,6 +233,7 @@ class BrowserTable(AYContainer):
             card_data_mapper=_card_mapper,
         )
         self._card_view.setModel(self._table_filter.filter_model)
+        self._card_view.viewport().installEventFilter(self)
 
         self._table.header().setSortIndicator(
             1, QtCore.Qt.SortOrder.AscendingOrder
@@ -266,6 +280,7 @@ class BrowserTable(AYContainer):
             initial_include_children=(
                 BROWSER_VIEW_DEFAULTS.include_children
             ),
+            initial_loaders_grouping=self._controller.loaders_grouping,
         )
         self._add_column_btn = AddColumnButton(self._table.header())
         self._add_column_btn.set_columns(self._model.columns)
@@ -316,15 +331,19 @@ class BrowserTable(AYContainer):
             self._controller.include_folder_children,
             disabled=(
                 self._controller.current_category
-                != BrowserSlicerCategory.HIERARCHY.value
+                not in FOLDER_SLICER_CATEGORIES
             ),
         )
         self._customize.set_latest_per_folder(
             self._controller.latest_per_folder,
             disabled=self._controller.group_by_key == GROUP_BY_PRODUCT_KEY,
+            supported=self._controller.supports_latest_per_folder,
         )
         self._customize.latest_per_folder_changed.connect(
             self._on_latest_per_folder_changed
+        )
+        self._customize.loaders_grouping_changed.connect(
+            self._controller.set_loaders_grouping
         )
 
         self._view_manager = ServerViewManager(
@@ -393,6 +412,9 @@ class BrowserTable(AYContainer):
         self._customize.latest_per_folder_changed.connect(
             self._view_selector.notify_view_modified
         )
+        self._customize.loaders_grouping_changed.connect(
+            self._view_selector.notify_view_modified
+        )
         self._controller.my_tasks_filter_changed.connect(
             self._view_selector.notify_view_modified
         )
@@ -455,6 +477,8 @@ class BrowserTable(AYContainer):
         self._views_stack.setCurrentWidget(self._table)
         views_container = QtWidgets.QWidget(self)
         views_layout = QtWidgets.QGridLayout(views_container)
+        views_layout.setHorizontalSpacing(6)
+        views_layout.setVerticalSpacing(6)
         views_layout.setContentsMargins(0, 0, 0, 0)
         views_layout.addLayout(self._views_stack, 0, 0)
         views_layout.addWidget(self._empty_overlay, 0, 0)
@@ -501,6 +525,16 @@ class BrowserTable(AYContainer):
         Returns:
             ``False`` to allow the event to propagate.
         """
+        if event.type() in (
+            QtCore.QEvent.Type.MouseMove,
+            QtCore.QEvent.Type.Leave,
+            QtCore.QEvent.Type.Wheel,
+        ) and (
+            obj is self._table.viewport()
+            or obj is self._card_view.viewport()
+        ):
+            self._update_thumbnail_scrub(obj, event)
+
         if obj is self._table.viewport():
             if event.type() != QtCore.QEvent.Type.Resize:
                 return False
@@ -509,10 +543,72 @@ class BrowserTable(AYContainer):
             self._on_viewport_resize()
         elif obj is self._table.header():
             if event.type() == QtCore.QEvent.Type.Enter:
-                self._add_column_btn.show()
+                self._add_column_btn.set_revealed(True)
             elif event.type() == QtCore.QEvent.Type.Leave:
-                self._add_column_btn.hide()
+                self._add_column_btn.set_revealed(False)
         return False
+
+    def _get_filmstrip_at(
+        self, viewport: QtWidgets.QWidget, pos: QtCore.QPoint
+    ) -> FilmstripOverlay | None:
+        """Return the filmstrip of the thumbnail cell or card at *pos*.
+
+        Args:
+            viewport: Viewport of the table or of the card view.
+            pos: Position in the viewport.
+        """
+        if viewport is self._table.viewport():
+            widget = self._table.indexWidget(self._table.indexAt(pos))
+            if isinstance(widget, PlaceholderThumbnail):
+                return widget.get_filmstrip()
+            return None
+
+        widget = viewport.childAt(pos)
+        while widget is not None and not isinstance(widget, AYEntityCard):
+            widget = widget.parentWidget()
+        if widget is None:
+            return None
+        return get_card_filmstrip(widget)
+
+    def _update_thumbnail_scrub(
+        self, viewport: QtWidgets.QWidget, event: QtCore.QEvent
+    ) -> None:
+        """Scrub the filmstrip of the thumbnail under the cursor.
+
+        Thumbnail cell widgets are transparent for mouse events, so row
+        selection keeps working, and card thumbnails are covered by their
+        chips. Neither can track the cursor themselves. The filmstrips are
+        created only for the thumbnails the cursor gets to.
+
+        Args:
+            viewport: Viewport of the table or of the card view.
+            event: Mouse move, wheel or leave event of the viewport.
+        """
+        if not filmstrips_enabled():
+            return
+        filmstrip: FilmstripOverlay | None = None
+        position = 0.0
+        if event.type() == QtCore.QEvent.Type.MouseMove:
+            pos = event.pos()
+            filmstrip = self._get_filmstrip_at(viewport, pos)
+            if filmstrip is not None:
+                host = filmstrip.parentWidget()
+                local_pos = host.mapFrom(viewport, pos)
+                if host.rect().contains(local_pos):
+                    position = local_pos.x() / host.width()
+                else:
+                    filmstrip = None
+
+        previous = self._scrubbed_filmstrip
+        if (
+            previous is not None
+            and previous is not filmstrip
+            and shiboken.isValid(previous)
+        ):
+            previous.stop()
+        self._scrubbed_filmstrip = filmstrip
+        if filmstrip is not None:
+            filmstrip.scrub(position)
 
     def _on_viewport_resize(self) -> None:
         """Debounced handler for viewport resize events.
@@ -619,6 +715,31 @@ class BrowserTable(AYContainer):
     # Public methods
     # ------------------------------------------------------------------
 
+    def get_all_child_rows(
+        self, row_id: str
+    ) -> list[dict[str, Any]] | None:
+        """Return the rows under a row when all of them are loaded.
+
+        Only rows passing the table's filters are returned, which
+        includes the filters of column providers applied client-side.
+
+        Args:
+            row_id: Row ``id`` of the parent row.
+
+        Returns:
+            Row-data dicts of the shown children, or ``None`` when not
+            all of them are loaded.
+        """
+        children = self._model.get_children_rows(row_id)
+        if children is None:
+            return None
+        proxy = self._table_filter.filter_model
+        return [
+            row_data
+            for row_data, index in children
+            if proxy.mapFromSource(index).isValid()
+        ]
+
     def reset_data(self) -> None:
         """Reset the underlying model data."""
         self._model.set_fetch_enabled(self._controller.has_selection)
@@ -695,6 +816,7 @@ class BrowserTable(AYContainer):
                 criterion.key,
                 tuple(sorted(criterion.values)),
                 criterion.use_substring,
+                criterion.exclude,
             )
             for criterion in criteria
             if criterion.key not in local_keys
@@ -854,7 +976,7 @@ class BrowserTable(AYContainer):
         )
         self._customize.set_include_children(
             self._controller.include_folder_children,
-            disabled=category != BrowserSlicerCategory.HIERARCHY.value,
+            disabled=category not in FOLDER_SLICER_CATEGORIES,
         )
         self._view_selector.set_view_type(BROWSER_VIEW_TYPE)
         self._update_empty_state()
@@ -874,8 +996,8 @@ class BrowserTable(AYContainer):
     def _on_display_type_changed(self, display_type: str) -> None:
         log.debug("Display type changed: %s", display_type)
         self._customize.set_display_type(display_type)
-        # The views group versions without a value differently, so the
-        # loaded rows may need a refetch.
+        # The views query different fields and group versions without a
+        # value differently, so the loaded rows may need a refetch.
         if self._controller.set_display_type(display_type):
             self._model.set_fetch_enabled(self._controller.has_selection)
             self._reset_expansion_state()
@@ -903,7 +1025,7 @@ class BrowserTable(AYContainer):
         self.display_type_changed.emit(active)
 
     def _on_include_children_changed(self, enabled: bool) -> None:
-        """Update descendant-folder querying for the hierarchy slicer."""
+        """Update descendant-folder querying for the slicer's folders."""
         self._controller.set_include_folder_children(enabled)
         self._model.reset_data()
         self._update_empty_state()
@@ -1018,6 +1140,7 @@ class BrowserTable(AYContainer):
         self._customize.set_latest_per_folder(
             self._controller.latest_per_folder,
             disabled=group_by_key == GROUP_BY_PRODUCT_KEY,
+            supported=self._controller.supports_latest_per_folder,
         )
         self._model.set_tree_mode(tree_mode)
         self._reset_expansion_state()
@@ -1060,6 +1183,9 @@ class BrowserTable(AYContainer):
             ``ungroupEmptyValues`` (whether versions without a value
             for the grouped field are listed below the groups, defaults
             to ``True`` for views saved before it existed),
+            ``loadersGrouping`` (how the actions menu groups the
+            representations of a loader in a submenu, defaults to
+            "group if multiple" for views saved before it existed),
             ``myTasksFilter`` (whether the "My Tasks" slicer filter
             is active).
 
@@ -1113,6 +1239,12 @@ class BrowserTable(AYContainer):
         self._customize.set_ungroup_empty_values(ungroup_empty_values)
         if self._controller.set_ungroup_empty_values(ungroup_empty_values):
             self._model.reset_data()
+        try:
+            loaders_grouping = LoadersGrouping(extra["loadersGrouping"])
+        except (KeyError, ValueError):
+            loaders_grouping = BROWSER_VIEW_DEFAULTS.loaders_grouping
+        self._customize.set_loaders_grouping(loaders_grouping)
+        self._controller.set_loaders_grouping(loaders_grouping)
         if "displayType" in extra:
             display_type: Literal["table", "grid"] = extra["displayType"]
             self._display_type.set_display_type(display_type)
@@ -1123,6 +1255,7 @@ class BrowserTable(AYContainer):
                 disabled=(
                     self._controller.group_by_key == GROUP_BY_PRODUCT_KEY
                 ),
+                supported=self._controller.supports_latest_per_folder,
             )
             self._controller.set_latest_per_folder(latest_per_folder)
             self._model.reset_data()
@@ -1132,7 +1265,7 @@ class BrowserTable(AYContainer):
                 include_children,
                 disabled=(
                     self._controller.current_category
-                    != BrowserSlicerCategory.HIERARCHY.value
+                    not in FOLDER_SLICER_CATEGORIES
                 ),
             )
             self._controller.set_include_folder_children(include_children)
@@ -1150,8 +1283,9 @@ class BrowserTable(AYContainer):
         drops known keys from ``extra``).
 
         Captured loader-specific extras include card width, featured
-        version order, current display type (table or grid), and
-        whether the "My Tasks" slicer filter is active.
+        version order, current display type (table or grid), how the
+        actions menu groups loaders in submenus, and whether the
+        "My Tasks" slicer filter is active.
 
         Returns:
             A dict merged into :attr:`ViewSettings.extra`.
@@ -1165,6 +1299,7 @@ class BrowserTable(AYContainer):
             "latestPerFolder": self._controller.latest_per_folder,
             "includeChildren": self._controller.include_folder_children,
             "ungroupEmptyValues": self._controller.ungroup_empty_values,
+            "loadersGrouping": self._controller.loaders_grouping.value,
             "myTasksFilter": self._controller.my_tasks_filter_enabled,
         }
         return extra
@@ -1931,21 +2066,25 @@ class BrowserTable(AYContainer):
                 "productType", "Type",
                 options=enum_values["productType"],
                 icon="category", entity="Product",
+                allows_custom_values=True,
             ),
             FilterEntry(
                 "productBaseType", "Base Type",
                 options=enum_values["productBaseType"],
                 icon="category", entity="Product",
+                allows_custom_values=True,
             ),
             FilterEntry(
                 "productStatus", "Status",
                 options=enum_values["productStatus"],
                 icon="arrow_circle_right", entity="Product",
+                allows_custom_values=True,
             ),
             FilterEntry(
                 "status", "Status",
                 options=enum_values["status"],
                 icon="arrow_circle_right", entity="Version",
+                allows_custom_values=True,
             ),
             FilterEntry(
                 "version", "Version",
@@ -1955,6 +2094,7 @@ class BrowserTable(AYContainer):
             FilterEntry(
                 "author", "Author",
                 icon="person", entity="Version",
+                allows_custom_values=True,
             ),
             FilterEntry(
                 "hasReviewables", "Has Reviewables",
@@ -1976,21 +2116,25 @@ class BrowserTable(AYContainer):
                 "folderStatus", "Status",
                 options=enum_values["folderStatus"],
                 icon="arrow_circle_right", entity="Folder",
+                allows_custom_values=True,
             ),
             FilterEntry(
                 "task", "Task",
                 icon="task", entity="Task",
                 show_has_value_filters=True,
+                allows_custom_values=True,
             ),
             FilterEntry(
                 "taskType", "Type",
                 options=enum_values["taskType"],
                 icon="task_alt", entity="Task",
+                allows_custom_values=True,
             ),
             FilterEntry(
                 "taskStatus", "Status",
                 options=enum_values["taskStatus"],
                 icon="arrow_circle_right", entity="Task",
+                allows_custom_values=True,
             ),
             FilterEntry(
                 "taskTags", "Tags",
@@ -1998,12 +2142,21 @@ class BrowserTable(AYContainer):
                 icon="local_offer", entity="Task", show_has_value_filters=True,
             ),
         ]
-        # Older servers cannot filter versions by their representations,
-        # so the whole Representation scope is left out for them.
-        supports_representation_filter = (
-            self._controller.supports_representation_filter
-        )
-        if supports_representation_filter:
+        # Older servers cannot filter versions by their folders or
+        # representations, so those whole scopes are left out for them.
+        unsupported_scopes = set()
+        # TODO: Backwards compatibility for AYON server < 1.16.1.
+        #   Remove this once 1.16.1 is the minimum supported server.
+        if not self._controller.supports_folder_filter:
+            unsupported_scopes.add("folder")
+            filters = [
+                item for item in filters if item.entity != "Folder"
+            ]
+        # TODO: Backwards compatibility for AYON server < 1.16.7.
+        #   Remove this once 1.16.7 is the minimum supported server.
+        if not self._controller.supports_representation_filter:
+            unsupported_scopes.add("representation")
+        else:
             filters.extend([
                 FilterEntry(
                     "representationName", "Name",
@@ -2019,6 +2172,7 @@ class BrowserTable(AYContainer):
                     "representationStatus", "Status",
                     options=enum_values["representationStatus"],
                     icon="arrow_circle_right", entity="Representation",
+                    allows_custom_values=True,
                 ),
                 FilterEntry(
                     "representationTags", "Tags",
@@ -2031,10 +2185,7 @@ class BrowserTable(AYContainer):
         for scope, definitions in (
             self._controller.attributes_by_scope.items()
         ):
-            if (
-                scope == "representation"
-                and not supports_representation_filter
-            ):
+            if scope in unsupported_scopes:
                 continue
             entity = scope.capitalize()
             for name, data in definitions.items():
@@ -2098,6 +2249,16 @@ class BrowserTable(AYContainer):
                     text_search=attribute_type == "string" and not enum,
                     single_select=is_boolean,
                     show_has_value_filters=allow_empty,
+                    # Typed text is matched against the stored values, so
+                    # it would miss values whose labels read differently.
+                    allows_custom_values=(
+                        attribute_type == "string"
+                        and bool(options)
+                        and all(
+                            option.label == option.value
+                            for option in options
+                        )
+                    ),
                 ))
         core_keys = {item.key for item in filters}
         filters.extend(

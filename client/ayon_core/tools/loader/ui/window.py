@@ -17,6 +17,7 @@ from ayon_core.tools.utils import (
     ProjectsCombobox,
     get_qt_icon,
     FoldersFiltersWidget,
+    ConnectionOverlay,
 )
 from ayon_core.tools.attribute_defs import AttributeDefinitionsDialog
 from ayon_core.tools.utils.lib import center_window
@@ -188,6 +189,7 @@ class LoaderWindow(QtWidgets.QWidget):
         folders_widget = LoaderFoldersWidget(controller, context_widget)
 
         context_layout = QtWidgets.QVBoxLayout(context_widget)
+        context_layout.setSpacing(6)
         context_layout.setContentsMargins(0, 0, 0, 0)
         context_layout.addWidget(context_top_widget, 0)
         context_layout.addWidget(filters_widget, 0)
@@ -211,6 +213,7 @@ class LoaderWindow(QtWidgets.QWidget):
         product_group_checkbox.setChecked(True)
 
         products_inputs_layout = QtWidgets.QHBoxLayout(products_inputs_widget)
+        products_inputs_layout.setSpacing(6)
         products_inputs_layout.setContentsMargins(0, 0, 0, 0)
         products_inputs_layout.addWidget(search_bar, 1)
         products_inputs_layout.addWidget(product_group_checkbox, 0)
@@ -218,6 +221,7 @@ class LoaderWindow(QtWidgets.QWidget):
         products_widget = ProductsWidget(controller, products_wrap_widget)
 
         products_wrap_layout = QtWidgets.QVBoxLayout(products_wrap_widget)
+        products_wrap_layout.setSpacing(6)
         products_wrap_layout.setContentsMargins(0, 0, 0, 0)
         products_wrap_layout.addWidget(products_inputs_widget, 0)
         products_wrap_layout.addWidget(products_widget, 1)
@@ -249,7 +253,11 @@ class LoaderWindow(QtWidgets.QWidget):
         main_splitter.setStretchFactor(2, 1)
 
         main_layout = QtWidgets.QHBoxLayout(self)
+        main_layout.setContentsMargins(11, 11, 11, 11)
+        main_layout.setSpacing(6)
         main_layout.addWidget(main_splitter)
+
+        connection_overlay = ConnectionOverlay(controller, self)
 
         show_timer = QtCore.QTimer()
         show_timer.setInterval(1)
@@ -313,7 +321,14 @@ class LoaderWindow(QtWidgets.QWidget):
             "loader.action.finished",
             self._on_loader_action_finished,
         )
+        controller.register_event_callback(
+            "ayon.connection.opened",
+            self._on_server_connection_opened,
+        )
 
+        self._connection_overlay = connection_overlay
+        # Refresh was postponed because server was not available
+        self._refresh_on_connection = False
         self._overlay_object = overlay_object
 
         self._group_dialog = ProductGroupDialog(controller, self)
@@ -425,6 +440,15 @@ class LoaderWindow(QtWidgets.QWidget):
         self._show_timer.stop()
 
         if self._reset_on_show:
+            # Postpone refresh until server is available
+            if self._controller.check_server_available():
+                self.refresh()
+            else:
+                self._refresh_on_connection = True
+
+    def _on_server_connection_opened(self):
+        if self._refresh_on_connection:
+            self._refresh_on_connection = False
             self.refresh()
 
     def _show_toast_message(
@@ -525,7 +549,7 @@ class LoaderWindow(QtWidgets.QWidget):
         )
 
     def _on_refresh_click(self):
-        self._controller.reset()
+        self._controller.reset(force=True)
 
     def _on_controller_reset_start(self):
         self._refresh_handler.reset()
@@ -620,6 +644,7 @@ class LoaderWindow(QtWidgets.QWidget):
             options={},
             data=event["data"],
             form_values=form_values,
+            alternative_identifier=event["alternative_identifier"],
         )
 
     def _on_project_selection_changed(self, event):
@@ -761,8 +786,10 @@ class LoaderWindow(QtWidgets.QWidget):
             entity_ids = set(self._selected_folder_ids)
             entity_type = "folder"
 
+        # Server fallback needs a request for each entity without own
+        #   thumbnail, which would block the UI as this is the main thread
         thumbnail_path_by_entity_id = self._controller.get_thumbnail_paths(
-            project_name, entity_type, entity_ids
+            project_name, entity_type, entity_ids, use_server_fallback=False
         )
         thumbnail_paths = set(thumbnail_path_by_entity_id.values())
         thumbnail_paths.discard(None)

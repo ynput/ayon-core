@@ -13,6 +13,7 @@ from ayon_core.tools.common_models import (
     SettingsModel,
     ProjectsModel,
     HierarchyModel,
+    ThumbnailsModel,
 )
 from ayon_core.tools.utils import (
     ProjectsCombobox,
@@ -168,6 +169,7 @@ class ContextDialogController:
         self._settings_model = SettingsModel()
         self._projects_model = ProjectsModel(self)
         self._hierarchy_model = HierarchyModel(self)
+        self._thumbnails_model = ThumbnailsModel()
         self._selection_model = SelectionModel(self)
         self._expected_selection = ExpectedSelection(self)
 
@@ -198,6 +200,7 @@ class ContextDialogController:
         self._settings_model.reset()
         self._projects_model.reset()
         self._hierarchy_model.reset()
+        self._thumbnails_model.reset()
 
         self._emit_event("controller.reset.finished")
 
@@ -207,6 +210,7 @@ class ContextDialogController:
         self._settings_model.reset()
         self._projects_model.reset()
         self._hierarchy_model.reset()
+        self._thumbnails_model.reset()
 
         self._emit_event("controller.refresh.finished")
 
@@ -259,6 +263,17 @@ class ContextDialogController:
     def get_task_items(self, project_name, folder_id, sender=None):
         return self._hierarchy_model.get_task_items(
             project_name, folder_id, sender
+        )
+
+    def get_thumbnail_paths(
+        self,
+        project_name,
+        entity_type,
+        entity_ids,
+        use_server_fallback=True,
+    ):
+        return self._thumbnails_model.get_thumbnail_paths(
+            project_name, entity_type, entity_ids, use_server_fallback
         )
 
     # Expected selection helpers
@@ -461,12 +476,15 @@ class InvalidContextOverlay(QtWidgets.QFrame):
         label_widget.setAttribute(QtCore.Qt.WA_TranslucentBackground)
 
         mid_layout = QtWidgets.QVBoxLayout(mid_widget)
+        mid_layout.setSpacing(6)
         mid_layout.setContentsMargins(0, 0, 0, 0)
         mid_layout.addWidget(label_widget, 0)
         mid_layout.addSpacing(30)
         mid_layout.addWidget(confirm_btn, 0)
 
         main_layout = QtWidgets.QGridLayout(self)
+        main_layout.setHorizontalSpacing(6)
+        main_layout.setVerticalSpacing(6)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.addWidget(mid_widget, 1, 1)
         main_layout.setRowStretch(0, 1)
@@ -563,6 +581,7 @@ class ContextDialog(QtWidgets.QDialog):
         )
 
         left_side_layout = QtWidgets.QVBoxLayout(left_side_widget)
+        left_side_layout.setSpacing(6)
         left_side_layout.setContentsMargins(0, 0, 0, 0)
         left_side_layout.addWidget(project_combobox, 0)
         left_side_layout.addWidget(folders_widget, 1)
@@ -582,11 +601,14 @@ class ContextDialog(QtWidgets.QDialog):
         ok_btn = QtWidgets.QPushButton("OK", self)
 
         buttons_layout = QtWidgets.QHBoxLayout()
+        buttons_layout.setSpacing(6)
         buttons_layout.setContentsMargins(0, 0, 0, 0)
         buttons_layout.addStretch(1)
         buttons_layout.addWidget(ok_btn, 0)
 
         main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.setContentsMargins(11, 11, 11, 11)
+        main_layout.setSpacing(6)
         main_layout.addWidget(main_splitter, 1)
         main_layout.addLayout(buttons_layout, 0)
 

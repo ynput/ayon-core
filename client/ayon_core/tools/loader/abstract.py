@@ -283,6 +283,33 @@ class RepreItem:
 
 
 @dataclass
+class ActionAlternativeItem:
+    """Alternative way how to launch an action.
+
+    Args:
+        identifier (str): Alternative launch identifier.
+        icon (IconBase | dict[str, Any] | None): Icon definition. Default
+            option box icon is used if not set.
+        tooltip (str | None): Tooltip.
+
+    """
+    identifier: str
+    icon: IconBase | dict[str, Any] | None = None
+    tooltip: str | None = None
+
+    def to_data(self) -> dict[str, Any]:
+        return dict(
+            identifier=self.identifier,
+            icon=self.icon,
+            tooltip=self.tooltip,
+        )
+
+    @classmethod
+    def from_data(cls, data: dict[str, Any]) -> "ActionAlternativeItem":
+        return cls(**data)
+
+
+@dataclass
 class ActionItem:
     """Action item that can be triggered.
 
@@ -299,6 +326,9 @@ class ActionItem:
         data (dict[str, Any] | None): Additional action data.
         options (list[AbstractAttrDef] | None):
             Action options. Note: 'qargparse' is considered as deprecated.
+        alternative_launch_items (list[ActionAlternativeItem]): Alternative
+            ways how to launch the action. A button is shown next to
+            the action for each of them.
 
     """
     identifier: str
@@ -309,6 +339,7 @@ class ActionItem:
     order: int
     data: dict[str, Any] | None
     options: list[AbstractAttrDef] | None
+    alternative_launch_items: list[ActionAlternativeItem]
 
     def _options_to_data(self):
         options = self.options
@@ -336,6 +367,10 @@ class ActionItem:
             order=self.order,
             data=self.data,
             options=options,
+            alternative_launch_items=[
+                item.to_data()
+                for item in self.alternative_launch_items
+            ],
         )
 
     @classmethod
@@ -344,6 +379,10 @@ class ActionItem:
         if options:
             options = deserialize_attr_defs(options)
         data["options"] = options
+        data["alternative_launch_items"] = [
+            ActionAlternativeItem.from_data(item)
+            for item in data["alternative_launch_items"]
+        ]
         return cls(**data)
 
 
@@ -391,11 +430,16 @@ class _BaseLoaderController(ABC):
         pass
 
     @abstractmethod
-    def reset(self):
+    def reset(self, force=False):
         """Reset all cached data to reload everything.
 
         Triggers events "controller.reset.started" and
         "controller.reset.finished".
+
+        Args:
+            force (bool): Reset also data shared with other tools, e.g.
+                folders hierarchy. Should be used when user explicitly
+                asks for a refresh.
         """
 
         pass
@@ -802,7 +846,8 @@ class FrontendLoaderController(_BaseLoaderController):
         self,
         project_name,
         entity_type,
-        entity_ids
+        entity_ids,
+        use_server_fallback=True,
     ):
         """Get thumbnail path for thumbnail id.
 
@@ -814,6 +859,9 @@ class FrontendLoaderController(_BaseLoaderController):
             project_name (str): Project name.
             entity_type (str): Entity type.
             entity_ids (set[str]): Entity ids.
+            use_server_fallback (bool): Let the server resolve thumbnails
+                of entities without own thumbnail, like AYON frontend
+                does. Requires a request for each such entity.
 
         Returns:
             dict[str, Union[str, None]]: Thumbnail path by entity id.
@@ -993,6 +1041,7 @@ class FrontendLoaderController(_BaseLoaderController):
         data: Optional[dict[str, Any]],
         options: dict[str, Any],
         form_values: dict[str, Any],
+        alternative_identifier: str | None,
     ):
         """Trigger action item.
 
@@ -1017,6 +1066,8 @@ class FrontendLoaderController(_BaseLoaderController):
             data (Optional[dict[str, Any]]): Additional action item data.
             options (dict[str, Any]): Action option values from UI.
             form_values (dict[str, Any]): Action form values from UI.
+            alternative_identifier (str | None): Identifier of alternative
+                launch used to launch the action.
 
         """
         pass
@@ -1082,6 +1133,48 @@ class FrontendLoaderController(_BaseLoaderController):
                 current context project.
         """
 
+        pass
+
+    @abstractmethod
+    def process_server_events(self):
+        """Process AYON server events received via websocket.
+
+        Server events are received in a background thread and are queued.
+        This method must be called from the main (UI) thread periodically,
+        the queued events are emitted as controller events:
+        - "ayon.connection.opened"
+        - "ayon.connection.closed"
+        - "ayon.auth.failed"
+        - "ayon.server.restart"
+
+        """
+        pass
+
+    @abstractmethod
+    def check_server_available(self):
+        """Check if server is available.
+
+        Request to server is sent only if the connection state is not
+        known yet. Starts listening to server events, so
+        "ayon.connection.opened" is emitted once connection is established.
+
+        Can be used to postpone refresh of UI until the server is available.
+
+        Returns:
+            bool: 'False' if server is not available.
+
+        """
+        pass
+
+    @abstractmethod
+    def get_server_connection_state(self):
+        """Server connection state.
+
+        Returns:
+            Optional[bool]: 'True' if connected, 'False' if disconnected
+                and 'None' if state is not known yet.
+
+        """
         pass
 
     # Site sync functions
