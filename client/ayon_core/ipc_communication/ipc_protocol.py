@@ -26,6 +26,8 @@ import struct
 from typing import Any, Union
 from enum import Enum
 
+from .json_encoding import DataEncoder, DataDecoder
+
 MAX_PAGE_SIZE, = struct.unpack(">Q", b'\xff\xff\xff\xff\xff\xff\xff\xff')
 # Strings are prefixed with unsigned short length in bytes
 MAX_STRING_SIZE = 0xFFFF
@@ -173,14 +175,15 @@ _NOT_SET = object()
 class JSONCodec:
     """Encode and decode JSON content of messages.
 
-    Pass custom encoder and decoder classes to support custom objects.
+    By default objects of types registered with 'register_json_type' are
+        supported. Pass custom encoder and decoder classes to change it.
         Both sides of the connection should use compatible codecs.
 
     Args:
         encoder_cls (type[json.JSONEncoder] | None): Encoder class used
-            for 'json.dumps'.
+            for 'json.dumps'. 'DataEncoder' is used if not passed.
         decoder_cls (type[json.JSONDecoder] | None): Decoder class used
-            for 'json.loads'.
+            for 'json.loads'. 'DataDecoder' is used if not passed.
 
     """
     def __init__(
@@ -188,6 +191,10 @@ class JSONCodec:
         encoder_cls: type[json.JSONEncoder] | None = None,
         decoder_cls: type[json.JSONDecoder] | None = None,
     ) -> None:
+        if encoder_cls is None:
+            encoder_cls = DataEncoder
+        if decoder_cls is None:
+            decoder_cls = DataDecoder
         self._encoder_cls = encoder_cls
         self._decoder_cls = decoder_cls
 

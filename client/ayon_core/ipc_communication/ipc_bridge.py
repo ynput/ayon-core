@@ -1,10 +1,12 @@
-"""DCC-side IPC bridge for external UI communication.
+"""Server side of IPC communication.
 
-This module implements a TCP server that listens for connections from external
-Qt UI processes. It handles:
+This module implements a TCP server, usually running in a DCC, that listens
+for connections from external processes (e.g. UI tools running in AYON
+launcher process). Both sides can send requests and respond to them. It
+handles:
 - Session management and authentication
-- Async request processing via main-thread callbacks
-- Event publishing when DCC state changes
+- Requests from clients handled by channel handlers
+- Requests to clients, with or without response
 - Graceful handling of DCC unresponsiveness (render/processing)
 - Automatic reconnect support
 """
@@ -12,6 +14,8 @@ from __future__ import annotations
 
 import os
 import hmac
+import time
+import uuid
 import socket
 import logging
 import threading
@@ -183,9 +187,99 @@ class IPCServer:
             self.requests_queue.append(msg)
         return msg
 
+    def send_request(
+        self,
+        channel: str,
+        method: str,
+        params: Any = None,
+        callback: Callable[[ResponseMessage], None] | None = None,
+        content_type: ContentTypeValue | None = None,
+        session_id: str | None = None,
+    ) -> str:
+        """Send request to a connected client and get response.
+
+        Unlike 'trigger_method' the request is sent immediately, from
+            the current thread, and the callback receives the response.
+            The callback is called from a connection thread.
+
+        Don't wait for the response inside a channel handler, handlers
+            run in the connection thread that receives the response.
+
+        Args:
+            channel: Channel name.
+            method: Method name.
+            params: Parameters, JSON serializable value or bytes.
+            callback: Called with 'ResponseMessage'. Also called with
+                error response if connection is lost.
+            content_type: Content type of params, guessed from params
+                if not passed.
+            session_id: Session id of client. Can be skipped if only one
+                client is connected.
+
+        Returns:
+            Request id.
+
+        Raises:
+            RuntimeError: No client is connected, or more clients are
+                connected and session id was not passed.
+
+        """
+        client = self._get_client(session_id)
+        return client.send_request(
+            channel,
+            method,
+            params,
+            callback=callback,
+            content_type=content_type,
+        )
+
+    def get_client_ids(self) -> list[str]:
+        """Session ids of connected clients."""
+        with self._lock:
+            return list(self.clients)
+
+    def wait_for_client(self, timeout: float | None = None) -> bool:
+        """Wait until at least one client is connected.
+
+        Args:
+            timeout: Timeout in seconds, wait forever if not passed.
+
+        Returns:
+            A client is connected.
+
+        """
+        deadline = None if timeout is None else time.time() + timeout
+        while self.running:
+            if self.clients:
+                return True
+            if deadline is not None and time.time() >= deadline:
+                return False
+            time.sleep(0.05)
+        return False
+
     def get_session_token(self) -> str:
         """Get the session token for validating client connections."""
         return self.session_token
+
+    def _get_client(self, session_id: str | None) -> IPCClientConnection:
+        with self._lock:
+            if session_id is not None:
+                client = self.clients.get(session_id)
+                if client is None:
+                    raise RuntimeError(
+                        f"Client '{session_id}' is not connected"
+                    )
+                return client
+
+            clients = list(self.clients.values())
+
+        if not clients:
+            raise RuntimeError("No client is connected")
+        if len(clients) > 1:
+            raise RuntimeError(
+                "More clients are connected, pass 'session_id'"
+            )
+        return clients[0]
 
     def process_requests(self) -> bool:
         """Process pending events and dispatch to clients.
@@ -269,6 +363,10 @@ class IPCClientConnection:
         self._send_lock = threading.RLock()
         self._recv_lock = threading.RLock()
         self._connected = True
+        self._pending_lock = threading.Lock()
+        self._pending_callbacks: dict[
+            str, Callable[[ResponseMessage], None] | None
+        ] = {}
 
     def handle(self):
         """Handle client connection (runs in separate thread)."""
@@ -350,11 +448,17 @@ class IPCClientConnection:
         try:
             if msg.type == MessageType.REQUEST:
                 self._handle_request(msg)
+            elif msg.type == MessageType.RESPONSE:
+                self._handle_response(msg)
             elif msg.type == MessageType.PING:
                 self._send_message(PongMessage())
             elif msg.type == MessageType.PONG:
                 # Keep-alive acknowledgement
                 pass
+            elif msg.type == MessageType.ERROR:
+                logger.error(
+                    f"Got error message from client {self.addr}: {msg.error}"
+                )
             else:
                 logger.warning(f"Unexpected message type: {msg.type}")
 
@@ -370,45 +474,113 @@ class IPCClientConnection:
         # Check if handler is registered
         handler = self.server.channel_handlers.get(channel)
         if not handler:
-            response = ResponseMessage(
+            self._send_response(ResponseMessage(
                 request_id=req.id,
                 ok=False,
                 error=f"Unknown channel: {channel}"
-            )
-            self._send_message(response)
+            ))
             return
 
         try:
             # Call handler (may be queued to main thread by handler)
             # - handler can return 'MessageContent' to define content type
             result = handler(self.server, req)
-
-            response = ResponseMessage(
-                request_id=req.id,
-                ok=True,
-                result=result,
-                error=None
-            )
-            try:
-                self._send_message(response)
-            except Exception:
-                logger.error("Failed to send response", exc_info=True)
+            response = ResponseMessage(request_id=req.id, result=result)
         except Exception as exc:
             logger.error(
                 f"Handler error for {req.channel} {req.method}",
                 exc_info=True,
             )
+            # Keep request_id so client can finish matching
+            #   pending request.
+            response = ResponseMessage(
+                request_id=req.id, ok=False, error=str(exc)
+            )
+        self._send_response(response)
+
+    def _send_response(self, response: ResponseMessage) -> None:
+        try:
+            self._send_message(response)
+        except Exception as exc:
+            # e.g. result is not JSON serializable, the other side would
+            #   wait for the response forever
+            logger.error("Failed to send response", exc_info=True)
+            if not response.ok:
+                return
             try:
-                # Keep request_id so client can finish matching
-                #   pending request.
                 self._send_message(ResponseMessage(
-                    request_id=req.id,
+                    request_id=response.request_id,
                     ok=False,
-                    result=None,
-                    error=str(exc),
+                    error=f"Failed to send response: {exc}",
                 ))
             except Exception:
                 logger.error("Failed to send response", exc_info=True)
+
+    def send_request(
+        self,
+        channel: str,
+        method: str,
+        params: Any = None,
+        callback: Callable[[ResponseMessage], None] | None = None,
+        content_type: ContentTypeValue | None = None,
+    ) -> str:
+        """Send request to the client.
+
+        Args:
+            channel: Channel name.
+            method: Method name.
+            params: Parameters, JSON serializable value or bytes.
+            callback: Called with 'ResponseMessage'.
+            content_type: Content type of params.
+
+        Returns:
+            Request id.
+
+        """
+        req = RequestMessage(
+            channel=channel,
+            method=method,
+            params=params,
+            request_id=uuid.uuid4().hex,
+            content_type=content_type,
+        )
+        with self._pending_lock:
+            self._pending_callbacks[req.id] = callback
+        try:
+            self._send_message(req)
+        except Exception:
+            with self._pending_lock:
+                self._pending_callbacks.pop(req.id, None)
+            raise
+        return req.id
+
+    def _handle_response(self, resp: ResponseMessage) -> None:
+        with self._pending_lock:
+            if resp.request_id not in self._pending_callbacks:
+                # Response to request sent by 'trigger_method'
+                return
+            callback = self._pending_callbacks.pop(resp.request_id)
+
+        if callback is not None:
+            try:
+                callback(resp)
+            except Exception:
+                logger.error("Error in response callback", exc_info=True)
+
+    def _fail_pending_requests(self, error: str) -> None:
+        with self._pending_lock:
+            callbacks = list(self._pending_callbacks.items())
+            self._pending_callbacks.clear()
+
+        for request_id, callback in callbacks:
+            if callback is None:
+                continue
+            try:
+                callback(ResponseMessage(
+                    request_id=request_id, ok=False, error=error
+                ))
+            except Exception:
+                logger.error("Error in response callback", exc_info=True)
 
     def _send_message(self, msg: Message):
         """Send message to client."""
@@ -450,7 +622,11 @@ class IPCClientConnection:
         except Exception:
             pass
 
-        # Unregister from server
+        # Unregister from server, a reconnected client with the same
+        #   session id might already have a new connection
         if self.session_id:
             with self.server._lock:
-                self.server.clients.pop(self.session_id, None)
+                if self.server.clients.get(self.session_id) is self:
+                    self.server.clients.pop(self.session_id)
+
+        self._fail_pending_requests("Connection to client was lost")

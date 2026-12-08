@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import typing
-from typing import Any
+from typing import Any, Callable
 
 from ayon_core.lib import (
     get_ayon_launcher_args,
@@ -14,9 +14,14 @@ from ayon_core.lib import (
 from ayon_core.host import AbstractHost
 from ayon_core.pipeline import registered_host
 
-from ayon_core.ipc_communication import IPCServer, ContentType
+from ayon_core.ipc_communication import (
+    IPCServer,
+    ContentType,
+    RequestMessage,
+    ResponseMessage,
+)
 
-from .json_encoding import get_tools_json_codec
+from .json_types import register_tools_json_types
 
 from ayon_core.tools.loader.ipc_backend_control import IPCLoaderBackend
 from ayon_core.tools.publisher.ipc_backend_control import IPCPublisherBackend
@@ -41,6 +46,10 @@ class _IPCConnection:
     loader_backend: IPCLoaderBackend | None = None
     publisher_backend: IPCPublisherBackend | None = None
     workfiles_backend: IPCWorkfilesBackend | None = None
+    # Custom channel handlers, kept to register them on a new server
+    channel_handlers: dict[
+        str, Callable[[IPCServer, RequestMessage], Any]
+    ] = {}
 
 
 def _launch_ui_process(
@@ -121,7 +130,8 @@ def _init_ipc_server():
         _IPCConnection.server = None
 
     try:
-        server = IPCServer(json_codec=get_tools_json_codec())
+        register_tools_json_types()
+        server = IPCServer()
         port = server.start()
         logger.info("IPC server listening on 127.0.0.1:%s", port)
 
@@ -171,6 +181,9 @@ def _register_ipc_handlers(server: IPCServer):
     ):
         if backend is not None:
             backend.register_ipc_handler(server)
+
+    for channel, handler in _IPCConnection.channel_handlers.items():
+        server.register_handler(channel, handler)
 
     # TODO allow to register custom handlers
     # if hasattr(host, "register_ipc_handlers"):
@@ -262,6 +275,87 @@ class IPCHostTools:
             content_type=content_type,
         )
         return True
+
+    @classmethod
+    def register_handler(
+        cls,
+        channel: str,
+        handler: Callable[[IPCServer, RequestMessage], Any],
+    ) -> None:
+        """Register handler of requests sent by the external process.
+
+        The handler is called with server and 'RequestMessage' from
+            a connection thread, not from the main thread. Returned
+            value is sent back as response, return 'MessageContent' to
+            define content type.
+
+        Args:
+            channel: Channel name, must not be used by other handler.
+            handler: Handler of the channel requests.
+
+        """
+        existing = _IPCConnection.channel_handlers.get(channel)
+        if existing is not None and existing is not handler:
+            raise ValueError(
+                f"Handler already registered for channel: {channel}"
+            )
+        _IPCConnection.channel_handlers[channel] = handler
+        if _IPCConnection.server is not None:
+            _IPCConnection.server.register_handler(channel, handler)
+
+    @classmethod
+    def send_request(
+        cls,
+        channel: str,
+        method_name: str,
+        params: Any = None,
+        callback: Callable[[ResponseMessage], None] | None = None,
+        content_type: ContentType | str | None = None,
+        timeout: float = 30.0,
+    ) -> str:
+        """Send request to the external process and get response.
+
+        Starts the external process if is not running and waits until
+            it is connected. Use 'WaitCallback' to wait for the response.
+
+        Example:
+            >>> callback = WaitCallback()
+            >>> IPCHostTools.send_request(
+            ...     "my_channel", "my_method", {"key": "value"}, callback
+            ... )
+            >>> callback.wait(10)
+            >>> callback.response.result
+
+        Args:
+            channel: Channel name.
+            method_name: Method name.
+            params: Parameters, JSON serializable value or bytes.
+            callback: Called with 'ResponseMessage' from a connection
+                thread.
+            content_type: Content type of params, guessed from params
+                if not passed.
+            timeout: Timeout in seconds to wait for the process to
+                connect.
+
+        Returns:
+            str: Request id.
+
+        Raises:
+            RuntimeError: The process did not connect in time.
+
+        """
+        _ensure_external_ui_process()
+        server = _IPCConnection.server
+        if server is None or not server.wait_for_client(timeout):
+            raise RuntimeError("External process is not connected")
+
+        return server.send_request(
+            channel,
+            method_name,
+            params,
+            callback=callback,
+            content_type=content_type,
+        )
 
     @classmethod
     def shutdown(cls):

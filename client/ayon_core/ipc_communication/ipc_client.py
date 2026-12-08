@@ -1,7 +1,8 @@
-"""Qt-side IPC client for communicating with DCC.
+"""Client side of IPC communication.
 
-This module provides a client for Qt UI processes to communicate with DCC
-via the IPC bridge. Features:
+Client connects to 'IPCServer', usually from an external process (e.g.
+AYON launcher process running UI tools or other code) to a DCC. Both sides
+can send requests and respond to them. Features:
 - Automatic reconnection with backoff
 - Request queuing and idempotency
 - Connection state tracking
@@ -35,7 +36,7 @@ from .ipc_protocol import (
 
 logger = logging.getLogger(__name__)
 
-ClientChannelHandler = Callable[[RequestMessage], None]
+ClientChannelHandler = Callable[[RequestMessage], Any]
 
 
 class WaitCallback:
@@ -539,20 +540,55 @@ class IPCClient:
         logger.error("Got error message from server: %s", req.error)
 
     def _handle_request(self, req: RequestMessage):
-        """Handle incoming request message."""
+        """Handle incoming request message.
+
+        Result of the handler is sent back as response. The handler runs
+            in the receiver thread, so it must not wait for a response
+            of a request sent to the server.
+
+        """
         channel = req.channel
         handler = self.channel_handlers.get(channel)
 
         if not handler:
             logger.warning(f"No handler registered for channel: {channel}")
+            self._send_response(ResponseMessage(
+                request_id=req.id,
+                ok=False,
+                error=f"Unknown channel: {channel}",
+            ))
             return
 
         try:
-            handler(req)
+            # Handler can return 'MessageContent' to define content type
+            result = handler(req)
+            response = ResponseMessage(request_id=req.id, result=result)
         except Exception as exc:
             logger.error(
-                f"Error in request handler for channel {channel}: {exc}"
+                f"Error in request handler for channel {channel}",
+                exc_info=True,
             )
+            response = ResponseMessage(
+                request_id=req.id, ok=False, error=str(exc)
+            )
+        self._send_response(response)
+
+    def _send_response(self, response: ResponseMessage) -> None:
+        try:
+            self._send_message(response)
+        except Exception as exc:
+            # e.g. result is not JSON serializable
+            logger.error("Failed to send response", exc_info=True)
+            if not response.ok:
+                return
+            try:
+                self._send_message(ResponseMessage(
+                    request_id=response.request_id,
+                    ok=False,
+                    error=f"Failed to send response: {exc}",
+                ))
+            except Exception:
+                logger.error("Failed to send response", exc_info=True)
 
     def _handle_response(self, resp: ResponseMessage):
         """Handle response message."""

@@ -1,67 +1,17 @@
-"""JSON encoding of AYON tools objects for IPC communication.
+"""JSON encoding of objects passed via IPC.
 
-Objects are encoded as dictionaries with '__obj_type__' key that is used
-    to find the decoder.
+Objects of registered types are encoded as dictionaries with
+    '__obj_type__' key that is used to find the decoder. Sets are
+    supported by default.
 
-Use 'register_json_type' to add support for custom objects, e.g. for host
-    specific UIs.
+Use 'register_json_type' to add support for custom objects. Both sides of
+    the connection must register the type with the same type id.
 """
 from __future__ import annotations
 
 import json
 from dataclasses import dataclass
 from typing import Any, Callable
-
-from ayon_core.ipc_communication import JSONCodec
-from ayon_core.host.interfaces import WorkfileInfo
-from ayon_core.host import PublishedWorkfileInfo
-from ayon_core.lib import get_icon_def_from_data, IconBase
-from ayon_core.lib.attribute_definitions import (
-    AbstractAttrDef,
-    deserialize_attr_def,
-)
-from ayon_core.pipeline.actions import (
-    LoaderActionResult,
-    WorkfileActionResult,
-)
-from ayon_core.pipeline.create import InstanceContextInfo, ConvertorItem
-from ayon_core.pipeline.publish import PublishReport
-from ayon_core.tools.common_models import (
-    TagItem,
-    ProductTypeIconMapping,
-    ProjectItem,
-    StatusItem,
-    FolderItem,
-    TaskItem,
-    FolderTypeItem,
-    TaskTypeItem,
-    UserItem,
-)
-from ayon_core.tools.loader.abstract import (
-    ProductItem,
-    ProductTypeItem,
-    RepreItem,
-    ActionItem,
-    ProductTypesFilter,
-)
-from ayon_core.tools.publisher.models.create import (
-    InstanceItem,
-    CreatorItem,
-)
-from ayon_core.tools.publisher.models.publish import (
-    UIPublishErrorReport,
-    UIFailInfo,
-)
-from ayon_core.tools.publisher.abstract import (
-    CommentDef,
-    PublishAttrDefsInfo,
-)
-from ayon_core.tools.workfiles.abstract import (
-    WorkareaFilepathResult,
-    PublishedWorkfileWrap,
-    ActionSelectionData,
-    ActionItem as WorkfileActionItem,
-)
 
 OBJ_TYPE_ID_KEY = "__obj_type__"
 
@@ -168,64 +118,3 @@ class DataDecoder(json.JSONDecoder):
         if item is None:
             raise ValueError(f"Unknown JSON object type '{type_id}'.")
         return item.from_data(obj)
-
-
-def get_tools_json_codec() -> JSONCodec:
-    """JSON codec that supports AYON tools objects."""
-    return JSONCodec(DataEncoder, DataDecoder)
-
-
-# Base types
-register_json_type(
-    IconBase, from_data=get_icon_def_from_data
-)
-register_json_type(
-    AbstractAttrDef,
-    to_data=lambda obj: obj.serialize(),
-    from_data=deserialize_attr_def,
-)
-for _cls in (
-    # Common
-    ProjectItem,
-    StatusItem,
-    FolderTypeItem,
-    TaskTypeItem,
-    FolderItem,
-    TaskItem,
-    UserItem,
-    TagItem,
-    ProductTypeIconMapping,
-    # Loader
-    ProductTypeItem,
-    ProductItem,
-    RepreItem,
-    ActionItem,
-    ProductTypesFilter,
-    # Publisher
-    ConvertorItem,
-    CommentDef,
-    CreatorItem,
-    PublishReport,
-    UIPublishErrorReport,
-    UIFailInfo,
-    PublishAttrDefsInfo,
-    InstanceContextInfo,
-    InstanceItem,
-    # Workfiles
-    WorkfileInfo,
-    WorkareaFilepathResult,
-    PublishedWorkfileInfo,
-    PublishedWorkfileWrap,
-    ActionSelectionData,
-):
-    register_json_type(_cls)
-
-# Workfiles 'ActionItem' has the same name as loader 'ActionItem'
-register_json_type(WorkfileActionItem, "WorkfileActionItem")
-
-for _cls in (LoaderActionResult, WorkfileActionResult):
-    register_json_type(
-        _cls,
-        to_data=lambda obj: obj.to_json_data(),
-        from_data=_cls.from_json_data,
-    )

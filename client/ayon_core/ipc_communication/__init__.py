@@ -1,3 +1,4 @@
+from .json_encoding import register_json_type
 from .ipc_protocol import (
     ContentType,
     JSONCodec,
@@ -10,6 +11,7 @@ from .ipc_client import IPCClient, WaitCallback
 
 
 __all__ = (
+    "register_json_type",
     "ContentType",
     "JSONCodec",
     "MessageContent",
