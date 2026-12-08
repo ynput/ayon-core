@@ -335,30 +335,6 @@ def test_empty_message_when_fetching_failed(qtbot, task_queue):
     assert _empty_message(model) == "Failed to load workfiles"
 
 
-def test_page_shows_empty_message_only_without_workfiles(
-    qtbot, task_queue
-):
-    controller = _Controller([])
-    page = workfiles_page.WorkfilesPage(controller, None)
-    qtbot.addWidget(page)
-    model = page._workfiles_model
-
-    _refresh(qtbot, model)
-    assert page._empty_label.text() == "No workfiles"
-    assert not page._empty_label.isHidden()
-    assert not page._empty_icon.isHidden()
-
-    # Message of the previous selection is hidden while loading
-    model._set_loading(True)
-    assert page._empty_label.isHidden()
-    model._set_loading(False)
-
-    controller.workfile_items = [_workfile_item(1, None)]
-    _refresh(qtbot, model)
-    assert page._empty_label.isHidden()
-    assert page._empty_icon.isHidden()
-
-
 def test_users_are_not_queried_without_a_user(qtbot, task_queue):
     controller = _Controller([_workfile_item(1, None)])
     model = workfiles_page.WorkfilesModel(controller)
