@@ -27,8 +27,10 @@ from .ipc_protocol import (
     RequestMessage,
     ResponseMessage,
     PongMessage,
+    PingMessage,
     ErrorMessage,
     read_message_from_socket,
+    wait_readable,
 )
 
 logger = logging.getLogger(__name__)
@@ -101,6 +103,10 @@ class IPCClient:
 
     # Reconnection backoff: 0.5s -> 1s -> 2s -> 5s (cap)
     RECONNECT_DELAYS = [0.5, 1.0, 2.0, 5.0]
+    # Send ping when nothing was received for this time (seconds)
+    PING_INTERVAL = 5.0
+    # Mark DCC as busy when nothing was received for this time (seconds)
+    BUSY_TIMEOUT = 60.0
 
     def __init__(
         self,
@@ -134,8 +140,12 @@ class IPCClient:
         self.channel_handlers: dict[str, ClientChannelHandler] = {}
 
         self.reconnect_attempts = 0
+        # Last time a message was received from server
         self.last_heartbeat = time.time()
         self.dcc_unresponsive_since: float | None = None
+        self._last_ping_sent = 0.0
+        self._next_reconnect_time = 0.0
+        self._reconnect_thread: threading.Thread | None = None
 
         self._lock = threading.RLock()
         self._send_lock = threading.RLock()
@@ -181,9 +191,16 @@ class IPCClient:
             if msg is None:
                 raise RuntimeError("No HELLO_ACK received")
 
+            if msg.type == MessageType.ERROR:
+                raise RuntimeError(f"Server refused connection: {msg.error}")
+
             if msg.type != MessageType.HELLO_ACK:
                 raise RuntimeError(f"Expected HELLO_ACK, got {msg.type}")
 
+            # Timeout was only for connection and handshake. A timeout
+            #   during read of a message would leave the stream
+            #   misaligned, 'wait_readable' is used to wait for messages.
+            self.socket.settimeout(None)
             self.connected = True
             self.state = ConnectionState.CONNECTED
             self.reconnect_attempts = 0
@@ -236,6 +253,7 @@ class IPCClient:
         ):
             self._receiver_thread.join(timeout=5)
         self._receiver_thread = None
+        self._fail_pending_requests("Disconnected from DCC")
 
     def reconnect_with_backoff(self):
         """Attempt reconnection with exponential backoff."""
@@ -258,6 +276,47 @@ class IPCClient:
             self.reconnect_attempts = 0
         else:
             self.reconnect_attempts += 1
+
+    def reconnect_if_due(self) -> bool:
+        """Attempt reconnection if backoff delay has passed.
+
+        Non-blocking variant of 'reconnect_with_backoff' that can be
+            called periodically from UI main thread. The attempt runs in
+            a background thread, connection refusal can take seconds
+            on Windows.
+
+        Returns:
+            bool: Client is connected.
+
+        """
+        if self.connected:
+            return True
+
+        thread = self._reconnect_thread
+        if thread is not None and thread.is_alive():
+            return False
+
+        if time.time() < self._next_reconnect_time:
+            return False
+
+        self._reconnect_thread = threading.Thread(
+            target=self._reconnect_attempt, daemon=True
+        )
+        self._reconnect_thread.start()
+        return False
+
+    def _reconnect_attempt(self) -> None:
+        if self.connect():
+            self.reconnect_attempts = 0
+            return
+
+        delay_index = min(
+            self.reconnect_attempts, len(self.RECONNECT_DELAYS) - 1
+        )
+        self.reconnect_attempts += 1
+        self._next_reconnect_time = (
+            time.time() + self.RECONNECT_DELAYS[delay_index]
+        )
 
     def register_channel_handler(
         self, channel: str, handler: ClientChannelHandler
@@ -363,7 +422,6 @@ class IPCClient:
 
         with self._send_lock:
             self.socket.sendall(msg.to_bytes(self.json_codec))
-        self.last_heartbeat = time.time()
 
     def _receive_msg(self) -> Message | None:
         if self.socket is None:
@@ -378,32 +436,23 @@ class IPCClient:
         try:
             while self._running and self.connected:
                 try:
-                    if self.socket is None:
+                    sock = self.socket
+                    if sock is None:
                         break
 
-                    self.socket.settimeout(5.0)
-                    msg = self._receive_msg()
+                    if not wait_readable(sock, 1.0):
+                        self._on_idle()
+                        continue
 
+                    msg = self._receive_msg()
                     if msg is None:
                         logger.info("Parent process disconnected")
                         self.connected = False
                         self.state = ConnectionState.DISCONNECTED
                         break
 
+                    self._on_message_received()
                     self._handle_message(msg)
-
-                except socket.timeout:
-                    # Check for pending request timeouts
-
-                    # Check heartbeat (detect DCC busy)
-                    if time.time() - self.last_heartbeat > 60:
-                        if self.state != ConnectionState.DCC_BUSY:
-                            logger.warning(
-                                "DCC unresponsive for 60s, marking busy"
-                            )
-                            self.state = ConnectionState.DCC_BUSY
-                            self.dcc_unresponsive_since = time.time()
-                    continue
 
                 except Exception as e:
                     if self._running:
@@ -417,6 +466,54 @@ class IPCClient:
             # Ensure reconnect can spawn a fresh receiver thread.
             self._running = False
             self._receiver_thread = None
+            # Nobody would answer the pending requests
+            self._fail_pending_requests("Connection to DCC was lost")
+
+    def _on_message_received(self) -> None:
+        self.last_heartbeat = time.time()
+        if self.state == ConnectionState.DCC_BUSY:
+            logger.info("DCC responsive again")
+            self.state = ConnectionState.CONNECTED
+            self.dcc_unresponsive_since = None
+
+    def _on_idle(self) -> None:
+        """Send pings and detect busy DCC when nothing is received."""
+        now = time.time()
+        idle_time = now - self.last_heartbeat
+        if (
+            idle_time >= self.PING_INTERVAL
+            and now - self._last_ping_sent >= self.PING_INTERVAL
+        ):
+            self._last_ping_sent = now
+            self._send_message(PingMessage())
+
+        if (
+            idle_time > self.BUSY_TIMEOUT
+            and self.state == ConnectionState.CONNECTED
+        ):
+            logger.warning(
+                f"DCC unresponsive for {self.BUSY_TIMEOUT}s, marking busy"
+            )
+            self.state = ConnectionState.DCC_BUSY
+            self.dcc_unresponsive_since = now
+
+    def _fail_pending_requests(self, error: str) -> None:
+        """Call callbacks of pending requests with error response."""
+        with self._lock:
+            pending = list(self.pending_requests.values())
+            self.pending_requests.clear()
+
+        for pr in pending:
+            if pr.callback is None:
+                continue
+            try:
+                pr.callback(ResponseMessage(
+                    request_id=pr.request_id,
+                    ok=False,
+                    error=error,
+                ))
+            except Exception:
+                logger.error("Error in response callback", exc_info=True)
 
     def _handle_message(self, msg: Message):
         """Handle incoming message."""
@@ -427,15 +524,9 @@ class IPCClient:
                 self._handle_response(msg)
             elif msg.type == MessageType.PING:
                 self._send_message(PongMessage())
-            elif msg.type == MessageType.CLOSE:
-                self.disconnect()
             elif msg.type == MessageType.PONG:
-                # Mark as responsive
-                if self.state == ConnectionState.DCC_BUSY:
-                    logger.info("DCC responsive again")
-                    self.state = ConnectionState.CONNECTED
-                    self.dcc_unresponsive_since = None
-                self.last_heartbeat = time.time()
+                # Keep-alive, handled by '_on_message_received'
+                pass
             elif msg.type == MessageType.ERROR:
                 self._handle_error(msg)
             else:

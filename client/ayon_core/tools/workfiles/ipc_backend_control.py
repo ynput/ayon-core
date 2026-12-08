@@ -4,7 +4,25 @@ from typing import Any
 
 from ayon_core.ipc_communication import IPCServer, RequestMessage
 
+from .abstract import AbstractWorkfilesFrontend
 from .control import BaseWorkfileController
+
+
+def _get_ipc_methods() -> frozenset[str]:
+    """Methods that can be called by the frontend via IPC."""
+    methods = {
+        name
+        for name in dir(AbstractWorkfilesFrontend)
+        if not name.startswith("_")
+    }
+    methods.update((
+        "duplicate_workfile",
+        "get_current_project_name",
+    ))
+    return frozenset(methods)
+
+
+IPC_METHODS = _get_ipc_methods()
 
 
 class IPCWorkfilesBackend(BaseWorkfileController):
@@ -47,6 +65,10 @@ class IPCWorkfilesBackend(BaseWorkfileController):
             )
             return None
 
+        if method_name not in IPC_METHODS:
+            raise ValueError(
+                f"Method '{method_name}' can't be called via IPC."
+            )
         func = getattr(self, method_name)
         if method_name in (
             "open_workfile",

@@ -115,10 +115,12 @@ class IPCProcess:
 
         if psutil.pid_exists(self.pid):
             execute_in_main_thread(self._tick)
-            self.ipc.reconnect_with_backoff()
+            # Don't block main thread with backoff sleep
+            self.ipc.reconnect_if_due()
             return
 
         logger.error("Parent process has exited")
+        self.com_info.on_parent_process_close()
         if self.ipc.is_connected():
             self.ipc.disconnect()
         self.app.exit(0)

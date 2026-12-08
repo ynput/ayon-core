@@ -4,7 +4,24 @@ from typing import Any
 
 from ayon_core.ipc_communication import IPCServer, RequestMessage
 
+from .abstract import AbstractPublisherFrontend
 from .control import PublisherController
+
+
+def _get_ipc_methods() -> frozenset[str]:
+    """Methods that can be called by the frontend via IPC."""
+    methods = {
+        name
+        for name in dir(AbstractPublisherFrontend)
+        if not name.startswith("_")
+    }
+    methods.update((
+        "get_publish_errors_report",
+    ))
+    return frozenset(methods)
+
+
+IPC_METHODS = _get_ipc_methods()
 
 
 class IPCPublisherBackend(PublisherController):
@@ -54,6 +71,10 @@ class IPCPublisherBackend(PublisherController):
             )
             return None
 
+        if method_name not in IPC_METHODS:
+            raise ValueError(
+                f"Method '{method_name}' can't be called via IPC."
+            )
         func = getattr(self, method_name)
 
         if method_name in (

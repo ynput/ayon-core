@@ -20,12 +20,34 @@ from __future__ import annotations
 
 import json
 import uuid
+import select
 import socket
 import struct
 from typing import Any, Union
 from enum import Enum
 
 MAX_PAGE_SIZE, = struct.unpack(">Q", b'\xff\xff\xff\xff\xff\xff\xff\xff')
+# Strings are prefixed with unsigned short length in bytes
+MAX_STRING_SIZE = 0xFFFF
+
+
+def wait_readable(sock: socket.socket, timeout: float) -> bool:
+    """Wait until socket has data to read.
+
+    Sockets are blocking, so once a message starts it is read whole. Use
+        this to wait for the start of a message with a timeout. A timeout
+        in the middle of a message would leave the stream misaligned.
+
+    Args:
+        sock (socket.socket): Socket to wait for.
+        timeout (float): Timeout in seconds.
+
+    Returns:
+        bool: Socket has data to read, or was closed by the other side.
+
+    """
+    readable, _, _ = select.select([sock], [], [], timeout)
+    return bool(readable)
 
 
 def _recv_exact(sock: socket.socket, size: int) -> bytes | None:
@@ -67,8 +89,18 @@ def strings_to_bytes(*args: str) -> bytes:
     output = bytearray()
     output.extend(struct.pack(">H", len(args)))
     for arg in args:
-        output.extend(struct.pack(">H", len(arg)))
-        output.extend(arg.encode(encoding="utf-8"))
+        # Length is in bytes, not characters
+        arg_b = arg.encode(encoding="utf-8")
+        if len(arg_b) > MAX_STRING_SIZE:
+            # Truncate too long strings (e.g. error messages) and drop
+            #   a character that might be cut in half
+            arg_b = (
+                arg_b[:MAX_STRING_SIZE]
+                .decode("utf-8", errors="ignore")
+                .encode("utf-8")
+            )
+        output.extend(struct.pack(">H", len(arg_b)))
+        output.extend(arg_b)
 
     return bytes(output)
 
@@ -92,27 +124,6 @@ def strings_from_sock(sock: socket.socket) -> tuple[str] | None:
         strings.append(string_b.decode(encoding="utf-8"))
 
     return tuple(strings)
-
-
-def bytes_from_sock(sock: socket.socket) -> list[bytes] | None:
-    lengths_b = _recv_exact(sock, 2)
-    if lengths_b is None:
-        return None
-    num_strings = struct.unpack(">H", lengths_b)[0]
-
-    output = []
-    for _ in range(num_strings):
-        length_b = _recv_exact(sock, 2)
-        if length_b is None:
-            return None
-        length = struct.unpack(">H", length_b)[0]
-
-        string_b = _recv_exact(sock, length)
-        if string_b is None:
-            return None
-        output.append(string_b)
-
-    return output
 
 
 class MessageType(int, Enum):

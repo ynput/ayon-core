@@ -11,9 +11,9 @@ Qt UI processes. It handles:
 from __future__ import annotations
 
 import os
+import hmac
 import socket
 import logging
-import time
 import threading
 import collections
 from typing import Any, Callable
@@ -30,6 +30,7 @@ from .ipc_protocol import (
     PongMessage,
     ErrorMessage,
     read_message_from_socket,
+    wait_readable,
 )
 
 logger = logging.getLogger(__name__)
@@ -72,7 +73,6 @@ class IPCServer:
         self.requests_queue: collections.deque[RequestMessage] = (
             collections.deque()
         )
-        self.response_callbacks: dict[str, Callable] = {}
         self._lock = threading.RLock()
 
     def start(self) -> int:
@@ -82,9 +82,16 @@ class IPCServer:
             Port number the server is listening on
         """
         self.server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.server_socket.setsockopt(
-            socket.SOL_SOCKET, socket.SO_REUSEADDR, 1
-        )
+        # 'SO_REUSEADDR' on Windows allows other process to bind
+        #   the same port, use exclusive address there.
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.server_socket.setsockopt(
+                socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1
+            )
+        else:
+            self.server_socket.setsockopt(
+                socket.SOL_SOCKET, socket.SO_REUSEADDR, 1
+            )
         self.server_socket.bind((self.host, self.port))
         self.server_socket.listen(5)
         actual_host, actual_port = self.server_socket.getsockname()
@@ -188,23 +195,24 @@ class IPCServer:
         Returns:
             True if there were events to process
         """
-        processed = False
-
+        # Don't hold the lock while sending, sending may block
         with self._lock:
-            while self.requests_queue:
-                request = self.requests_queue.popleft()
-                # Send to all connected clients
-                for client in list(self.clients.values()):
-                    try:
-                        client.send_message(request)
-                    except Exception:
-                        logger.warning(
-                            "Failed to send event to client",
-                            exc_info=True
-                        )
-                processed = True
+            requests = list(self.requests_queue)
+            self.requests_queue.clear()
+            clients = list(self.clients.values())
 
-        return processed
+        for request in requests:
+            # Send to all connected clients
+            for client in clients:
+                try:
+                    client.send_message(request)
+                except Exception:
+                    logger.warning(
+                        "Failed to send event to client",
+                        exc_info=True
+                    )
+
+        return bool(requests)
 
     def _server_loop(self):
         """Main server loop (runs in background thread)."""
@@ -278,6 +286,20 @@ class IPCClientConnection:
                     return
 
                 msg = HelloMessage.from_socket(self.socket)
+                if msg is None:
+                    logger.debug(f"Client {self.addr} disconnected")
+                    return
+
+                if not hmac.compare_digest(
+                    msg.session_token.encode("utf-8"),
+                    self.server.session_token.encode("utf-8"),
+                ):
+                    logger.warning(
+                        f"Client {self.addr} sent invalid session token"
+                    )
+                    self._send_error("Invalid session token")
+                    return
+
                 if msg.version != "1.0":
                     self._send_error("Unsupported protocol version")
                     return
@@ -295,26 +317,31 @@ class IPCClientConnection:
                 )
                 break
 
+            # Timeout was only for the handshake. A timeout during read
+            #   of a message would leave the stream misaligned, so
+            #   'wait_readable' is used to wait for messages instead.
+            self.socket.settimeout(None)
+
             # Main message loop
-            while True:
-                try:
-                    msg = self._receive_msg()
-                    if msg is None:
-                        logger.debug(f"Client {self.addr} disconnected")
-                        break
-
-                    self._handle_message(msg)
-
-                except socket.timeout:
-                    # Client may be idle for long periods while DCC is busy.
-                    time.sleep(0.5)
+            while self._connected and self.server.running:
+                # Client may be idle for long periods
+                if not wait_readable(self.socket, 1.0):
                     continue
 
+                msg = self._receive_msg()
+                if msg is None:
+                    logger.debug(f"Client {self.addr} disconnected")
+                    break
+
+                self._handle_message(msg)
+
         except Exception:
-            logger.error(
-                f"Error handling client {self.addr}.",
-                exc_info=True
-            )
+            # Socket errors are expected when connection was closed
+            if self._connected and self.server.running:
+                logger.error(
+                    f"Error handling client {self.addr}.",
+                    exc_info=True
+                )
         finally:
             self.close()
 
