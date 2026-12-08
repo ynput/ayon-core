@@ -3,12 +3,12 @@
 from pathlib import Path
 import shutil
 from ayon_applications import PreLaunchHook, LaunchTypes
-from ayon_core.pipeline import Anatomy, get_representation_path
+from ayon_core.pipeline import get_representation_path
 from ayon_core.pipeline.workfile import (
     find_workfile_rootless_path,
+    get_workfile_template_key,
     save_workfile_info,
 )
-from ayon_core.settings import get_project_settings
 
 
 class CopyLastPublishedWorkfile(PreLaunchHook):
@@ -21,7 +21,7 @@ class CopyLastPublishedWorkfile(PreLaunchHook):
         if not self.data.get("copy_last_published_workfile_enabled"):
             return
 
-        representation_entity = self.data.get("last_published_workfile_info")
+        representation_entity = self.data["last_published_workfile_info"]
         if not representation_entity:
             return
 
@@ -29,11 +29,11 @@ class CopyLastPublishedWorkfile(PreLaunchHook):
         host_name = self.application.host_name
         folder_entity = self.data["folder_entity"]
         task_entity = self.data["task_entity"]
-        anatomy = self.data.get("anatomy", Anatomy(project_name))
-        project_settings = self.data.get(
-            "project_settings", get_project_settings(project_name)
-        )
-        if not (last_workfile_path := self.data.get("last_workfile_path")):
+        anatomy = self.data["anatomy"]
+        project_settings = self.data["project_settings"]
+        launch_info = self.data["launch_workfile_info"]
+        last_workfile_path = launch_info.last_workfile_path
+        if not last_workfile_path:
             return
 
         source_path = Path(
@@ -46,16 +46,28 @@ class CopyLastPublishedWorkfile(PreLaunchHook):
         if not source_path.exists():
             return
 
-        dst_path = Path(last_workfile_path).resolve()
-        if dst_path.exists():
+        local_path = Path(last_workfile_path).resolve()
+        published_version = representation_entity["context"]["version"]
+        dst_path = self._get_published_workfile_path(
+            project_name,
+            host_name,
+            task_entity,
+            source_path,
+            local_path,
+            published_version + 1,
+            anatomy,
+            project_settings,
+        )
+
+        existing_path = local_path if local_path.exists() else dst_path
+        if existing_path.exists():
             published_mtime = source_path.stat().st_mtime
-            local_mtime = dst_path.stat().st_mtime
+            local_mtime = existing_path.stat().st_mtime
             if published_mtime <= local_mtime:
-                if self.log:
-                    self.log.debug(
-                        "Latest local workfile is newer than last published; "
-                        "skipping copy."
-                    )
+                self.log.debug(
+                    "Latest local workfile is newer than last published; "
+                    "skipping copy."
+                )
                 return
 
         dst_path.parent.mkdir(parents=True, exist_ok=True)
@@ -78,5 +90,32 @@ class CopyLastPublishedWorkfile(PreLaunchHook):
         )
         self.log.info(f"Copied last published workfile to {dst_path}")
 
+        launch_info.last_workfile_path = dst_path.as_posix()
         self.data["last_workfile_path"] = dst_path.as_posix()
         self.data["env"]["AYON_LAST_WORKFILE"] = dst_path.as_posix()
+
+    def _get_published_workfile_path(
+        self,
+        project_name,
+        host_name,
+        task_entity,
+        source_path,
+        last_workfile_path,
+        version,
+        anatomy,
+        project_settings,
+    ):
+        """Get path for the copied published workfile."""
+        template_data = dict(self.data["workdir_data"])
+        template_data["version"] = version
+        template_data["ext"] = source_path.suffix.lstrip(".")
+        template_key = get_workfile_template_key(
+            project_name,
+            task_entity["taskType"],
+            host_name,
+            project_settings=project_settings,
+        )
+        filename = anatomy.get_template_item(
+            "work", template_key, "file"
+        ).format_strict(template_data)
+        return last_workfile_path.with_name(str(filename))

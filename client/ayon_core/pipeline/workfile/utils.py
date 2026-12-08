@@ -37,12 +37,12 @@ class MissingWorkdirError(Exception):
 
 
 @dataclass
-class WorkfileOnLaunchProfile:
-    """Resolved launch behavior from last_workfile_on_startup profile."""
+class LaunchWorkfileInfo:
+    """Information about workfile handling on application launch."""
 
-    enabled: bool
-    use_last_published_workfile: bool
-    profile: Optional[dict[str, Any]] = None
+    use_last_workfile: bool = False
+    use_last_published_workfile: bool = False
+    last_workfile_path: Optional[str] = None
 
 
 def get_workfiles_info(
@@ -92,28 +92,14 @@ def get_workfiles_info(
     return None
 
 
-def get_workfile_on_launch_profile(
+def _get_launch_workfile_profile(
     project_name: str,
     host_name: str,
     task_name: str,
     task_type: str,
     project_settings: Optional[dict[str, Any]] = None,
-) -> Optional[WorkfileOnLaunchProfile]:
-    """Get matched last_workfile_on_startup profile for the context.
-
-    Returns object with 'enabled' and 'use_last_published_workfile',
-    or None if no profile matches.
-
-    Args:
-        project_name (str): Name of project.
-        host_name (str): Name of host which is launched. Not case sensitive.
-        task_name (str): Name of task. Not case sensitive.
-        task_type (str): Task type.
-        project_settings (Optional[dict[str, Any]]): Project settings.
-
-    Returns:
-        Optional[WorkfileOnLaunchProfile]: Matched profile object or None.
-    """
+) -> Optional[dict[str, Any]]:
+    """Get matched last_workfile_on_startup profile for the context."""
     if project_settings is None:
         project_settings = get_project_settings(project_name)
     profiles = (
@@ -130,19 +116,66 @@ def get_workfile_on_launch_profile(
         "task_types": task_type,
         "hosts": host_name,
     }
-    profile = filter_profiles(profiles, filter_data)
+    return filter_profiles(profiles, filter_data)
+
+
+def get_launch_workfile_info(
+    project_name: str,
+    host_name: str,
+    task_id: str,
+    *,
+    task_entity: Optional[dict[str, Any]] = None,
+    project_settings: Optional[dict[str, Any]] = None,
+    last_workfile_path: Optional[str] = None,
+) -> LaunchWorkfileInfo:
+    """Get workfile information for the application launch.
+
+    Args:
+        project_name (str): Name of project.
+        host_name (str): Name of host which is launched. Not case sensitive.
+        task_id (str): Id of task used for the launch.
+        task_entity (Optional[dict[str, Any]]): Pre-fetched task entity.
+            Task is queried by 'task_id' if not provided.
+        project_settings (Optional[dict[str, Any]]): Project settings.
+        last_workfile_path (Optional[str]): Pre-filled last workfile path.
+
+    Returns:
+        LaunchWorkfileInfo: Resolved launch workfile information.
+    """
+    if task_entity is None:
+        task_entity = ayon_api.get_task_by_id(
+            project_name,
+            task_id,
+            fields={"name", "taskType"},
+        )
+
+    if not task_entity:
+        return LaunchWorkfileInfo(
+            last_workfile_path=last_workfile_path
+        )
+
+    profile = _get_launch_workfile_profile(
+        project_name,
+        host_name,
+        task_entity["name"],
+        task_entity["taskType"],
+        project_settings=project_settings,
+    )
     if profile is None:
-        return None
-    return WorkfileOnLaunchProfile(
-        enabled=bool(profile.get("enabled", False)),
+        return LaunchWorkfileInfo(
+            last_workfile_path=last_workfile_path
+        )
+
+    return LaunchWorkfileInfo(
+        use_last_workfile=bool(profile.get("enabled", False)),
         use_last_published_workfile=bool(
             profile.get("use_last_published_workfile", False)
         ),
-        profile=profile,
+        last_workfile_path=last_workfile_path,
     )
 
 
-@deprecated("Use get_workfile_on_launch_profile() instead.")
+@deprecated("Use get_launch_workfile_info() instead.")
 def should_use_last_workfile_on_launch(
     project_name: str,
     host_name: str,
@@ -150,9 +183,9 @@ def should_use_last_workfile_on_launch(
     task_type: str,
     project_settings: Optional[dict[str, Any]] = None,
 ) -> bool:
-    """Check if published workfile should be copied to workdir on launch.
+    """Check if last workfile should be used on launch.
 
-    Backwards-compatible wrapper around get_workfile_on_launch_profile().
+    Backwards-compatible wrapper around the launch workfile profile lookup.
     Default output is False if no profile matches. Can be overridden with
     environment variable AYON_OPEN_LAST_WORKFILE.
 
@@ -165,17 +198,18 @@ def should_use_last_workfile_on_launch(
         project_settings (Optional[dict[str, Any]]): Project settings.
 
     Returns:
-        bool: True if last published workfile should be copied to workdir
-            before opening. None if no profile is found.
+        bool: True if last workfile should be used on launch.
     """
-    profile = get_workfile_on_launch_profile(
-        project_name, host_name, task_name, task_type,
+    profile = _get_launch_workfile_profile(
+        project_name,
+        host_name,
+        task_name,
+        task_type,
         project_settings=project_settings,
     )
     if profile is None:
-
         return False
-    return profile.enabled
+    return bool(profile.get("enabled", False))
 
 
 def get_last_published_workfile_representation(

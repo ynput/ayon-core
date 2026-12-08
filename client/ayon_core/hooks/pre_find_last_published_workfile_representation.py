@@ -17,8 +17,8 @@ class FindLastPublishedWorkfileRepresentation(PreLaunchHook):
             return
 
         project_name = self.data["project_name"]
-        folder_entity = self.data.get("folder_entity")
-        task_entity = self.data.get("task_entity")
+        folder_entity = self.data["folder_entity"]
+        task_entity = self.data["task_entity"]
 
         host_addon = self.addons_manager.get_host_addon(
             self.application.host_name
@@ -28,15 +28,13 @@ class FindLastPublishedWorkfileRepresentation(PreLaunchHook):
             for ext in host_addon.get_workfile_extensions()
         }
 
-        anatomy = self.data.get("anatomy")
-        project_settings = self.data.get("project_settings")
         self.data["last_published_workfile_info"] = (
             get_last_published_workfile_representation(
                 project_name,
                 folder_entity["id"],
                 task_entity["id"],
                 extensions=extensions,
-                anatomy=anatomy,
-                project_settings=project_settings,
+                anatomy=self.data["anatomy"],
+                project_settings=self.data["project_settings"],
             )
         )
