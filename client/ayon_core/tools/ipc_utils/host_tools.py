@@ -14,7 +14,9 @@ from ayon_core.lib import (
 from ayon_core.host import AbstractHost
 from ayon_core.pipeline import registered_host
 
-from ayon_core.ipc_communication import IPCServer
+from ayon_core.ipc_communication import IPCServer, ContentType
+
+from .json_encoding import get_tools_json_codec
 
 from ayon_core.tools.loader.ipc_backend_control import IPCLoaderBackend
 from ayon_core.tools.publisher.ipc_backend_control import IPCPublisherBackend
@@ -119,7 +121,7 @@ def _init_ipc_server():
         _IPCConnection.server = None
 
     try:
-        server = IPCServer()
+        server = IPCServer(json_codec=get_tools_json_codec())
         port = server.start()
         logger.info("IPC server listening on 127.0.0.1:%s", port)
 
@@ -231,8 +233,22 @@ class IPCHostTools:
         cls,
         channel: str,
         method_name: str,
-        params: dict[str, Any] | None = None,
+        params: Any = None,
+        content_type: ContentType | str | None = None,
     ) -> bool:
+        """Send request to the external UI process.
+
+        Args:
+            channel: Channel name.
+            method_name: Method name.
+            params: Parameters, JSON serializable value or bytes.
+            content_type: Content type of params, guessed from params
+                if not passed.
+
+        Returns:
+            bool: Request was queued.
+
+        """
         _ensure_external_ui_process()
 
         server = _IPCConnection.server
@@ -243,6 +259,7 @@ class IPCHostTools:
             channel,
             method_name,
             params,
+            content_type=content_type,
         )
         return True
 

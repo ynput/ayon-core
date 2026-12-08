@@ -11,6 +11,7 @@ from ayon_core.lib import Logger
 if typing.TYPE_CHECKING:
     from typing import Any, Callable
     from ayon_core.ipc_communication import (
+        ContentType,
         ResponseMessage,
         RequestMessage,
         IPCClient,
@@ -28,14 +29,16 @@ class CommunicationInfo:
         self,
         channel: str,
         method: str,
-        params: dict[str, Any] | None = None,
+        params: Any = None,
         callback: Callable[[ResponseMessage], None] | None = None,
+        content_type: ContentType | str | None = None,
     ) -> None:
         self._client.send_request(
             channel,
             method,
             params,
             callback,
+            content_type=content_type,
         )
 
     def register_channel_handler(

@@ -19,6 +19,8 @@ import collections
 from typing import Any, Callable
 
 from .ipc_protocol import (
+    ContentTypeValue,
+    JSONCodec,
     Message,
     MessageType,
     HelloMessage,
@@ -42,15 +44,23 @@ class IPCServer:
     requests to DCC via main-thread callbacks.
     """
 
-    def __init__(self, host: str = "127.0.0.1", port: int = 0):
+    def __init__(
+        self,
+        host: str = "127.0.0.1",
+        port: int = 0,
+        json_codec: JSONCodec | None = None,
+    ):
         """Initialize IPC server.
 
         Args:
             host: Bind address (127.0.0.1 only for security)
             port: Port number (0 = auto-select)
+            json_codec: Codec used for 'JSON' content of messages.
+                Default JSON codec is used if not passed.
         """
         self.host = host
         self.port = port
+        self.json_codec: JSONCodec | None = json_codec
         self.server_socket: socket.socket | None = None
         self.running = False
         self.server_thread: threading.Thread | None = None
@@ -138,9 +148,30 @@ class IPCServer:
         self,
         channel: str,
         method: str,
-        params: dict[str, Any] | None = None,
+        params: Any = None,
+        content_type: ContentTypeValue | None = None,
     ) -> RequestMessage:
-        msg = RequestMessage(channel=channel, method=method, params=params)
+        """Queue request to all connected clients.
+
+        Requests are sent on next call of 'process_requests'.
+
+        Args:
+            channel: Channel name.
+            method: Method name.
+            params: Parameters, JSON serializable value or bytes.
+            content_type: Content type of params, guessed from params
+                if not passed.
+
+        Returns:
+            Queued request message.
+
+        """
+        msg = RequestMessage(
+            channel=channel,
+            method=method,
+            params=params,
+            content_type=content_type,
+        )
         with self._lock:
             self.requests_queue.append(msg)
         return msg
@@ -322,6 +353,7 @@ class IPCClientConnection:
 
         try:
             # Call handler (may be queued to main thread by handler)
+            # - handler can return 'MessageContent' to define content type
             result = handler(self.server, req)
 
             response = ResponseMessage(
@@ -356,7 +388,7 @@ class IPCClientConnection:
         with self._send_lock:
             if not self._connected:
                 raise RuntimeError("Client disconnected")
-            self.socket.sendall(msg.to_bytes())
+            self.socket.sendall(msg.to_bytes(self.server.json_codec))
 
     def send_message(self, msg: Message):
         """Public method to send message to client."""
@@ -375,7 +407,9 @@ class IPCClientConnection:
             return None
 
         with self._recv_lock:
-            msg = read_message_from_socket(self.socket)
+            msg = read_message_from_socket(
+                self.socket, self.server.json_codec
+            )
 
         if msg is None:
             self._connected = False

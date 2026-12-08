@@ -21,6 +21,7 @@ from ayon_core.tools.ipc_utils.utils import (
     execute_in_main_thread,
     CommunicationInfo,
 )
+from ayon_core.tools.ipc_utils.json_encoding import get_tools_json_codec
 
 # Setup logging
 logging.basicConfig(
@@ -62,6 +63,7 @@ class IPCProcess:
             host=ipc_host,
             port=ipc_port,
             session_token=session_token,
+            json_codec=get_tools_json_codec(),
         )
         self.com_info = CommunicationInfo(self.ipc)
 

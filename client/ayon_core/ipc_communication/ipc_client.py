@@ -19,6 +19,8 @@ import uuid
 from typing import Any, Callable
 
 from .ipc_protocol import (
+    ContentTypeValue,
+    JSONCodec,
     Message,
     MessageType,
     HelloMessage,
@@ -106,6 +108,7 @@ class IPCClient:
         port: int = 0,
         session_token: str = "",
         session_id: str | None = None,
+        json_codec: JSONCodec | None = None,
     ):
         """Initialize IPC client.
 
@@ -114,7 +117,10 @@ class IPCClient:
             port: Server port
             session_token: Authentication token from DCC
             session_id: Optional session identifier
+            json_codec: Codec used for 'JSON' content of messages.
+                Default JSON codec is used if not passed.
         """
+        self.json_codec: JSONCodec | None = json_codec
         self.host = host
         self.port = port
         self.session_token = session_token
@@ -273,16 +279,20 @@ class IPCClient:
         self,
         channel: str,
         method: str,
-        params: dict[str, Any] | None = None,
+        params: Any = None,
         callback: Callable[[ResponseMessage], None] | None = None,
+        content_type: ContentTypeValue | None = None,
     ) -> str:
         """Send an async request to DCC.
 
         Args:
             channel: Channel to which the method belongs.
             method: Method name to call in DCC.
-            params: Parameters for the method.
-            callback: Optional callback(ok, result, error_msg).
+            params: Parameters for the method. JSON serializable value,
+                bytes or 'MessageContent'.
+            callback: Optional callback receiving 'ResponseMessage'.
+            content_type: Content type of params, guessed from params
+                if not passed.
 
         Returns:
             Request ID
@@ -300,13 +310,11 @@ class IPCClient:
                 )
             raise RuntimeError(error_msg)
 
-        if params is None:
-            params = {}
-
         req = RequestMessage(
             channel=channel,
             method=method,
             params=params,
+            content_type=content_type,
         )
         request_id = req.id
 
@@ -354,7 +362,7 @@ class IPCClient:
             raise RuntimeError("Not connected")
 
         with self._send_lock:
-            self.socket.sendall(msg.to_bytes())
+            self.socket.sendall(msg.to_bytes(self.json_codec))
         self.last_heartbeat = time.time()
 
     def _receive_msg(self) -> Message | None:
@@ -362,7 +370,7 @@ class IPCClient:
             return None
 
         with self._recv_lock:
-            msg = read_message_from_socket(self.socket)
+            msg = read_message_from_socket(self.socket, self.json_codec)
         return msg
 
     def _receiver_loop(self):
