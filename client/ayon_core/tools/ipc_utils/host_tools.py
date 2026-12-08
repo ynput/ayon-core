@@ -33,9 +33,17 @@ from ayon_core.tools.sceneinventory.ipc_backend_control import (
     IPCSceneInventoryBackend,
 )
 from ayon_core.tools.workfiles.ipc_backend_control import IPCWorkfilesBackend
+from ayon_core.tools.workfile_template_build.ipc_backend_control import (
+    IPCTemplateBuildBackend,
+)
 
 if typing.TYPE_CHECKING:
     from typing import Literal
+
+    from ayon_core.pipeline.workfile.workfile_template_builder import (
+        AbstractTemplateBuilder,
+        PlaceholderItem,
+    )
 
     PublisherTab = Literal["create", "publish"] | None
 
@@ -55,10 +63,13 @@ class _IPCConnection:
     publisher_backend: IPCPublisherBackend | None = None
     workfiles_backend: IPCWorkfilesBackend | None = None
     scene_inventory_backend: IPCSceneInventoryBackend | None = None
+    template_build_backend: IPCTemplateBuildBackend | None = None
     # Custom channel handlers, kept to register them on a new server
     channel_handlers: dict[str, Callable[[RequestMessage], Any]] = {}
     # Handlers of host and addons were collected
     custom_handlers_collected: bool = False
+    # 'IPCHostTools.init' was called and tools run in external process
+    initialized: bool = False
 
 
 def _launch_ui_process(
@@ -189,6 +200,7 @@ def _register_ipc_handlers(server: IPCServer):
         _IPCConnection.publisher_backend,
         _IPCConnection.workfiles_backend,
         _IPCConnection.scene_inventory_backend,
+        _IPCConnection.template_build_backend,
     ):
         if backend is not None:
             backend.register_ipc_handler(server)
@@ -298,9 +310,27 @@ class IPCHostTools:
                 _IPCConnection.scene_inventory_backend = (
                     IPCSceneInventoryBackend(host)
                 )
+            if _IPCConnection.template_build_backend is None:
+                _IPCConnection.template_build_backend = (
+                    IPCTemplateBuildBackend(host)
+                )
 
+        _IPCConnection.initialized = True
         _collect_custom_handlers(host)
         _init_ipc_server()
+
+    @classmethod
+    def is_initialized(cls) -> bool:
+        """Tools of the current process run in the external process.
+
+        Shared logic, e.g. publish plugin actions, can use it to decide
+            whether to show the tools via IPC or in-process.
+
+        Returns:
+            bool: 'init' was called and 'shutdown' was not.
+
+        """
+        return _IPCConnection.initialized
 
     @classmethod
     def process_requests(cls):
@@ -431,6 +461,7 @@ class IPCHostTools:
 
     @classmethod
     def shutdown(cls):
+        _IPCConnection.initialized = False
         _shutdown_ipc_server()
 
     @classmethod
@@ -487,6 +518,60 @@ class IPCHostTools:
                 " Use 'set_scene_inventory_backend' to set it."
             )
         cls.execute("sceneinventory", "show")
+
+    @classmethod
+    def show_placeholder_dialog(
+        cls,
+        builder: AbstractTemplateBuilder | None,
+        update_mode: bool = False,
+        update_item: PlaceholderItem | None = None,
+    ) -> None:
+        """Show dialog to create or update workfile template placeholder.
+
+        Args:
+            builder: Template builder of the host.
+            update_mode: Update 'update_item' instead of creating
+                a placeholder. The dialog shows a message if 'update_item'
+                is not passed.
+            update_item: Placeholder to update.
+
+        """
+        backend = cls._get_template_build_backend()
+        backend.set_builder(builder, update_mode, update_item)
+        cls.execute("workfile_template", "show_placeholder_dialog")
+
+    @classmethod
+    def open_workfile_template(
+        cls, builder: AbstractTemplateBuilder | None
+    ) -> None:
+        """Ask user to confirm and open the workfile template.
+
+        Args:
+            builder: Template builder of the host.
+
+        """
+        backend = cls._get_template_build_backend()
+        backend.set_builder(builder)
+        cls.execute("workfile_template", "show_open_template")
+
+    @classmethod
+    def _get_template_build_backend(cls) -> IPCTemplateBuildBackend:
+        if _IPCConnection.template_build_backend is None:
+            raise ValueError(
+                "Template build backend is not initialized."
+                " Use 'set_template_build_backend' to set it."
+            )
+        return _IPCConnection.template_build_backend
+
+    @classmethod
+    def set_template_build_backend(
+        cls, backend: IPCTemplateBuildBackend | None
+    ) -> None:
+        _IPCConnection.template_build_backend = backend
+        if backend is None:
+            return
+        if _IPCConnection.server is not None:
+            backend.register_ipc_handler(_IPCConnection.server)
 
     @classmethod
     def set_loader_backend(

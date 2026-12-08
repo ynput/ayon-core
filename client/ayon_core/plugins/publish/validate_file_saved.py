@@ -6,7 +6,6 @@ from ayon_core.host import IWorkfileHost
 from ayon_core.pipeline import registered_host
 from ayon_core.pipeline.publish import PublishValidationError
 from ayon_core.pipeline.workfile import save_next_version
-from ayon_core.tools.utils.host_tools import show_workfiles
 
 
 class SaveByVersionUpAction(pyblish.api.Action):
@@ -26,6 +25,14 @@ class ShowWorkfilesAction(pyblish.api.Action):
     icon = "files-o"
 
     def process(self, context, plugin):
+        from ayon_core.tools.ipc_utils import IPCHostTools
+
+        if IPCHostTools.is_initialized():
+            IPCHostTools.show_workfiles()
+            return
+
+        from ayon_core.tools.utils.host_tools import show_workfiles
+
         show_workfiles()
 
 

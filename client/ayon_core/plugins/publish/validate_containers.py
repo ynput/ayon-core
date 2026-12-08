@@ -18,6 +18,12 @@ class ShowInventory(pyblish.api.Action):
     on = "failed"
 
     def process(self, context, plugin):
+        from ayon_core.tools.ipc_utils import IPCHostTools
+
+        if IPCHostTools.is_initialized():
+            IPCHostTools.show_scene_inventory()
+            return
+
         from ayon_core.tools.utils import host_tools
 
         host_tools.show_scene_inventory()
