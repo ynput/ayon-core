@@ -53,6 +53,9 @@ class IPCWorkfilesBackend(BaseWorkfileController):
             "save_as_workfile",
             "copy_workfile_representation",
             "duplicate_workfile",
+            # Action plugins may use host API
+            "get_workfile_action_items",
+            "trigger_workfile_action",
         ):
             return self._execute_in_host_main_thread(func, **message.params)
 

@@ -91,6 +91,16 @@ class IPCLoaderFrontend(FrontendLoaderController):
     def get_window_subtitle(self) -> str | None:
         return self._trigger_getter("get_window_subtitle")
 
+    # Server connection
+    def process_server_events(self) -> None:
+        self._trigger_method("process_server_events")
+
+    def check_server_available(self) -> bool:
+        return self._trigger_getter("check_server_available")
+
+    def get_server_connection_state(self) -> bool | None:
+        return self._trigger_getter("get_server_connection_state")
+
     def reset(self) -> None:
         self._trigger_method("reset")
 

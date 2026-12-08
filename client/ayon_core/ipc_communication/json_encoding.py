@@ -7,7 +7,10 @@ from ayon_core.lib.attribute_definitions import (
     AbstractAttrDef,
     deserialize_attr_def,
 )
-from ayon_core.pipeline.actions import LoaderActionResult
+from ayon_core.pipeline.actions import (
+    LoaderActionResult,
+    WorkfileActionResult,
+)
 from ayon_core.pipeline.create import InstanceContextInfo, ConvertorItem
 from ayon_core.pipeline.publish import PublishReport
 from ayon_core.tools.common_models import (
@@ -43,6 +46,8 @@ from ayon_core.tools.publisher.abstract import (
 from ayon_core.tools.workfiles.abstract import (
     WorkareaFilepathResult,
     PublishedWorkfileWrap,
+    ActionSelectionData,
+    ActionItem as WorkfileActionItem,
 )
 
 OBJ_TYPE_ID_KEY = "__obj_type__"
@@ -70,6 +75,12 @@ class DataEncoder(json.JSONEncoder):
         if isinstance(obj, AbstractAttrDef):
             data = obj.serialize()
             data[OBJ_TYPE_ID_KEY] = "AbstractAttrDef"
+            return data
+
+        # Workfiles 'ActionItem' has the same name as loader 'ActionItem'
+        if isinstance(obj, WorkfileActionItem):
+            data = obj.to_data()
+            data[OBJ_TYPE_ID_KEY] = "WorkfileActionItem"
             return data
 
         type_name = type(obj).__name__
@@ -106,13 +117,14 @@ class DataEncoder(json.JSONEncoder):
                 WorkareaFilepathResult,
                 PublishedWorkfileInfo,
                 PublishedWorkfileWrap,
+                ActionSelectionData,
             ),
         ):
             data = obj.to_data()
             data[OBJ_TYPE_ID_KEY] = type_name
             return data
 
-        if isinstance(obj, LoaderActionResult):
+        if isinstance(obj, (LoaderActionResult, WorkfileActionResult)):
             data = obj.to_json_data()
             data[OBJ_TYPE_ID_KEY] = type_name
             return data
@@ -200,6 +212,15 @@ class DataDecoder(json.JSONDecoder):
 
     def decode_PublishedWorkfileWrap(self, obj):
         return PublishedWorkfileWrap.from_data(obj)
+
+    def decode_ActionSelectionData(self, obj):
+        return ActionSelectionData.from_data(obj)
+
+    def decode_WorkfileActionItem(self, obj):
+        return WorkfileActionItem.from_data(obj)
+
+    def decode_WorkfileActionResult(self, obj):
+        return WorkfileActionResult.from_json_data(obj)
 
     # Publisher
     def decode_InstanceContextInfo(self, obj):

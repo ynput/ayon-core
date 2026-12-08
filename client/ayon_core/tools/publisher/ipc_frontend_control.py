@@ -208,8 +208,40 @@ class IPCPublisherFrontend(AbstractPublisherFrontend):
             "get_creator_icon", identifier=identifier
         )
 
+    def get_pre_create_attribute_defs(
+        self, identifier: str
+    ) -> list[AbstractAttrDef]:
+        return self._trigger_getter(
+            "get_pre_create_attribute_defs", identifier=identifier
+        )
+
     def get_convertor_items(self) -> dict[str, ConvertorItem]:
         return self._trigger_getter("get_convertor_items")
+
+    # Server connection
+    def process_server_events(self) -> None:
+        self._trigger_method("process_server_events")
+
+    def check_server_available(self) -> bool:
+        return self._trigger_getter("check_server_available")
+
+    def get_server_connection_state(self) -> bool | None:
+        return self._trigger_getter("get_server_connection_state")
+
+    def get_thumbnail_paths(
+        self,
+        project_name: str,
+        entity_type: str,
+        entity_ids: set[str],
+        use_server_fallback: bool = True,
+    ) -> dict[str, str | None]:
+        return self._trigger_getter(
+            "get_thumbnail_paths",
+            project_name=project_name,
+            entity_type=entity_type,
+            entity_ids=entity_ids,
+            use_server_fallback=use_server_fallback,
+        )
 
     def get_instance_items(self) -> list[InstanceItem]:
         return self._trigger_getter("get_instance_items")

@@ -29,6 +29,8 @@ if typing.TYPE_CHECKING:
     from ayon_core.tools.workfiles.abstract import (
         WorkareaFilepathResult,
         PublishedWorkfileWrap,
+        ActionSelectionData,
+        ActionItem,
     )
 
 
@@ -276,6 +278,67 @@ class IPCWorkfilesFrontend(AbstractWorkfilesFrontend):
 
         """
         return self._trigger_getter("get_workfile_extensions")
+
+    def get_workfile_save_extensions(self) -> list[str]:
+        return self._trigger_getter("get_workfile_save_extensions")
+
+    # Server connection
+    def process_server_events(self) -> None:
+        self._trigger_method("process_server_events")
+
+    def check_server_available(self) -> bool:
+        return self._trigger_getter("check_server_available")
+
+    def get_server_connection_state(self) -> bool | None:
+        return self._trigger_getter("get_server_connection_state")
+
+    def get_thumbnail_paths(
+        self,
+        project_name: str,
+        entity_type: str,
+        entity_ids: set[str],
+        use_server_fallback: bool = True,
+    ) -> dict[str, str | None]:
+        return self._trigger_getter(
+            "get_thumbnail_paths",
+            project_name=project_name,
+            entity_type=entity_type,
+            entity_ids=entity_ids,
+            use_server_fallback=use_server_fallback,
+        )
+
+    # Workfile actions
+    def get_workfile_action_selection(
+        self, published: bool, with_workfile: bool = True
+    ) -> ActionSelectionData:
+        return self._trigger_getter(
+            "get_workfile_action_selection",
+            published=published,
+            with_workfile=with_workfile,
+        )
+
+    def get_workfile_action_items(
+        self, selection: ActionSelectionData
+    ) -> list[ActionItem]:
+        return self._trigger_getter(
+            "get_workfile_action_items",
+            selection=selection,
+        )
+
+    def trigger_workfile_action(
+        self,
+        identifier: str,
+        selection: ActionSelectionData,
+        data: dict[str, Any] | None,
+        form_values: dict[str, Any],
+    ) -> None:
+        self._trigger_method(
+            "trigger_workfile_action",
+            identifier=identifier,
+            selection=selection,
+            data=data,
+            form_values=form_values,
+        )
 
     # Selection information
     def get_selected_folder_id(self) -> str | None:
