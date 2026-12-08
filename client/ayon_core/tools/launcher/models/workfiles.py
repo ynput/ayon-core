@@ -106,6 +106,7 @@ class WorkfilesModel:
             items.append(WorkfileItem(
                 workfile_id=workfile_entity["id"],
                 filename=os.path.basename(rootless_path),
+                rootless_path=rootless_path,
                 exists=exists,
                 host_name=host_name,
                 icon=host_icons.get(host_name),

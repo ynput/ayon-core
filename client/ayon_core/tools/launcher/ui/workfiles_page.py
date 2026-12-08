@@ -18,6 +18,9 @@ from ayon_core.tools.utils.delegates import (
     pretty_timestamp,
     file_size_to_string,
 )
+from ayon_core.tools.utils.published_versions_popup import (
+    PublishedVersionsPopup,
+)
 from ayon_core.tools.launcher.abstract import AbstractLauncherFrontEnd
 from ayon_core.ui.components import AYContainer, AYMenu, AYTreeView
 from ayon_core.ui.components.task_queue import AsyncTask, get_task_queue
@@ -38,8 +41,12 @@ FILE_SIZE_ROLE = QtCore.Qt.UserRole + 5
 UPDATED_BY_ROLE = QtCore.Qt.UserRole + 6
 UPDATED_BY_LABEL_ROLE = QtCore.Qt.UserRole + 7
 DESCRIPTION_ROLE = QtCore.Qt.UserRole + 8
+ROOTLESS_PATH_ROLE = QtCore.Qt.UserRole + 9
+# Versions published from the workfile, list of 'PublishedVersionItem'
+PUBLISHED_VERSIONS_ROLE = QtCore.Qt.UserRole + 10
 
 DESCRIPTION_ICON_SIZE = 16
+PUBLISHED_ICON_SIZE = 16
 
 
 class WorkfilesModel(QtGui.QStandardItemModel):
@@ -169,6 +176,39 @@ class WorkfilesModel(QtGui.QStandardItemModel):
         workfile_items, user_items_by_name = result or ([], {})
         self._fill(workfile_items, user_items_by_name)
         self._set_loading(False)
+        self._refresh_published_versions(refresh_id, workfile_items)
+
+    def _refresh_published_versions(
+        self, refresh_id: int, workfile_items: list
+    ) -> None:
+        project_name = self._selected_project_name
+        folder_id = self._selected_folder_id
+        rootless_paths = [item.rootless_path for item in workfile_items]
+        if not rootless_paths:
+            return
+        get_task_queue().enqueue(AsyncTask(
+            name="fetch_launcher_workfiles_published_versions",
+            function=lambda: self._controller.get_published_version_items(
+                project_name, folder_id, rootless_paths
+            ),
+            callback=lambda result: self._on_published_versions_fetched(
+                refresh_id, result
+            ),
+            context_id=self._context_id,
+            cancellable=True,
+        ))
+
+    def _on_published_versions_fetched(
+        self, refresh_id: int, result: Optional[dict]
+    ) -> None:
+        # Selection changed meanwhile, or fetching failed
+        if refresh_id != self._refresh_id or not result:
+            return
+        for items in self._items_by_host_name.values():
+            for item in items:
+                version_items = result.get(item.data(ROOTLESS_PATH_ROLE))
+                if version_items:
+                    item.setData(version_items, PUBLISHED_VERSIONS_ROLE)
 
     def _clear(self) -> None:
         root_item = self.invisibleRootItem()
@@ -203,6 +243,7 @@ class WorkfilesModel(QtGui.QStandardItemModel):
             item.setData(updated_by, UPDATED_BY_ROLE)
             item.setData(updated_by_label, UPDATED_BY_LABEL_ROLE)
             item.setData(description, DESCRIPTION_ROLE)
+            item.setData(workfile_item.rootless_path, ROOTLESS_PATH_ROLE)
             if description:
                 item.setData(description, QtCore.Qt.ToolTipRole)
             item.setData(0, ITEM_TYPE_ROLE)
@@ -439,7 +480,9 @@ class WorkfilesDelegate(TreeViewItemDelegate):
     """Unified delegate for the workfiles tree view.
 
     Column 0: workfile name with middle-elide, and a chat icon on the
-        right when the workfile has a description.
+        right when the workfile has a description. A publish icon left of
+        it when versions were published from the workfile, hovering the
+        icon shows the versions in a popup, a click pins it.
     Column 1: pretty-printed timestamp with the avatar of the user who
         made the last change.
     Column 2: file size in human-readable format.
@@ -452,6 +495,8 @@ class WorkfilesDelegate(TreeViewItemDelegate):
             repainted when an avatar is updated.
         parent: The parent widget.
         style_model: Style data of the tree view.
+        published_versions_popup: Popup showing versions published from
+            a workfile.
     """
 
     def __init__(
@@ -459,11 +504,16 @@ class WorkfilesDelegate(TreeViewItemDelegate):
         avatar_cache: UserAvatarCache,
         parent: Optional[QtWidgets.QWidget] = None,
         style_model=None,
+        published_versions_popup: Optional[PublishedVersionsPopup] = None,
     ) -> None:
         super().__init__(parent=parent, style_model=style_model)
         self._avatar_cache = avatar_cache
+        self._published_versions_popup = published_versions_popup
         self._description_icon = get_qt_icon(
             MaterialSymbolsIcon(name="chat")
+        )
+        self._published_icon = get_qt_icon(
+            MaterialSymbolsIcon(name="chip_extraction")
         )
 
     def initStyleOption(self, option, index):
@@ -505,11 +555,69 @@ class WorkfilesDelegate(TreeViewItemDelegate):
         super().paint(painter, option, index)
         if self._show_description_icon(index):
             self._paint_description_icon(painter, option)
+        published_rect = self._get_published_icon_rect(option, index)
+        if published_rect is not None:
+            self._published_icon.paint(painter, published_rect)
+
+    def helpEvent(self, event, view, option, index):
+        published_rect = self._get_published_icon_rect(option, index)
+        if (
+            event.type() == QtCore.QEvent.ToolTip
+            and published_rect is not None
+            and published_rect.contains(event.pos())
+            and self._published_versions_popup is not None
+        ):
+            self._published_versions_popup.show_versions(
+                index.data(PUBLISHED_VERSIONS_ROLE),
+                self._get_published_popup_anchor(option, published_rect),
+            )
+            return True
+        return super().helpEvent(event, view, option, index)
+
+    def editorEvent(self, event, model, option, index):
+        # Click on the icon pins the popup with the versions
+        if (
+            event.type() == QtCore.QEvent.MouseButtonPress
+            and event.button() == QtCore.Qt.LeftButton
+            and self._published_versions_popup is not None
+        ):
+            icon_rect = self._get_published_icon_rect(option, index)
+            if icon_rect is not None and icon_rect.contains(event.pos()):
+                self._published_versions_popup.show_versions(
+                    index.data(PUBLISHED_VERSIONS_ROLE),
+                    self._get_published_popup_anchor(option, icon_rect),
+                    pinned=True,
+                )
+                return True
+        return super().editorEvent(event, model, option, index)
 
     def _get_reserved_right_width(self, option, index) -> int:
+        width = 0
         if self._show_description_icon(index):
-            return DESCRIPTION_ICON_SIZE + 6  # padding
-        return 0
+            width += DESCRIPTION_ICON_SIZE + 6  # padding
+        if self._get_published_icon_rect(option, index) is not None:
+            width += PUBLISHED_ICON_SIZE + 6
+        return width
+
+    def _get_published_icon_rect(self, option, index):
+        if index.column() != 0 or not index.data(PUBLISHED_VERSIONS_ROLE):
+            return None
+        right = option.rect.right() - 4
+        if self._show_description_icon(index):
+            right -= DESCRIPTION_ICON_SIZE + 6
+        icon_rect = QtCore.QRect(
+            0, 0, PUBLISHED_ICON_SIZE, PUBLISHED_ICON_SIZE
+        )
+        icon_rect.moveCenter(option.rect.center())
+        icon_rect.moveRight(right)
+        return icon_rect
+
+    @staticmethod
+    def _get_published_popup_anchor(option, icon_rect):
+        # Popup does not cover the chat icon right of the icon
+        anchor_rect = QtCore.QRect(icon_rect)
+        anchor_rect.setRight(option.rect.right() - 4)
+        return anchor_rect
 
     def _paint_description_icon(self, painter, option) -> None:
         icon_rect = QtCore.QRect(
@@ -556,7 +664,12 @@ class WorkfilesPage(AYContainer):
         workfiles_delegate = WorkfilesDelegate(
             avatar_cache,
             parent=workfiles_view,
-            style_model=get_ayon_style().model
+            style_model=get_ayon_style().model,
+            published_versions_popup=PublishedVersionsPopup(
+                avatar_cache,
+                self._get_version_thumbnail_paths,
+                workfiles_view,
+            ),
         )
         workfiles_view.setItemDelegate(workfiles_delegate)
 
@@ -593,6 +706,16 @@ class WorkfilesPage(AYContainer):
     def deselect(self):
         sel_model = self._workfiles_view.selectionModel()
         sel_model.clearSelection()
+
+    def _get_version_thumbnail_paths(
+        self, version_ids: set[str]
+    ) -> dict[str, Optional[str]]:
+        return self._controller.get_thumbnail_paths(
+            self._controller.get_selected_project_name(),
+            "version",
+            version_ids,
+            use_server_fallback=False,
+        )
 
     def _on_resize_timer(self):
         # --- NOTE ---

@@ -20,6 +20,7 @@ if typing.TYPE_CHECKING:
         TaskSortMode,
         FolderItem,
         TaskItem,
+        PublishedVersionItem,
     )
 
 
@@ -981,6 +982,27 @@ class AbstractWorkfilesFrontend(AbstractWorkfilesCommon):
 
         Returns:
             list[WorkfileInfo]: List of workarea file items.
+
+        """
+        pass
+
+    @abstractmethod
+    def get_published_version_items(
+        self, folder_id: str, rootless_paths: list[str]
+    ) -> dict[str, list[PublishedVersionItem]]:
+        """Versions published from workfiles of the current project.
+
+        Versions are cached per folder until the tool is refreshed with
+        'force'. Versions that are not cached are queried from the
+        server, the method should not be called from the main thread.
+
+        Args:
+            folder_id (str): Id of folder the workfiles belong to.
+            rootless_paths (list[str]): Rootless paths of workfiles.
+
+        Returns:
+            dict[str, list[PublishedVersionItem]]: Published versions by
+                rootless path of the workfile.
 
         """
         pass

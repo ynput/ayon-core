@@ -23,6 +23,10 @@ from .thumbnails import ThumbnailsModel
 from .selection import HierarchyExpectedSelection
 from .users import UsersModel, UserItem
 from .websocket import WSEventsModel
+from .published_versions import (
+    PublishedVersionItem,
+    PublishedVersionsModel,
+)
 
 
 __all__ = (
@@ -54,4 +58,7 @@ __all__ = (
     "UserItem",
 
     "WSEventsModel",
+
+    "PublishedVersionItem",
+    "PublishedVersionsModel",
 )

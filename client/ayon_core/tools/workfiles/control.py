@@ -19,6 +19,7 @@ from ayon_core.tools.common_models import (
     UsersModel,
     WSEventsModel,
     ThumbnailsModel,
+    PublishedVersionsModel,
 )
 
 from .abstract import (
@@ -42,6 +43,7 @@ if typing.TYPE_CHECKING:
         TaskTypeItem,
         StatusItem,
         UserItem,
+        PublishedVersionItem,
     )
 
     from .abstract import (
@@ -186,6 +188,9 @@ class BaseWorkfileController(
         self._projects_model = self._create_projects_model()
         self._hierarchy_model = self._create_hierarchy_model()
         self._thumbnails_model = ThumbnailsModel()
+        self._published_versions_model = PublishedVersionsModel(
+            self._projects_model, self._users_model
+        )
         self._workfiles_model = self._create_workfiles_model()
         self._actions_model = self._create_actions_model()
         self._ws_events_model = WSEventsModel(self)
@@ -513,6 +518,13 @@ class BaseWorkfileController(
             folder_id, task_id
         )
 
+    def get_published_version_items(
+        self, folder_id: str, rootless_paths: list[str]
+    ) -> dict[str, list[PublishedVersionItem]]:
+        return self._published_versions_model.get_version_items(
+            self.get_current_project_name(), folder_id, rootless_paths
+        )
+
     def get_workarea_save_as_data(
         self, folder_id: str, task_id: str
     ) -> dict[str, Any]:
@@ -628,6 +640,8 @@ class BaseWorkfileController(
         self._thumbnails_model.reset()
         self._workfiles_model.reset()
         self._actions_model.reset()
+        if force:
+            self._published_versions_model.reset()
 
         if not expected_folder_id:
             expected_folder_id = folder_id

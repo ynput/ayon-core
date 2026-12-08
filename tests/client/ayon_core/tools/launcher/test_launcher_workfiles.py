@@ -7,7 +7,7 @@ import threading
 import pytest
 from qtpy import QtCore, QtWidgets
 
-from ayon_core.tools.common_models import UserItem
+from ayon_core.tools.common_models import PublishedVersionItem, UserItem
 from ayon_core.tools.launcher.abstract import WorkfileItem
 from ayon_core.tools.launcher.models import workfiles as backend_workfiles
 from ayon_core.tools.launcher.ui import workfiles_page
@@ -23,6 +23,7 @@ def _workfile_item(
     return WorkfileItem(
         workfile_id=str(idx),
         filename=f"sh010_comp_v{idx:03d}.nk",
+        rootless_path=f"{{root}}/sh010_comp_v{idx:03d}.nk",
         exists=True,
         host_name="nuke",
         icon=None,
@@ -43,6 +44,10 @@ class _Controller:
         self.workfile_items = workfile_items
         self.grouped_host_names = grouped_host_names or []
         self.users_thread_ids: list[int] = []
+        self.published_versions: dict[str, list] = {}
+        self.published_queries: list[
+            tuple[int, str, str, list[str]]
+        ] = []
 
     def register_event_callback(self, topic, callback) -> None:
         pass
@@ -59,6 +64,21 @@ class _Controller:
     def get_user_items_by_name(self, project_name):
         self.users_thread_ids.append(threading.get_ident())
         return {"roy": UserItem("roy", "Roy Nieterau", None, None, True)}
+
+    def get_published_version_items(
+        self, project_name, folder_id, rootless_paths
+    ):
+        self.published_queries.append((
+            threading.get_ident(),
+            project_name,
+            folder_id,
+            sorted(rootless_paths),
+        ))
+        return {
+            path: items
+            for path, items in self.published_versions.items()
+            if path in rootless_paths
+        }
 
 
 @pytest.fixture
@@ -134,6 +154,7 @@ def _sorting_item(
     return WorkfileItem(
         workfile_id=filename,
         filename=filename,
+        rootless_path=f"{{root}}/{filename}",
         exists=True,
         host_name=host_name,
         icon=None,
@@ -339,6 +360,90 @@ def test_filename_description_tooltip_and_icon(
     assert delegate._get_reserved_right_width(option, without_desc) == 0
 
 
+def test_published_icon_left_of_description_icon(
+    qtbot, task_queue, avatar_tasks
+):
+    versions = [PublishedVersionItem(
+        version_id="1",
+        version=2,
+        product_name="renderMain",
+        folder_path="/shots/sh010",
+        product_icon={"name": "photo_library", "color": "#cccccc"},
+        status="Pending review",
+        status_color="#ffcd19",
+        status_icon="visibility",
+        author="roy",
+        author_full_name="Roy Nieterau",
+        created_at="2026-12-04T11:37:06.218232+00:00",
+    )]
+    controller = _Controller([
+        _workfile_item(1, "roy", description="Looks good"),
+        _workfile_item(2, "roy"),
+        _workfile_item(3, "roy", description="Looks good"),
+        _workfile_item(4, "roy"),
+    ])
+    controller.published_versions = {
+        "{root}/sh010_comp_v001.nk": versions,
+        "{root}/sh010_comp_v002.nk": versions,
+    }
+    model = workfiles_page.WorkfilesModel(controller)
+    _refresh(qtbot, model)
+    published_index = _index_by_filename(model, "sh010_comp_v001.nk", 0)
+    # Workfiles are shown without waiting for the published versions
+    assert published_index.data(workfiles_page.PUBLISHED_VERSIONS_ROLE) is None
+    qtbot.waitUntil(
+        lambda: bool(
+            published_index.data(workfiles_page.PUBLISHED_VERSIONS_ROLE)
+        ),
+        timeout=5000,
+    )
+
+    # One query for all workfiles, outside of the main thread
+    [(thread_id, project_name, folder_id, paths)] = (
+        controller.published_queries
+    )
+    assert thread_id != threading.get_ident()
+    assert project_name == "demo"
+    assert folder_id == "f"
+    assert paths == [
+        f"{{root}}/sh010_comp_v{idx:03d}.nk" for idx in range(1, 5)
+    ]
+
+    delegate = workfiles_page.WorkfilesDelegate(
+        user_avatars.UserAvatarCache(model)
+    )
+    option = QtWidgets.QStyleOptionViewItem()
+    option.rect = QtCore.QRect(0, 0, 200, 28)
+
+    def _reserved(filename):
+        index = _index_by_filename(model, filename, 0)
+        return delegate._get_reserved_right_width(option, index)
+
+    def _icon_rect(filename):
+        index = _index_by_filename(model, filename, 0)
+        return delegate._get_published_icon_rect(option, index)
+
+    # Description icon is on the far right, published icon left of it
+    with_both = _icon_rect("sh010_comp_v001.nk")
+    published_only = _icon_rect("sh010_comp_v002.nk")
+    assert published_only.right() == option.rect.right() - 4
+    assert with_both.right() < published_only.left()
+    assert option.rect.right() - _reserved("sh010_comp_v001.nk") < (
+        with_both.left()
+    )
+    assert option.rect.right() - _reserved("sh010_comp_v002.nk") < (
+        published_only.left()
+    )
+    # Popup is right of the chat icon, it does not cover it
+    anchor_rect = delegate._get_published_popup_anchor(option, with_both)
+    assert anchor_rect.left() == with_both.left()
+    assert anchor_rect.right() == option.rect.right() - 4
+    # Workfiles without published versions
+    assert _icon_rect("sh010_comp_v003.nk") is None
+    assert _icon_rect("sh010_comp_v004.nk") is None
+    assert _reserved("sh010_comp_v004.nk") == 0
+
+
 def test_backend_fills_user_of_last_change(monkeypatch, tmp_path):
     queried_fields = []
 
@@ -385,3 +490,6 @@ def test_backend_fills_user_of_last_change(monkeypatch, tmp_path):
     assert "attrib" in queried_fields
     assert [item.updated_by for item in items] == ["roy", None, "roy"]
     assert [item.description for item in items] == ["Artist note", "", ""]
+    assert [item.rootless_path for item in items] == [
+        f"{{root}}/sh010_comp_v{idx:03d}.nk" for idx in range(1, 4)
+    ]
