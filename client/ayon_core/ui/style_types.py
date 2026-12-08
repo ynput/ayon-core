@@ -77,21 +77,19 @@ class StyleDict(dict):
         self,
         *args: Any,
         _context: Any = None,
-        deepcopy: bool = True,
         **kwargs: Any,
     ) -> None:
-        if deepcopy:
-            args = copy.deepcopy(args)
-            kwargs = copy.deepcopy(kwargs)
         super().__init__(*args, **kwargs)
         # store as attribute on the instance — not as a dict key
         object.__setattr__(self, "_context", _context)
-        # convert nested dicts to StyleDicts with the same context
+        # copy nested dicts as StyleDicts with the same context and lists
+        #   so changes do not leak into the source (e.g. the style cache)
         for k, v in self.items():
-            super().__setitem__(
-                k,
-                StyleDict(v, _context=_context) if isinstance(v, dict) else v,
-            )
+            if isinstance(v, dict):
+                v = StyleDict(v, _context=_context)
+            elif isinstance(v, list):
+                v = list(v)
+            super().__setitem__(k, v)
 
     def set_context(self, _context: Any) -> None:
         """Bind a new context object for ``@attr`` resolution.
