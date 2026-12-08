@@ -617,6 +617,9 @@ QProgressBar:vertical {
 QProgressBar::chunk {
     /* must be single like because of Nuke*/
     background: qlineargradient(x1: 0, y1: 0.5,x2: 1, y2: 0.5,stop: 0 {palette:blue-base},stop: 1 {palette:green-base});
+    /* -1 is Qt's "unset": draw one chunk even if a host stylesheet sets a size */
+    width: -1px;
+    height: -1px;
 }
 
 /* Scroll bars */
