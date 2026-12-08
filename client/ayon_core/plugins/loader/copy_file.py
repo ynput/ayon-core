@@ -6,6 +6,7 @@ from typing import Optional, Any
 from ayon_core.lib.icon_definitions import MaterialSymbolsIcon
 from ayon_core.pipeline.load import get_representation_path_with_anatomy
 from ayon_core.pipeline.actions import (
+    ActionClipboard,
     LoaderActionItem,
     LoaderActionPlugin,
     LoaderActionSelection,
@@ -92,41 +93,24 @@ class CopyFileActionPlugin(LoaderActionPlugin):
         data: dict,
         form_values: dict[str, Any],
     ) -> Optional[LoaderActionResult]:
-        from qtpy import QtWidgets, QtCore
-
         action = data["action"]
         repre_id = data["representation_id"]
         repre = next(iter(selection.entities.get_representations({repre_id})))
         path = get_representation_path_with_anatomy(
             repre, selection.get_project_anatomy()
         )
-        self.log.info(f"Added file path to clipboard: {path}")
-
-        clipboard = QtWidgets.QApplication.clipboard()
-        if not clipboard:
-            return LoaderActionResult(
-                "Failed to copy file path to clipboard.",
-                success=False,
-            )
-
+        path = os.path.normpath(path)
         if action == "copy-path":
-            # Set to Clipboard
-            clipboard.setText(os.path.normpath(path))
-
+            self.log.info(f"Added file path to clipboard: {path}")
             return LoaderActionResult(
                 "Path stored to clipboard...",
                 success=True,
+                clipboard=ActionClipboard(text=path),
             )
 
-        # Build mime data for clipboard
-        data = QtCore.QMimeData()
-        url = QtCore.QUrl.fromLocalFile(path)
-        data.setUrls([url])
-
-        # Set to Clipboard
-        clipboard.setMimeData(data)
-
+        self.log.info(f"Added file to clipboard: {path}")
         return LoaderActionResult(
             "File added to clipboard...",
             success=True,
+            clipboard=ActionClipboard(file_paths=[path]),
         )

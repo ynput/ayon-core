@@ -92,7 +92,7 @@ from ayon_core.settings import get_studio_settings, get_project_settings
 from ayon_core.pipeline import Anatomy
 from ayon_core.pipeline.plugin_discover import discover_plugins
 
-from .structures import ActionForm
+from .structures import ActionClipboard, ActionForm
 
 if typing.TYPE_CHECKING:
     from typing import Union
@@ -595,29 +595,40 @@ class LoaderActionResult:
         form_values (Optional[dict[str, Any]]): Values for the form. Can be
             used if the same form is re-shown e.g. because a user forgot to
             fill a required field.
+        clipboard (Optional[ActionClipboard]): Content the tool puts to
+            the clipboard.
 
     """
     message: str | None = None
     success: bool = True
     form: Optional[ActionForm] = None
     form_values: Optional[dict[str, Any]] = None
+    clipboard: Optional[ActionClipboard] = None
 
     def to_json_data(self) -> dict[str, Any]:
         form = self.form
         if form is not None:
             form = form.to_json_data()
+        clipboard = self.clipboard
+        if clipboard is not None:
+            clipboard = clipboard.to_json_data()
         return {
             "message": self.message,
             "success": self.success,
             "form": form,
             "form_values": self.form_values,
+            "clipboard": clipboard,
         }
 
     @classmethod
     def from_json_data(cls, data: dict[str, Any]) -> "LoaderActionResult":
-        form = data["form"]
+        data = dict(data)
+        form = data.get("form")
         if form is not None:
             data["form"] = ActionForm.from_json_data(form)
+        clipboard = data.get("clipboard")
+        if clipboard is not None:
+            data["clipboard"] = ActionClipboard.from_json_data(clipboard)
         return LoaderActionResult(**data)
 
 

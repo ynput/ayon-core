@@ -95,7 +95,7 @@ from ayon_core.settings import get_project_settings
 from ayon_core.pipeline import Anatomy
 from ayon_core.pipeline.plugin_discover import discover_plugins
 
-from .structures import ActionForm
+from .structures import ActionClipboard, ActionForm
 
 if typing.TYPE_CHECKING:
     from typing import Union
@@ -650,6 +650,8 @@ class WorkfileActionResult:
             cancels. See 'WorkfileActionPlugin.ask_to_save_changes'.
         close_tool (bool): The tool should be closed, e.g. because
             a workfile was opened by the action itself.
+        clipboard (ActionClipboard | None): Content the tool puts to
+            the clipboard.
 
     """
     message: str | None = None
@@ -661,6 +663,7 @@ class WorkfileActionResult:
     show_save_as_form: WorkfileActionSaveAsFormInputs | None = None
     show_save_changes_form: bool = False
     close_tool: bool = False
+    clipboard: ActionClipboard | None = None
 
     def to_json_data(self) -> dict[str, Any]:
         form = self.form
@@ -672,6 +675,9 @@ class WorkfileActionResult:
         save_as_form = self.show_save_as_form
         if save_as_form is not None:
             save_as_form = save_as_form.to_json_data()
+        clipboard = self.clipboard
+        if clipboard is not None:
+            clipboard = clipboard.to_json_data()
         return {
             "message": self.message,
             "success": self.success,
@@ -682,6 +688,7 @@ class WorkfileActionResult:
             "show_save_as_form": save_as_form,
             "show_save_changes_form": self.show_save_changes_form,
             "close_tool": self.close_tool,
+            "clipboard": clipboard,
         }
 
     @classmethod
@@ -700,6 +707,9 @@ class WorkfileActionResult:
                     save_as_form
                 )
             )
+        clipboard = data.get("clipboard")
+        if clipboard is not None:
+            data["clipboard"] = ActionClipboard.from_json_data(clipboard)
         return cls(**data)
 
     def set_redirect(

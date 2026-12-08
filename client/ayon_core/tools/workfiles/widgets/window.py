@@ -32,6 +32,8 @@ from ayon_core.ui.components import (
 from .files_widget import FilesWidget
 from .save_as_dialog import SaveAsDialog
 from .side_panel import SidePanelWidget
+from ayon_core.tools.utils.lib import set_action_clipboard
+
 from .utils import BaseOverlayFrame, save_changes_prompt
 
 WORKFILE_CSS_PATH = Path(__file__).parent / "workfiles_style.css"
@@ -449,6 +451,16 @@ class WorkfilesToolWindow(AYContainer):
 
         result = event["result"]
         if result is None:
+            return
+
+        if (
+            result.clipboard is not None
+            and not set_action_clipboard(result.clipboard)
+        ):
+            self._overlay_messages_widget.add_message(
+                "Failed to copy to clipboard.",
+                "error",
+            )
             return
 
         if result.message:

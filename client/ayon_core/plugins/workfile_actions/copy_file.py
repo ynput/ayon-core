@@ -5,6 +5,7 @@ from typing import Any
 
 from ayon_core.lib.icon_definitions import MaterialSymbolsIcon
 from ayon_core.pipeline.actions import (
+    ActionClipboard,
     WorkfileActionPlugin,
     WorkfileActionItem,
     WorkfileActionSelection,
@@ -57,24 +58,16 @@ class CopyFileAction(WorkfileActionPlugin):
         data: dict[str, Any],
         form_values: dict[str, Any],
     ) -> WorkfileActionResult | None:
-        from qtpy import QtWidgets, QtCore
-
         path = os.path.normpath(selection.filepath)
-        clipboard = QtWidgets.QApplication.clipboard()
-        if not clipboard:
+        if data["action"] == "copy-path":
+            self.log.info(f"Added file path to clipboard: {path}")
             return WorkfileActionResult(
-                "Failed to copy to clipboard.",
-                success=False,
+                "Path stored to clipboard...",
+                clipboard=ActionClipboard(text=path),
             )
 
-        if data["action"] == "copy-path":
-            clipboard.setText(path)
-            self.log.info(f"Added file path to clipboard: {path}")
-            return WorkfileActionResult("Path stored to clipboard...")
-
-        # Build mime data for clipboard
-        mime_data = QtCore.QMimeData()
-        mime_data.setUrls([QtCore.QUrl.fromLocalFile(path)])
-        clipboard.setMimeData(mime_data)
         self.log.info(f"Added file to clipboard: {path}")
-        return WorkfileActionResult("File added to clipboard...")
+        return WorkfileActionResult(
+            "File added to clipboard...",
+            clipboard=ActionClipboard(file_paths=[path]),
+        )
