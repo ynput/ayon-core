@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     from qtpy import QtWidgets
 
     from ayon_core.addon.base import AddonsManager
+    from ayon_core.ipc_communication import IPCHandlerRegistry
     from ayon_core.pipeline.traits import TraitBase
     from ayon_core.tools.tray.ui.tray import TrayManager
 
@@ -529,6 +530,53 @@ class IHostAddon(AYONInterface):
 
         """
         return []
+
+
+class IIPCAddon(AYONInterface):
+    """Addon registers handlers of IPC channels.
+
+    IPC connects a DCC (server side) with an external process, e.g. AYON
+        launcher process running UI tools (client side). Both sides can
+        send requests to the other side. Implement the method of the side
+        where the addon handles requests, both have empty default
+        implementation.
+
+    Handlers run in a connection thread. Prefix channels with addon name,
+        e.g. 'otio.convert'. Don't import heavy modules, e.g. Qt windows,
+        on registration, do it on first request.
+
+    Example:
+        >>> class OTIOAddon(AYONAddon, IIPCAddon):
+        ...     def register_ipc_client_handlers(self, registry, host_name):
+        ...         registry.register_handler(
+        ...             "otio.convert", self._on_convert_request
+        ...         )
+
+    """
+    def register_ipc_server_handlers(  # noqa: PLR6301
+        self, registry: IPCHandlerRegistry, host_name: str | None
+    ) -> None:
+        """Register handlers in DCC process, when IPC server starts.
+
+        Args:
+            registry (IPCHandlerRegistry): Registry of handlers.
+            host_name (str | None): Name of host running the server.
+
+        """
+        return
+
+    def register_ipc_client_handlers(  # noqa: PLR6301
+        self, registry: IPCHandlerRegistry, host_name: str | None
+    ) -> None:
+        """Register handlers in the external process, when it starts.
+
+        Args:
+            registry (IPCHandlerRegistry): Registry of handlers.
+            host_name (str | None): Name of host the process is
+                connected to.
+
+        """
+        return
 
 
 class ITraits(AYONInterface):

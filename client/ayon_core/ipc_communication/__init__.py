@@ -7,6 +7,7 @@ from .ipc_protocol import (
     ResponseMessage,
 )
 from .ipc_bridge import IPCServer
+from .registry import IPCHandlerRegistry
 from .ipc_client import IPCClient, WaitCallback
 
 
@@ -18,6 +19,7 @@ __all__ = (
     "RequestMessage",
     "ResponseMessage",
     "IPCServer",
+    "IPCHandlerRegistry",
     "IPCClient",
     "WaitCallback",
 )

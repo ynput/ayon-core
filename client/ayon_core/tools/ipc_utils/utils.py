@@ -32,8 +32,8 @@ class CommunicationInfo:
         params: Any = None,
         callback: Callable[[ResponseMessage], None] | None = None,
         content_type: ContentType | str | None = None,
-    ) -> None:
-        self._client.send_request(
+    ) -> str:
+        return self._client.send_request(
             channel,
             method,
             params,

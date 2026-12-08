@@ -16,11 +16,13 @@ from ayon_core.pipeline import registered_host
 
 from ayon_core.ipc_communication import (
     IPCServer,
+    IPCHandlerRegistry,
     ContentType,
     RequestMessage,
     ResponseMessage,
 )
 
+from .addons import CORE_CHANNELS, register_addons_ipc_handlers
 from .json_types import register_tools_json_types
 
 from ayon_core.tools.loader.ipc_backend_control import IPCLoaderBackend
@@ -47,9 +49,9 @@ class _IPCConnection:
     publisher_backend: IPCPublisherBackend | None = None
     workfiles_backend: IPCWorkfilesBackend | None = None
     # Custom channel handlers, kept to register them on a new server
-    channel_handlers: dict[
-        str, Callable[[IPCServer, RequestMessage], Any]
-    ] = {}
+    channel_handlers: dict[str, Callable[[RequestMessage], Any]] = {}
+    # Handlers of host and addons were collected
+    custom_handlers_collected: bool = False
 
 
 def _launch_ui_process(
@@ -183,7 +185,48 @@ def _register_ipc_handlers(server: IPCServer):
             backend.register_ipc_handler(server)
 
     for channel, handler in _IPCConnection.channel_handlers.items():
-        server.register_handler(channel, handler)
+        server.register_handler(channel, _wrap_handler(handler))
+
+
+def _wrap_handler(
+    handler: Callable[[RequestMessage], Any]
+) -> Callable[[IPCServer, RequestMessage], Any]:
+    """Wrap handler of request to handler signature of 'IPCServer'."""
+    def _server_handler(_server: IPCServer, request: RequestMessage) -> Any:
+        return handler(request)
+    return _server_handler
+
+
+def _collect_custom_handlers(host: AbstractHost | None) -> None:
+    """Let host and addons register their IPC handlers.
+
+    Host can implement 'register_ipc_handlers(registry)'. Addons implement
+        'IIPCAddon.register_ipc_server_handlers'.
+
+    """
+    if _IPCConnection.custom_handlers_collected:
+        return
+    _IPCConnection.custom_handlers_collected = True
+
+    registry = IPCHandlerRegistry(
+        IPCHostTools.register_handler,
+        IPCHostTools.send_request,
+        reserved_channels=CORE_CHANNELS,
+    )
+    host_name = os.getenv("AYON_HOST_NAME")
+    if host is not None:
+        host_name = host.name
+        register_func = getattr(host, "register_ipc_handlers", None)
+        if register_func is not None:
+            try:
+                register_func(registry)
+            except Exception:
+                logger.error(
+                    "Failed to register IPC handlers of host.",
+                    exc_info=True,
+                )
+
+    register_addons_ipc_handlers(registry, host_name, server_side=True)
 
     # TODO allow to register custom handlers
     # if hasattr(host, "register_ipc_handlers"):
@@ -219,7 +262,17 @@ def _shutdown_ipc_server() -> None:
 class IPCHostTools:
     @classmethod
     def init(cls, host: AbstractHost | None = None):
-        """Initialize the IPC server and external process."""
+        """Initialize the IPC server and external process.
+
+        On first call the host and addons can register their IPC
+            handlers. Host can implement 'register_ipc_handlers(registry)'
+            that receives 'IPCHandlerRegistry', addons implement
+            'IIPCAddon'.
+
+        Args:
+            host: Host integration, registered host is used if not passed.
+
+        """
         if host is None:
             host = registered_host()
 
@@ -231,6 +284,7 @@ class IPCHostTools:
             if _IPCConnection.workfiles_backend is None:
                 _IPCConnection.workfiles_backend = IPCWorkfilesBackend(host)
 
+        _collect_custom_handlers(host)
         _init_ipc_server()
 
     @classmethod
@@ -280,14 +334,13 @@ class IPCHostTools:
     def register_handler(
         cls,
         channel: str,
-        handler: Callable[[IPCServer, RequestMessage], Any],
+        handler: Callable[[RequestMessage], Any],
     ) -> None:
         """Register handler of requests sent by the external process.
 
-        The handler is called with server and 'RequestMessage' from
-            a connection thread, not from the main thread. Returned
-            value is sent back as response, return 'MessageContent' to
-            define content type.
+        The handler is called with 'RequestMessage' from a connection
+            thread, not from the main thread. Returned value is sent back
+            as response, return 'MessageContent' to define content type.
 
         Args:
             channel: Channel name, must not be used by other handler.
@@ -299,9 +352,13 @@ class IPCHostTools:
             raise ValueError(
                 f"Handler already registered for channel: {channel}"
             )
+        if existing is handler:
+            return
         _IPCConnection.channel_handlers[channel] = handler
         if _IPCConnection.server is not None:
-            _IPCConnection.server.register_handler(channel, handler)
+            _IPCConnection.server.register_handler(
+                channel, _wrap_handler(handler)
+            )
 
     @classmethod
     def send_request(

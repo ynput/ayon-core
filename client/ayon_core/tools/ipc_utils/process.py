@@ -21,7 +21,12 @@ from ayon_core.tools.ipc_utils.utils import (
     execute_in_main_thread,
     CommunicationInfo,
 )
+from ayon_core.ipc_communication import IPCHandlerRegistry
 from ayon_core.tools.ipc_utils.json_types import register_tools_json_types
+from ayon_core.tools.ipc_utils.addons import (
+    CORE_CHANNELS,
+    register_addons_ipc_handlers,
+)
 
 # Setup logging
 logging.basicConfig(
@@ -73,6 +78,17 @@ class IPCProcess:
         self.publisher_handler = IPCPublisherFrontend(self.com_info)
         self.workfiles_handler = IPCWorkfilesFrontend(self.com_info)
 
+        # Registry for handlers of addons and custom handlers
+        self.handler_registry = IPCHandlerRegistry(
+            self.com_info.register_channel_handler,
+            self.com_info.send_request,
+            reserved_channels=CORE_CHANNELS,
+        )
+        register_addons_ipc_handlers(
+            self.handler_registry,
+            os.getenv("AYON_HOST_NAME"),
+            server_side=False,
+        )
         self.register_handlers()
 
         self._connect()
@@ -80,7 +96,9 @@ class IPCProcess:
     def register_handlers(self) -> None:
         """Register custom handlers for IPC events.
 
-        Override this method in subclasses to add custom behavior.
+        Override this method in subclasses to add custom behavior. Use
+            'self.handler_registry' to register handlers. Addons can
+            implement 'IIPCAddon.register_ipc_client_handlers' instead.
         """
         pass
 
