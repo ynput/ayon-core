@@ -144,11 +144,12 @@ class IPCLoaderFrontend(FrontendLoaderController):
         )
 
     def get_project_status_items(
-        self, project_name: str | None
+        self, project_name: str | None, sender: str | None = None
     ) -> list[StatusItem]:
         return self._trigger_getter(
             "get_project_status_items",
             project_name=project_name,
+            sender=sender,
         )
 
     def get_product_type_icons_mapping(
