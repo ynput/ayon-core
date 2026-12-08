@@ -14,7 +14,9 @@ if typing.TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # Channels used by AYON tools, can't be registered by hosts and addons
-CORE_CHANNELS = ("loader", "browser", "publisher", "workfiles")
+CORE_CHANNELS = (
+    "loader", "browser", "publisher", "workfiles", "sceneinventory"
+)
 
 
 def register_addons_ipc_handlers(

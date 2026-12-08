@@ -17,6 +17,9 @@ from ayon_core.tools.workfiles.ipc_frontend_control import (
 from ayon_core.tools.publisher.ipc_frontend_control import (
     IPCPublisherFrontend
 )
+from ayon_core.tools.sceneinventory.ipc_frontend_control import (
+    IPCSceneInventoryFrontend
+)
 from ayon_core.tools.ipc_utils.utils import (
     start_main_thread_helper,
     execute_in_main_thread,
@@ -79,6 +82,9 @@ class IPCProcess:
         self.browser_handler = IPCBrowserFrontend(self.com_info)
         self.publisher_handler = IPCPublisherFrontend(self.com_info)
         self.workfiles_handler = IPCWorkfilesFrontend(self.com_info)
+        self.scene_inventory_handler = IPCSceneInventoryFrontend(
+            self.com_info
+        )
 
         # Registry for handlers of addons and custom handlers
         self.handler_registry = IPCHandlerRegistry(

@@ -29,6 +29,9 @@ from ayon_core.tools.browser.ipc_backend_control import IPCBrowserBackend
 from ayon_core.tools.browser.lib import use_legacy_loader
 from ayon_core.tools.loader.ipc_backend_control import IPCLoaderBackend
 from ayon_core.tools.publisher.ipc_backend_control import IPCPublisherBackend
+from ayon_core.tools.sceneinventory.ipc_backend_control import (
+    IPCSceneInventoryBackend,
+)
 from ayon_core.tools.workfiles.ipc_backend_control import IPCWorkfilesBackend
 
 if typing.TYPE_CHECKING:
@@ -51,6 +54,7 @@ class _IPCConnection:
     browser_backend: IPCBrowserBackend | None = None
     publisher_backend: IPCPublisherBackend | None = None
     workfiles_backend: IPCWorkfilesBackend | None = None
+    scene_inventory_backend: IPCSceneInventoryBackend | None = None
     # Custom channel handlers, kept to register them on a new server
     channel_handlers: dict[str, Callable[[RequestMessage], Any]] = {}
     # Handlers of host and addons were collected
@@ -184,6 +188,7 @@ def _register_ipc_handlers(server: IPCServer):
         _IPCConnection.browser_backend,
         _IPCConnection.publisher_backend,
         _IPCConnection.workfiles_backend,
+        _IPCConnection.scene_inventory_backend,
     ):
         if backend is not None:
             backend.register_ipc_handler(server)
@@ -289,6 +294,10 @@ class IPCHostTools:
                 _IPCConnection.publisher_backend = IPCPublisherBackend(host)
             if _IPCConnection.workfiles_backend is None:
                 _IPCConnection.workfiles_backend = IPCWorkfilesBackend(host)
+            if _IPCConnection.scene_inventory_backend is None:
+                _IPCConnection.scene_inventory_backend = (
+                    IPCSceneInventoryBackend(host)
+                )
 
         _collect_custom_handlers(host)
         _init_ipc_server()
@@ -470,6 +479,16 @@ class IPCHostTools:
         cls.execute("workfiles", "show")
 
     @classmethod
+    def show_scene_inventory(cls) -> None:
+        """Show the tool to manage loaded containers."""
+        if _IPCConnection.scene_inventory_backend is None:
+            raise ValueError(
+                "Scene inventory backend is not initialized."
+                " Use 'set_scene_inventory_backend' to set it."
+            )
+        cls.execute("sceneinventory", "show")
+
+    @classmethod
     def set_loader_backend(
         cls, backend: IPCLoaderBackend | None
     ) -> None:
@@ -494,6 +513,16 @@ class IPCHostTools:
         cls, backend: IPCPublisherBackend | None
     ) -> None:
         _IPCConnection.publisher_backend = backend
+        if backend is None:
+            return
+        if _IPCConnection.server is not None:
+            backend.register_ipc_handler(_IPCConnection.server)
+
+    @classmethod
+    def set_scene_inventory_backend(
+        cls, backend: IPCSceneInventoryBackend | None
+    ) -> None:
+        _IPCConnection.scene_inventory_backend = backend
         if backend is None:
             return
         if _IPCConnection.server is not None:

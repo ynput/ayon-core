@@ -14,6 +14,7 @@ from ayon_core.pipeline.actions import (
     WorkfileActionResult,
 )
 from ayon_core.pipeline.create import InstanceContextInfo, ConvertorItem
+from ayon_core.pipeline.load import HeroVersionType
 from ayon_core.pipeline.publish import PublishReport
 from ayon_core.tools.common_models import (
     TagItem,
@@ -48,6 +49,14 @@ from ayon_core.tools.publisher.models.publish import (
 from ayon_core.tools.publisher.abstract import (
     CommentDef,
     PublishAttrDefsInfo,
+)
+from ayon_core.tools.sceneinventory.abstract import (
+    ContainerItem,
+    RepresentationInfo,
+    VersionItem,
+    InventoryActionItem,
+    InventoryActionResult,
+    SwitchLoaderItem,
 )
 from ayon_core.tools.workfiles.abstract import (
     WorkareaFilepathResult,
@@ -105,8 +114,22 @@ def register_tools_json_types() -> None:
         PublishedWorkfileInfo,
         PublishedWorkfileWrap,
         ActionSelectionData,
+        # Scene inventory
+        ContainerItem,
+        RepresentationInfo,
+        VersionItem,
+        InventoryActionItem,
+        InventoryActionResult,
+        SwitchLoaderItem,
     ):
         register_json_type(cls)
+
+    # Version used to update containers to hero version
+    register_json_type(
+        HeroVersionType,
+        to_data=lambda obj: {"version": obj.version},
+        from_data=lambda data: HeroVersionType(data["version"]),
+    )
 
     # Workfiles 'ActionItem' has the same name as loader 'ActionItem'
     register_json_type(WorkfileActionItem, "WorkfileActionItem")
