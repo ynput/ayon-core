@@ -144,6 +144,7 @@ class HierarchyPage(QtWidgets.QWidget):
         )
         folders_widget.focused_in.connect(self._on_folders_focus)
         tasks_widget.focused_in.connect(self._on_tasks_focus)
+        tasks_widget.refreshed.connect(self._on_tasks_refreshed)
 
         self._is_visible = False
         self._controller = controller
@@ -214,3 +215,8 @@ class HierarchyPage(QtWidgets.QWidget):
 
     def _on_tasks_focus(self):
         self._workfiles_page.deselect()
+
+    def _on_tasks_refreshed(self):
+        self._workfiles_page.set_folder_has_tasks(
+            self._tasks_widget.has_content
+        )
