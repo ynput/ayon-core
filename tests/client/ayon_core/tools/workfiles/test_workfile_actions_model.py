@@ -7,11 +7,15 @@ from unittest import mock
 import pytest
 
 from ayon_core.host import IWorkfileHost, WorkfileInfo
-from ayon_core.pipeline.actions import WorkfileActionResult
+from ayon_core.pipeline.actions import (
+    ActionClipboard,
+    WorkfileActionResult,
+)
 from ayon_core.tools.workfiles.abstract import (
     ActionItem,
     ActionSelectionData,
 )
+from ayon_core.tools.utils import set_action_clipboard
 from ayon_core.tools.workfiles.control import BaseWorkfileController
 
 PROJECT_NAME = "test_project"
@@ -164,17 +168,25 @@ def test_copy_file_to_clipboard(controller, clipboard):
 
     controller.register_event_callback("workfile_action.finished", _on_event)
 
+    # The action returns clipboard content, the tool window fills
+    #   the clipboard, so the action works in a process without Qt
     controller.trigger_workfile_action(
         "core.copy-file", selection, {"action": "copy-path"}, {}
     )
     assert events[-1]["crashed"] is False
-    assert events[-1]["result"].success is True
+    result = events[-1]["result"]
+    assert result.success is True
+    assert result.clipboard == ActionClipboard(text=filepath)
+    assert set_action_clipboard(result.clipboard) is True
     assert clipboard.text() == filepath
 
     controller.trigger_workfile_action(
         "core.copy-file", selection, {"action": "copy-file"}, {}
     )
     assert events[-1]["crashed"] is False
+    result = events[-1]["result"]
+    assert result.clipboard == ActionClipboard(file_paths=[filepath])
+    assert set_action_clipboard(result.clipboard) is True
     urls = clipboard.mimeData().urls()
     assert [os.path.normpath(url.toLocalFile()) for url in urls] == [filepath]
 
