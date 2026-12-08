@@ -21,6 +21,7 @@ from ayon_core.tools.utils import (
     paint_image_with_color,
     get_qt_icon,
 )
+from ayon_core.tools.utils.lib import html_escape
 from ayon_core.pipeline.publish.report import PublishReport
 from ayon_core.resources import get_image_path
 from ayon_core.style import get_objected_colors
@@ -236,12 +237,14 @@ class PluginLoadReportWidget(QtWidgets.QWidget):
         if filepath in self._widgets_by_filepath:
             return
 
-        traceback_txt = index.data(TRACEBACK_ROLE).replace("\n", "<br/>")
+        traceback_txt = html_escape(index.data(TRACEBACK_ROLE))
         detail_text = (
             "<b>Filepath:</b><br/>"
-            f"{filepath}<br/><br/>"
-            "<b>Traceback:</b><br/>"
-            f"{traceback_txt}"
+            f"{html_escape(filepath)}<br/><br/>"
+            "<b>Traceback:</b>"
+            "<pre style=\"white-space: pre-wrap;"
+            " font-family: 'Noto Sans Mono';\">"
+            f"{traceback_txt}</pre>"
         )
         widget = DetailWidget(detail_text, self)
         self._view.setIndexWidget(index, widget)
