@@ -114,8 +114,8 @@ class IPCPublisherFrontend(AbstractPublisherFrontend):
     def get_comment_def(self) -> CommentDef:
         return self._trigger_getter("get_comment_def")
 
-    def reset(self) -> None:
-        self._trigger_method("reset")
+    def reset(self, force: bool = False) -> None:
+        self._trigger_method("reset", force=force)
 
     def is_host_valid(self) -> bool:
         return self._trigger_getter("is_host_valid")

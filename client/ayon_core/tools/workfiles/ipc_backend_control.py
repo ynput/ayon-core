@@ -46,7 +46,9 @@ class IPCWorkfilesBackend(BaseWorkfileController):
 
         if data is None:
             data = {}
-        self.event_system.emit(topic, data, source)
+        super().emit_event(topic, data, source)
+        if self._ipc_server is None:
+            return
         self._ipc_server.trigger_method(
             self.channel_name,
             "emit_event",

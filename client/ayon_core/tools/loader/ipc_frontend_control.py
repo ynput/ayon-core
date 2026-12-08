@@ -101,8 +101,8 @@ class IPCLoaderFrontend(FrontendLoaderController):
     def get_server_connection_state(self) -> bool | None:
         return self._trigger_getter("get_server_connection_state")
 
-    def reset(self) -> None:
-        self._trigger_method("reset")
+    def reset(self, force: bool = False) -> None:
+        self._trigger_method("reset", force=force)
 
     def get_expected_selection_data(self) -> dict[str, Any]:
         return self._trigger_getter("get_expected_selection_data")
@@ -319,12 +319,14 @@ class IPCLoaderFrontend(FrontendLoaderController):
         project_name: str,
         entity_type: str,
         entity_ids: set[str],
+        use_server_fallback: bool = True,
     ) -> dict[str, str | None]:
         return self._trigger_getter(
             "get_thumbnail_paths",
             project_name=project_name,
             entity_type=entity_type,
             entity_ids=entity_ids,
+            use_server_fallback=use_server_fallback,
         )
 
     def get_selected_project_name(self) -> str | None:

@@ -585,7 +585,7 @@ class IPCWorkfilesFrontend(AbstractWorkfilesFrontend):
         self._trigger_method("go_to_current_context")
 
     def get_folder_items(
-        self, project_name: str, sender: str
+        self, project_name: str, sender: str | None = None
     ) -> dict[str, FolderItem]:
         """Folder items to visualize project hierarchy.
 
@@ -609,7 +609,10 @@ class IPCWorkfilesFrontend(AbstractWorkfilesFrontend):
         )
 
     def get_task_items(
-        self, project_name: str, folder_id: str, sender: str | None,
+        self,
+        project_name: str,
+        folder_id: str,
+        sender: str | None = None,
     ) -> list[TaskItem]:
         """Task items.
 
@@ -845,14 +848,17 @@ class IPCWorkfilesFrontend(AbstractWorkfilesFrontend):
             description=description,
         )
 
-    def reset(self) -> None:
+    def reset(self, force: bool = False) -> None:
         """Reset everything, models, ui etc.
 
         Triggers 'controller.reset.started' event at the beginning and
         'controller.reset.finished' at the end.
 
+        Args:
+            force (bool): Reset also data shared with other tools.
+
         """
-        self._trigger_method("reset")
+        self._trigger_method("reset", force=force)
 
     def open_workfile(
         self, folder_id: str, task_id: str, filepath: str
