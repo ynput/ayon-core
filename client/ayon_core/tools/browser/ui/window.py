@@ -16,7 +16,7 @@ from ayon_core.tools.utils import (
     get_qt_icon,
     ConnectionOverlay,
 )
-from ayon_core.tools.utils.lib import center_window, set_action_clipboard
+from ayon_core.tools.utils.lib import center_window
 
 from .browser_widget import BrowserWidget
 
@@ -236,15 +236,6 @@ class BrowserWindow(AYContainer):
 
         result: Optional[LoaderActionResult] = event["result"]
         if result is None:
-            return
-
-        if (
-            result.clipboard is not None
-            and not set_action_clipboard(result.clipboard)
-        ):
-            self._show_toast_message(
-                "Failed to copy to clipboard.", success=False
-            )
             return
 
         if result.message:

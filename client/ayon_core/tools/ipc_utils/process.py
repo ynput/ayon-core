@@ -29,6 +29,7 @@ from ayon_core.tools.ipc_utils.utils import (
     CommunicationInfo,
 )
 from ayon_core.ipc_communication import IPCHandlerRegistry
+from ayon_core.tools.ipc_utils.clipboard import register_clipboard_channel
 from ayon_core.tools.ipc_utils.json_types import register_tools_json_types
 from ayon_core.tools.ipc_utils.addons import (
     CORE_CHANNELS,
@@ -91,6 +92,8 @@ class IPCProcess:
         self.template_build_handler = IPCTemplateBuildFrontend(
             self.com_info
         )
+        # Host process uses clipboard of this process
+        register_clipboard_channel(self.com_info.register_channel_handler)
 
         # Registry for handlers of addons and custom handlers
         self.handler_registry = IPCHandlerRegistry(

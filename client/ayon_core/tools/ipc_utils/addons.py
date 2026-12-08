@@ -21,6 +21,7 @@ CORE_CHANNELS = (
     "workfiles",
     "sceneinventory",
     "workfile_template",
+    "clipboard",
 )
 
 

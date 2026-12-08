@@ -20,7 +20,7 @@ from ayon_core.tools.utils import (
     ConnectionOverlay,
 )
 from ayon_core.tools.attribute_defs import AttributeDefinitionsDialog
-from ayon_core.tools.utils.lib import center_window, set_action_clipboard
+from ayon_core.tools.utils.lib import center_window
 from ayon_core.tools.common_models import StatusItem
 from ayon_core.tools.loader.abstract import ProductTypeItem
 from ayon_core.tools.loader.control import LoaderController
@@ -586,15 +586,6 @@ class LoaderWindow(QtWidgets.QWidget):
 
         result: Optional[LoaderActionResult] = event["result"]
         if result is None:
-            return
-
-        if (
-            result.clipboard is not None
-            and not set_action_clipboard(result.clipboard)
-        ):
-            self._show_toast_message(
-                "Failed to copy to clipboard.", success=False
-            )
             return
 
         if result.message:

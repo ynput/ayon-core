@@ -44,7 +44,6 @@ from .lib import (
     get_ayon_qt_app,
     get_qt_icon,
     prefetch_qt_icons,
-    set_action_clipboard,
 )
 
 from .models import (
@@ -139,7 +138,6 @@ __all__ = (
     "get_ayon_qt_app",
     "get_qt_icon",
     "prefetch_qt_icons",
-    "set_action_clipboard",
 
     "RecursiveSortFilterProxyModel",
 

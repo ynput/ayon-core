@@ -12,6 +12,10 @@ from ayon_core.lib import (
     get_launcher_storage_dir,
 )
 from ayon_core.host import AbstractHost
+from ayon_core.lib.clipboard import (
+    get_clipboard_handler,
+    register_clipboard_handler,
+)
 from ayon_core.pipeline import registered_host
 
 from ayon_core.ipc_communication import (
@@ -23,6 +27,7 @@ from ayon_core.ipc_communication import (
 )
 
 from .addons import CORE_CHANNELS, register_addons_ipc_handlers
+from .clipboard import IPCClipboardHandler
 from .json_types import register_tools_json_types
 
 from ayon_core.tools.browser.ipc_backend_control import IPCBrowserBackend
@@ -316,6 +321,11 @@ class IPCHostTools:
                 )
 
         _IPCConnection.initialized = True
+        # Clipboard is handled by the UI process, host may not have Qt
+        if not isinstance(get_clipboard_handler(), IPCClipboardHandler):
+            register_clipboard_handler(
+                IPCClipboardHandler(cls._send_clipboard_request)
+            )
         _collect_custom_handlers(host)
         _init_ipc_server()
 
@@ -462,7 +472,22 @@ class IPCHostTools:
     @classmethod
     def shutdown(cls):
         _IPCConnection.initialized = False
+        if isinstance(get_clipboard_handler(), IPCClipboardHandler):
+            register_clipboard_handler(None)
         _shutdown_ipc_server()
+
+    @classmethod
+    def _send_clipboard_request(
+        cls,
+        channel: str,
+        method_name: str,
+        params: Any = None,
+        callback: Callable[[ResponseMessage], None] | None = None,
+    ) -> str:
+        # Don't block the host for long when the UI process can't start
+        return cls.send_request(
+            channel, method_name, params, callback=callback, timeout=10.0
+        )
 
     @classmethod
     def show_loader(cls) -> None:

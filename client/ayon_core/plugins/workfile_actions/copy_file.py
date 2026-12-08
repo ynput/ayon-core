@@ -3,9 +3,9 @@ from __future__ import annotations
 import os
 from typing import Any
 
+from ayon_core.lib import add_file_to_clipboard, add_text_to_clipboard
 from ayon_core.lib.icon_definitions import MaterialSymbolsIcon
 from ayon_core.pipeline.actions import (
-    ActionClipboard,
     WorkfileActionPlugin,
     WorkfileActionItem,
     WorkfileActionSelection,
@@ -60,14 +60,18 @@ class CopyFileAction(WorkfileActionPlugin):
     ) -> WorkfileActionResult | None:
         path = os.path.normpath(selection.filepath)
         if data["action"] == "copy-path":
+            if not add_text_to_clipboard(path):
+                return WorkfileActionResult(
+                    "Failed to copy to clipboard.",
+                    success=False,
+                )
             self.log.info(f"Added file path to clipboard: {path}")
-            return WorkfileActionResult(
-                "Path stored to clipboard...",
-                clipboard=ActionClipboard(text=path),
-            )
+            return WorkfileActionResult("Path stored to clipboard...")
 
+        if not add_file_to_clipboard(path):
+            return WorkfileActionResult(
+                "Failed to copy to clipboard.",
+                success=False,
+            )
         self.log.info(f"Added file to clipboard: {path}")
-        return WorkfileActionResult(
-            "File added to clipboard...",
-            clipboard=ActionClipboard(file_paths=[path]),
-        )
+        return WorkfileActionResult("File added to clipboard...")

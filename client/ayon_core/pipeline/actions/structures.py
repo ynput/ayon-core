@@ -12,34 +12,6 @@ from ayon_core.lib.attribute_definitions import (
 
 
 @dataclass
-class ActionClipboard:
-    """Content an action wants to put to the clipboard.
-
-    The tool showing the action result fills the clipboard, so the action
-        does not need Qt. That matters when the action runs in a host
-        process connected to the tool via IPC.
-
-    Attributes:
-        text (Optional[str]): Text to copy.
-        file_paths (Optional[list[str]]): Files to copy, e.g. to paste
-            them to a file browser. Has priority over text.
-
-    """
-    text: Optional[str] = None
-    file_paths: Optional[list[str]] = None
-
-    def to_json_data(self) -> dict[str, Any]:
-        return {
-            "text": self.text,
-            "file_paths": self.file_paths,
-        }
-
-    @classmethod
-    def from_json_data(cls, data: dict[str, Any]) -> "ActionClipboard":
-        return cls(**data)
-
-
-@dataclass
 class ActionForm:
     """Form for loader action.
 

@@ -207,35 +207,6 @@ def get_ayon_qt_app():
     return app
 
 
-def set_action_clipboard(clipboard) -> bool:
-    """Put content of an action result to the clipboard.
-
-    Args:
-        clipboard (ActionClipboard): Content to copy.
-
-    Returns:
-        bool: Content was copied.
-
-    """
-    qt_clipboard = QtWidgets.QApplication.clipboard()
-    if qt_clipboard is None:
-        return False
-
-    if clipboard.file_paths:
-        mime_data = QtCore.QMimeData()
-        mime_data.setUrls([
-            QtCore.QUrl.fromLocalFile(path)
-            for path in clipboard.file_paths
-        ])
-        qt_clipboard.setMimeData(mime_data)
-        return True
-
-    if clipboard.text is not None:
-        qt_clipboard.setText(clipboard.text)
-        return True
-    return False
-
-
 def iter_model_rows(model, column=0, include_root=False):
     """Iterate over all row indices in a model"""
     indexes_queue = collections.deque()

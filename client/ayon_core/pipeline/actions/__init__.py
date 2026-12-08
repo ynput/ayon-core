@@ -1,5 +1,4 @@
 from .structures import (
-    ActionClipboard,
     ActionForm,
 )
 from .utils import (
@@ -50,7 +49,6 @@ from .inventory import (
 
 
 __all__ = (
-    "ActionClipboard",
     "ActionForm",
     "webaction_fields_to_attribute_defs",
 

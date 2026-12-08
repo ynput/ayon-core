@@ -3,10 +3,10 @@ import collections
 
 from typing import Optional, Any
 
+from ayon_core.lib import add_file_to_clipboard, add_text_to_clipboard
 from ayon_core.lib.icon_definitions import MaterialSymbolsIcon
 from ayon_core.pipeline.load import get_representation_path_with_anatomy
 from ayon_core.pipeline.actions import (
-    ActionClipboard,
     LoaderActionItem,
     LoaderActionPlugin,
     LoaderActionSelection,
@@ -101,16 +101,24 @@ class CopyFileActionPlugin(LoaderActionPlugin):
         )
         path = os.path.normpath(path)
         if action == "copy-path":
+            if not add_text_to_clipboard(path):
+                return LoaderActionResult(
+                    "Failed to copy file path to clipboard.",
+                    success=False,
+                )
             self.log.info(f"Added file path to clipboard: {path}")
             return LoaderActionResult(
                 "Path stored to clipboard...",
                 success=True,
-                clipboard=ActionClipboard(text=path),
             )
 
+        if not add_file_to_clipboard(path):
+            return LoaderActionResult(
+                "Failed to copy file to clipboard.",
+                success=False,
+            )
         self.log.info(f"Added file to clipboard: {path}")
         return LoaderActionResult(
             "File added to clipboard...",
             success=True,
-            clipboard=ActionClipboard(file_paths=[path]),
         )
