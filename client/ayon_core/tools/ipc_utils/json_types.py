@@ -26,6 +26,10 @@ from ayon_core.tools.common_models import (
     TaskTypeItem,
     UserItem,
 )
+from ayon_core.tools.browser.abstract import (
+    ActionItem as BrowserActionItem,
+    LoadersGrouping,
+)
 from ayon_core.tools.loader.abstract import (
     ProductItem,
     ProductTypeItem,
@@ -106,6 +110,13 @@ def register_tools_json_types() -> None:
 
     # Workfiles 'ActionItem' has the same name as loader 'ActionItem'
     register_json_type(WorkfileActionItem, "WorkfileActionItem")
+    # Browser
+    register_json_type(BrowserActionItem, "BrowserActionItem")
+    register_json_type(
+        LoadersGrouping,
+        to_data=lambda obj: {"value": obj.value},
+        from_data=lambda data: LoadersGrouping(data["value"]),
+    )
 
     for cls in (LoaderActionResult, WorkfileActionResult):
         register_json_type(

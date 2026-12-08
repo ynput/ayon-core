@@ -10,6 +10,7 @@ import psutil
 from ayon_core.ipc_communication import IPCClient
 from ayon_core.tools.utils import get_ayon_qt_app
 from ayon_core.tools.loader.ipc_frontend_control import IPCLoaderFrontend
+from ayon_core.tools.browser.ipc_frontend_control import IPCBrowserFrontend
 from ayon_core.tools.workfiles.ipc_frontend_control import (
     IPCWorkfilesFrontend
 )
@@ -75,6 +76,7 @@ class IPCProcess:
         self.app = get_ayon_qt_app()
 
         self.loader_handler = IPCLoaderFrontend(self.com_info)
+        self.browser_handler = IPCBrowserFrontend(self.com_info)
         self.publisher_handler = IPCPublisherFrontend(self.com_info)
         self.workfiles_handler = IPCWorkfilesFrontend(self.com_info)
 

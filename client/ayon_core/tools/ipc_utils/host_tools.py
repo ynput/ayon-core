@@ -25,6 +25,8 @@ from ayon_core.ipc_communication import (
 from .addons import CORE_CHANNELS, register_addons_ipc_handlers
 from .json_types import register_tools_json_types
 
+from ayon_core.tools.browser.ipc_backend_control import IPCBrowserBackend
+from ayon_core.tools.browser.lib import use_legacy_loader
 from ayon_core.tools.loader.ipc_backend_control import IPCLoaderBackend
 from ayon_core.tools.publisher.ipc_backend_control import IPCPublisherBackend
 from ayon_core.tools.workfiles.ipc_backend_control import IPCWorkfilesBackend
@@ -46,6 +48,7 @@ class _IPCConnection:
     server: IPCServer | None = None
     ui_process: subprocess.Popen | None = None
     loader_backend: IPCLoaderBackend | None = None
+    browser_backend: IPCBrowserBackend | None = None
     publisher_backend: IPCPublisherBackend | None = None
     workfiles_backend: IPCWorkfilesBackend | None = None
     # Custom channel handlers, kept to register them on a new server
@@ -178,6 +181,7 @@ def _register_ipc_handlers(server: IPCServer):
     """Register request handlers for IPC server."""
     for backend in (
         _IPCConnection.loader_backend,
+        _IPCConnection.browser_backend,
         _IPCConnection.publisher_backend,
         _IPCConnection.workfiles_backend,
     ):
@@ -279,6 +283,8 @@ class IPCHostTools:
         if host is not None:
             if _IPCConnection.loader_backend is None:
                 _IPCConnection.loader_backend = IPCLoaderBackend(host)
+            if _IPCConnection.browser_backend is None:
+                _IPCConnection.browser_backend = IPCBrowserBackend(host)
             if _IPCConnection.publisher_backend is None:
                 _IPCConnection.publisher_backend = IPCPublisherBackend(host)
             if _IPCConnection.workfiles_backend is None:
@@ -420,12 +426,30 @@ class IPCHostTools:
 
     @classmethod
     def show_loader(cls) -> None:
+        """Show the tool used to load products.
+
+        The Browser is shown unless the legacy loader should be used,
+        the same as in 'HostToolsHelper.get_loader_tool'.
+        """
+        if not use_legacy_loader():
+            cls.show_browser()
+            return
+
         if _IPCConnection.loader_backend is None:
             raise ValueError(
                 "Loader backend is not initialized."
                 " Use 'set_loader_backend' to set it."
             )
         cls.execute("loader", "show")
+
+    @classmethod
+    def show_browser(cls) -> None:
+        if _IPCConnection.browser_backend is None:
+            raise ValueError(
+                "Browser backend is not initialized."
+                " Use 'set_browser_backend' to set it."
+            )
+        cls.execute("browser", "show")
 
     @classmethod
     def show_publisher(cls, tab: PublisherTab = None) -> None:
@@ -450,6 +474,16 @@ class IPCHostTools:
         cls, backend: IPCLoaderBackend | None
     ) -> None:
         _IPCConnection.loader_backend = backend
+        if backend is None:
+            return
+        if _IPCConnection.server is not None:
+            backend.register_ipc_handler(_IPCConnection.server)
+
+    @classmethod
+    def set_browser_backend(
+        cls, backend: IPCBrowserBackend | None
+    ) -> None:
+        _IPCConnection.browser_backend = backend
         if backend is None:
             return
         if _IPCConnection.server is not None:

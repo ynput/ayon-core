@@ -1,29 +1,28 @@
 """Loaded-in-scene column implemented through the Browser extension contract.
 
-Everything the "In Scene" feature needs - the host lookup, container
-querying, representation-to-version resolution and caching - lives here
-rather than being spread across the Browser controller. The controller
-only knows this provider exists; it does not know what a "container" is
-or that "load.finished" is relevant to it - this provider subscribes to
-that event itself, the same way any other Browser event listener would.
+The representation-to-version resolution and caching of the "In Scene"
+feature live here rather than being spread across the Browser controller.
+The controller only lists representation ids of the scene containers; it
+does not know that "load.finished" is relevant to this column - this
+provider subscribes to that event itself, the same way any other Browser
+event listener would.
 
 Only meaningful inside a DCC host: a standalone Browser session has no
 scene to check versions against, so the column and filter are both
-withheld until a host is registered.
+withheld until a host is registered. The containers are listed by the
+Browser controller, so the column works also when the UI runs in another
+process than the host.
 """
 
 from __future__ import annotations
 
 import json
-import uuid
 from dataclasses import dataclass
 from typing import Any
 
 import ayon_api
 
-from ayon_core.host import AbstractHost, ILoadHost
 from ayon_core.lib import CacheItem, Logger
-from ayon_core.pipeline import registered_host
 from ayon_core.ui.components.table_model import FilterEntry, TableColumn
 
 from .columns import (
@@ -86,15 +85,10 @@ class InSceneColumnProvider(BrowserColumnProvider):
     #: provider listens for below.
     lifetime = 15  # seconds
 
-    def __init__(
-        self,
-        host: AbstractHost | None = None,
-        loader_controller: Any | None = None,
-    ) -> None:
-        # `None` defers to `registered_host()` on every lookup, so a host
-        # registered after this provider is constructed is still picked
-        # up - the same pattern `SceneInventoryController` uses.
-        self._host = host
+    def __init__(self, loader_controller: Any) -> None:
+        # The controller lists the scene containers, it may be a proxy of
+        #   a controller running in the host process.
+        self._controller = loader_controller
         self._loaded_ids_cache = CacheItem(
             default_factory=_LoadedIds, lifetime=self.lifetime
         )
@@ -104,10 +98,9 @@ class InSceneColumnProvider(BrowserColumnProvider):
         # the controller pushing an "invalidate everything" call into
         # every provider - keeps this provider the only place that knows
         # a fresh Load means its cached scene state is stale.
-        if loader_controller is not None:
-            loader_controller.register_event_callback(
-                "load.finished", self._on_load_finished
-            )
+        loader_controller.register_event_callback(
+            "load.finished", self._on_load_finished
+        )
 
     def get_columns(
         self,
@@ -148,10 +141,9 @@ class InSceneColumnProvider(BrowserColumnProvider):
         # is visible or the filter is active, so the loaded-ids lookup
         # (a host + server round trip on a cache miss) is skipped
         # whenever nobody is looking at this data.
-        host = self._get_host()
-        if host is None:
+        if not self._is_enabled():
             return
-        loaded = self._get_loaded_ids(host, context.project_name)
+        loaded = self._get_loaded_ids(context.project_name)
         supported_entity_types = {"Product", "Version"}
         for row in rows:
             if row.get("entityType") not in supported_entity_types:
@@ -181,22 +173,12 @@ class InSceneColumnProvider(BrowserColumnProvider):
             self._loaded_ids_cache.set_invalid()
 
     def _is_enabled(self) -> bool:
-        return self._get_host() is not None
+        return self._controller.is_loaded_products_supported()
 
-    def _get_host(self) -> AbstractHost | None:
-        if self._host is not None:
-            return self._host
-        return registered_host()
-
-    def _get_loaded_ids(
-        self,
-        host: AbstractHost,
-        project_name: str | None,
-    ) -> _LoadedIds:
+    def _get_loaded_ids(self, project_name: str | None) -> _LoadedIds:
         """Return version and product ids represented by loaded containers.
 
         Args:
-            host: The registered host to query containers from.
             project_name: The project name the browser is viewing. Not
               necessarily the current context's project.
         """
@@ -215,27 +197,12 @@ class InSceneColumnProvider(BrowserColumnProvider):
             return self._loaded_ids_cache.get_data()
 
         try:
-            if isinstance(host, ILoadHost):
-                containers = host.get_containers()
-            else:
-                containers = host.ls()
+            repre_ids = self._controller.get_loaded_representation_ids(
+                project_name
+            )
         except Exception:
             log.error("Failed to collect loaded versions.", exc_info=True)
-            containers = []
-
-        repre_ids = set()
-        for container in containers:
-            repre_id = container.get("representation")
-            if not repre_id or not self._is_uuid(repre_id):
-                continue
-
-            # Skip representations from a project other than the one Browser
-            # is viewing
-            repre_project = container.get("project_name")
-            if repre_project and repre_project != project_name:
-                continue
-
-            repre_ids.add(repre_id)
+            repre_ids = set()
 
         repre_ids = frozenset(repre_ids)
         if repre_ids == self._last_repre_ids:
@@ -263,14 +230,6 @@ class InSceneColumnProvider(BrowserColumnProvider):
         self._last_repre_ids = repre_ids
         self._loaded_ids_cache.update_data(loaded)
         return self._loaded_ids_cache.get_data()
-
-    @staticmethod
-    def _is_uuid(value: Any) -> bool:
-        try:
-            uuid.UUID(value)
-        except (ValueError, TypeError, AttributeError):
-            return False
-        return True
 
     @staticmethod
     def _resolve_via_representation_filter(
