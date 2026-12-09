@@ -63,6 +63,30 @@ def test_context_labels_overridden(qapp, items, expected):
         assert "/shots/sh010" in widget._folder_label.toolTip()
 
 
+def test_context_labels_follow_applied_folder_change(qapp):
+    widget = _make_widget("/shots/sh010", "comp")
+    controller = widget._controller
+    controller.get_product_name.return_value = "modelMain"
+    folder_widget = widget.folder_value_widget
+    widget.set_current_instances([_item("/shots/sh010", "comp")])
+
+    # Changes made by the widget itself do not trigger value change event
+    for folder_path, expected in (
+        ("/shots/sh020", "1"),
+        ("/shots/sh010", ""),
+    ):
+        folder_widget.has_value_changed = lambda: True
+        folder_widget.get_selected_items = lambda: [folder_path]
+        folder_widget.confirm_value = lambda: None
+        controller.get_instance_items_by_id.return_value = {
+            "1": _item(folder_path, "comp")
+        }
+
+        widget._apply_changes()
+
+        assert (widget._folder_label.property("overridden") or "") == expected
+
+
 def test_no_highlight_without_current_context(qapp):
     # e.g. Tray Publisher has no current folder
     widget = _make_widget(None, None)

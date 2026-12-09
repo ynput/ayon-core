@@ -831,6 +831,7 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
 
         self._controller.set_instances_context_info(changes_by_id)
         self._refresh_items()
+        self._update_context_labels()
 
     def _has_pending_changes(self) -> bool:
         return (
@@ -961,20 +962,17 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
 
         self.folder_value_widget.setToolTip(folder_tooltip)
         self.task_value_widget.setToolTip(task_tooltip)
-        self._update_context_labels(editable, folder_task_combinations)
+        self._update_context_labels()
 
-    def _update_context_labels(
-        self,
-        editable: bool,
-        folder_task_combinations: list[tuple[str, str]],
-    ) -> None:
+    def _update_context_labels(self) -> None:
         """Highlight folder and task that differ from the current context.
 
         Only hosts with a current context have something to compare to,
         e.g. Tray Publisher has no current folder.
         """
+        items = self._current_instances_by_id.values()
         current_folder_path = None
-        if editable:
+        if items:
             current_folder_path = self._controller.get_current_folder_path()
 
         folder_overridden = task_overridden = False
@@ -982,12 +980,10 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
         if current_folder_path:
             current_task_name = self._controller.get_current_task_name() or ""
             folder_overridden = any(
-                folder_path != current_folder_path
-                for folder_path, _ in folder_task_combinations
+                item.folder_path != current_folder_path for item in items
             )
             task_overridden = any(
-                task_name != current_task_name
-                for _, task_name in folder_task_combinations
+                (item.task_name or "") != current_task_name for item in items
             )
             if folder_overridden:
                 folder_tooltip = (
