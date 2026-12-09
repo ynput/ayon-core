@@ -1014,6 +1014,47 @@
                 }
             }
         },
+        "AYEmptyPlaceholder": {
+            "default-variant": "default",
+            "variants": {
+                "default": {
+                    "spacing": 24,
+                    "icon-size": 64,
+                    "icon-padding": 8,
+                    "icon-background-color": "--md-sys-color-secondary-container-dark",
+                    "icon-color": "--md-sys-color-on-secondary-container-dark",
+                    "font-size": 22,
+                    "color": "--md-sys-color-on-surface-dark"
+                },
+                "compact": {
+                    "spacing": 12,
+                    "icon-size": 32,
+                    "icon-padding": 8,
+                    "icon-background-color": "--md-sys-color-secondary-container-dark",
+                    "icon-color": "--md-sys-color-on-secondary-container-dark",
+                    "font-size": 16,
+                    "color": "--md-sys-color-on-surface-dark"
+                },
+                "muted": {
+                    "spacing": 24,
+                    "icon-size": 64,
+                    "icon-padding": 8,
+                    "icon-background-color": "transparent",
+                    "icon-color": "--md-sys-color-outline-dark",
+                    "font-size": 22,
+                    "color": "--md-sys-color-outline-dark"
+                },
+                "compact-muted": {
+                    "spacing": 12,
+                    "icon-size": 32,
+                    "icon-padding": 8,
+                    "icon-background-color": "transparent",
+                    "icon-color": "--md-sys-color-outline-dark",
+                    "font-size": 16,
+                    "color": "--md-sys-color-outline-dark"
+                }
+            }
+        },
         "AYHeaderView": {
             "default-variant": "default",
             "variants": {
