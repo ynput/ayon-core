@@ -103,6 +103,13 @@ class AYHeaderView(StyleMixin, QHeaderView):
         """
         self._pinned_keys = set(keys)
 
+    def _is_last_visible_section(self, logical_index: int) -> bool:
+        for visual_index in range(self.count() - 1, -1, -1):
+            visible_index = self.logicalIndex(visual_index)
+            if not self.isSectionHidden(visible_index):
+                return visible_index == logical_index
+        return False
+
     def paintSection(
         self,
         painter: QPainter,
@@ -132,15 +139,17 @@ class AYHeaderView(StyleMixin, QHeaderView):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setClipRect(rect)
 
-        # Draw cell background and the column separator on its right edge
+        # Draw cell background and the column separator on its right edge,
+        #   the last column has no column to separate from
         painter.fillRect(rect, option.bg_color)
-        painter.fillRect(
-            rect.right() + 1 - option.border_width,
-            rect.top(),
-            option.border_width,
-            rect.height(),
-            option.border_color,
-        )
+        if not self._is_last_visible_section(logical_index):
+            painter.fillRect(
+                rect.right() + 1 - option.border_width,
+                rect.top(),
+                option.border_width,
+                rect.height(),
+                option.border_color,
+            )
 
         # Label text
         font = self.font()
