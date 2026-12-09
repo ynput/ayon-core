@@ -330,6 +330,11 @@ def create_skeleton_instance(
         "colorspace": data.get("colorspace"),
         "hasExplicitFrames": data.get("hasExplicitFrames", False),
         "reuseLastVersion": data.get("reuseLastVersion", False),
+        # Extra burnin data collected in the host (e.g. camera focal
+        # length). Burnins are created by the farm publish job.
+        "burninDataMembers": copy.deepcopy(
+            data.get("burninDataMembers") or {}
+        ),
     }
 
     # Pass on the OCIO metadata of what the source display and view are
