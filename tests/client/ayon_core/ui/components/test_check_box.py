@@ -1,4 +1,4 @@
-"""Visual regression tests for AYCheckBox."""
+"""Visual regression and behavioral tests for AYCheckBox."""
 
 from __future__ import annotations
 
@@ -44,3 +44,21 @@ class CheckBoxTest(WidgetTest):
 
     def steps(self):
         return [self.check_all, self.uncheck_all]
+
+
+def test_paints_state_set_with_blocked_signals(qtbot):
+    """Toggle shows the check state even when 'toggled' was blocked."""
+    expected = AYCheckBox()
+    qtbot.addWidget(expected)
+    expected.setChecked(True)
+    expected.show()
+
+    checkbox = AYCheckBox()
+    qtbot.addWidget(checkbox)
+    checkbox.show()
+    checkbox.blockSignals(True)
+    checkbox.setChecked(True)
+    checkbox.blockSignals(False)
+
+    assert checkbox.size() == expected.size()
+    assert checkbox.grab().toImage() == expected.grab().toImage()

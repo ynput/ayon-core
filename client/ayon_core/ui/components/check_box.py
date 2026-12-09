@@ -109,6 +109,10 @@ class AYCheckBox(StyleMixin, QCheckBox):
         Args:
             arg__1: The paint event delivered by Qt.
         """
+        if not self.is_animating():
+            # 'toggled' is not emitted while signals are blocked.
+            self._toggle_progress = 1.0 if self.isChecked() else 0.0
+
         p = QPainter(self)
         p.setFont(self.font())
 
