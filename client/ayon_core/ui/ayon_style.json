@@ -953,7 +953,7 @@
                     "item-height": 28,
                     "item-padding": [
                         1,
-                        2
+                        4
                     ],
                     "row-radius": 4,
                     "row-margin": [
