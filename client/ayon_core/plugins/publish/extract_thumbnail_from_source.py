@@ -169,7 +169,9 @@ class ExtractThumbnailFromSource(pyblish.api.InstancePlugin):
                 "oiiotool", src_path, review_layers
             )
         except Exception:
-            self.log.warning("Failed to get resolution args for OIIO.")
+            self.log.debug(
+                "Failed to get resolution args for OIIO.", exc_info=True
+            )
             return False
 
         oiio_cmd = get_oiio_tool_args("oiiotool", "-a", src_path)
@@ -186,7 +188,7 @@ class ExtractThumbnailFromSource(pyblish.api.InstancePlugin):
             run_subprocess(oiio_cmd, logger=self.log)
             return True
         except Exception:
-            self.log.warning(
+            self.log.debug(
                 "Failed to create thumbnail using oiiotool",
                 exc_info=True
             )
@@ -203,7 +205,9 @@ class ExtractThumbnailFromSource(pyblish.api.InstancePlugin):
                 "ffmpeg", src_path, review_layers
             )
         except Exception:
-            self.log.warning("Failed to get resolution args for ffmpeg.")
+            self.log.debug(
+                "Failed to get resolution args for ffmpeg.", exc_info=True
+            )
             return False
 
         max_int = str(2147483647)
@@ -226,7 +230,7 @@ class ExtractThumbnailFromSource(pyblish.api.InstancePlugin):
             run_subprocess(ffmpeg_cmd, logger=self.log)
             return True
         except Exception:
-            self.log.warning(
+            self.log.debug(
                 "Failed to create thumbnail using ffmpeg",
                 exc_info=True
             )
