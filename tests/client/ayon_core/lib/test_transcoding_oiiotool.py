@@ -1,7 +1,7 @@
 """Tests of 'ayon_core.lib.transcoding' using real oiiotool.
 
-Skipped when no oiiotool is found in 'AYON_OIIO_PATHS' or in the local
-'ayon_third_party' addon resources.
+Skipped when no oiiotool with '--parallel-frames' support is found in
+'AYON_OIIO_PATHS', the local 'ayon_third_party' addon resources or 'PATH'.
 """
 from __future__ import annotations
 
@@ -11,27 +11,35 @@ import subprocess
 
 import pytest
 
-from ayon_core.lib import vendor_bin_utils
+from ayon_core.lib import get_addons_resources_dir, vendor_bin_utils
 from ayon_core.lib.transcoding import convert_input_paths_for_ffmpeg
 
 
-def _find_oiiotool() -> str | None:
-    for path in (os.getenv("AYON_OIIO_PATHS") or "").split(os.pathsep):
-        if path and os.path.isfile(path):
-            return path
-    pattern = os.path.join(
-        os.getenv("LOCALAPPDATA") or "",
-        "Ynput", "AYON", "addons_resources", "ayon_third_party",
-        "oiio_*", "**", "oiiotool.exe",
-    )
-    for path in sorted(glob.glob(pattern, recursive=True)):
-        # oiiotool 2.x builds do not know '--parallel-frames'
+def _supports_parallel_frames(path: str) -> bool:
+    # oiiotool 2.x builds do not know '--parallel-frames'
+    try:
         output = subprocess.run(
             [path, "--help"], capture_output=True, text=True
         ).stdout
-        if "parallel-frames" in output:
-            return path
-    return None
+    except OSError:
+        return False
+    return "parallel-frames" in output
+
+
+def _find_oiiotool() -> str | None:
+    paths = (os.getenv("AYON_OIIO_PATHS") or "").split(os.pathsep)
+    pattern = os.path.join(
+        get_addons_resources_dir("ayon_third_party"),
+        "oiio_*", "**", "oiiotool*",
+    )
+    paths.extend(sorted({
+        os.path.dirname(path) for path in glob.glob(pattern, recursive=True)
+    }))
+    # A bare tool name is looked up in 'PATH'
+    paths.append("oiiotool")
+    return vendor_bin_utils.find_tool_in_custom_paths(
+        paths, "oiiotool", _supports_parallel_frames
+    )
 
 
 @pytest.fixture
