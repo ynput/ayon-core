@@ -582,12 +582,12 @@ class EventSystem:
         ))
         for callback in callbacks:
             callback.process_event(event)
-            if (
-                not callback.is_ref_valid
-                # Nested event could already remove the callback
-                and callback in self._registered_callbacks
-            ):
-                self._registered_callbacks.remove(callback)
+            if not callback.is_ref_valid:
+                try:
+                    self._registered_callbacks.remove(callback)
+                except ValueError:
+                    # Nested event could already remove the callback
+                    pass
 
 
 class QueuedEventSystem(EventSystem):
