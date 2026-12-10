@@ -132,18 +132,25 @@ def _create_view(qtbot, products, extra_containers=()):
     return controller, view
 
 
-def _trigger_menu_action(view, label):
+def _get_menu_actions(view):
     # Same as a click on the first row followed by 'Ctrl+A'
     view.setCurrentIndex(view.model().index(0, 0))
     view.selectAll()
     indexes, active_index = view._get_selected_indexes()
     all_indexes = view._extend_to_children(indexes)
     menu = view._build_item_menu(all_indexes, active_index)
-    for action in menu.actions():
-        if action.text() == label:
-            action.trigger()
-            return
-    raise AssertionError(f"Action '{label}' not found in menu")
+    return {
+        action.text(): action
+        for action in menu.actions()
+        if action.text()
+    }
+
+
+def _trigger_menu_action(view, label):
+    action = _get_menu_actions(view).get(label)
+    if action is None:
+        raise AssertionError(f"Action '{label}' not found in menu")
+    action.trigger()
 
 
 @pytest.fixture
@@ -221,3 +228,244 @@ def test_update_to_latest_skips_not_found_containers(
     _trigger_menu_action(view, "Update to latest")
 
     assert update_calls == [("chair_CON", -1)]
+
+
+def _product(name, loaded_version, hero=True, version_locked=False):
+    """Product with versions 1 and 2 and optionally hero version of 2.
+
+    Args:
+        name (str): Product name, used also for container object name.
+        loaded_version (int): Loaded version, '-2' for the hero version.
+        hero (bool): Product has a hero version.
+        version_locked (bool): Container is version locked.
+
+    """
+    product_id = _uid()
+    versions = [(1, False), (2, True)]
+    if hero:
+        versions.append((-2, True))
+    version_items = {}
+    for version, is_latest in versions:
+        version_item = VersionItem(
+            _uid(), product_id, version, "", is_latest, False
+        )
+        version_items[version_item.version_id] = version_item
+    loaded_version_item = next(
+        version_item
+        for version_item in version_items.values()
+        if version_item.version == loaded_version
+    )
+    repre_id = _uid()
+    repre_info = RepresentationInfo(
+        folder_id=_uid(),
+        folder_path=f"/assets/{name}",
+        product_id=product_id,
+        product_name=name,
+        product_type="model",
+        product_type_icon=None,
+        product_group=None,
+        version_id=loaded_version_item.version_id,
+        representation_name="abc",
+    )
+    container = {
+        "representation": repre_id,
+        "loader": "FakeLoader",
+        "namespace": f"{name}_01",
+        "objectName": f"{name}_CON",
+        "version_locked": version_locked,
+    }
+    return container, repre_id, repre_info, product_id, version_items
+
+
+def _missing_container():
+    """Container of a removed representation ("NOT FOUND")."""
+    return {
+        "representation": _uid(),
+        "loader": "FakeLoader",
+        "namespace": "missing_01",
+        "objectName": "missing_CON",
+    }
+
+
+def _get_enabled_by_label(view, labels):
+    actions = _get_menu_actions(view)
+    return {
+        label: actions[label].isEnabled()
+        for label in labels
+        if label in actions
+    }
+
+
+VERSION_ACTION_LABELS = (
+    "Switch to versioned",
+    "Update to latest",
+    "Change to hero",
+    "Set version",
+    "Version up",
+    "Version down",
+)
+
+
+def test_menu_disables_actions_without_items_to_process(qtbot):
+    """Actions which have nothing to process are disabled.
+
+    Item on the latest version (and a "NOT FOUND" item) can't be updated
+    to latest or one version up.
+    """
+    _controller, view = _create_view(
+        qtbot,
+        [_product("chair", 2, hero=False)],
+        extra_containers=[_missing_container()],
+    )
+
+    assert _get_enabled_by_label(view, VERSION_ACTION_LABELS) == {
+        "Update to latest": False,
+        "Set version": True,
+        "Version up": False,
+        "Version down": True,
+    }
+
+
+def test_menu_hero_actions_without_items_to_process(qtbot):
+    """'Change to hero' is disabled if all items are on hero version."""
+    _controller, view = _create_view(qtbot, [_product("chair", -2)])
+
+    assert _get_enabled_by_label(view, VERSION_ACTION_LABELS) == {
+        "Switch to versioned": True,
+        "Update to latest": True,
+        "Change to hero": False,
+        "Set version": True,
+        "Version up": False,
+        "Version down": True,
+    }
+
+
+def test_menu_disables_version_actions_of_locked_items(qtbot):
+    """Version locked items are never updated."""
+    _controller, view = _create_view(
+        qtbot, [_product("chair", 1, version_locked=True)]
+    )
+
+    actions = _get_menu_actions(view)
+
+    assert _get_enabled_by_label(view, VERSION_ACTION_LABELS) == {
+        "Update to latest": False,
+        "Change to hero": False,
+        "Set version": False,
+        "Version up": False,
+        "Version down": False,
+    }
+    assert actions["Switch Folder"].isEnabled()
+    assert actions["Remove items"].isEnabled()
+
+
+def test_menu_of_not_found_items_has_only_remove(qtbot):
+    """Only "NOT FOUND" items selected can only be removed."""
+    _controller, view = _create_view(
+        qtbot, [], extra_containers=[_missing_container()]
+    )
+
+    actions = _get_menu_actions(view)
+
+    assert _get_enabled_by_label(view, VERSION_ACTION_LABELS) == {}
+    assert "Switch Folder" not in actions
+    assert actions["Remove items"].isEnabled()
+
+
+def test_disabled_actions_explain_why_in_tooltip(qtbot):
+    """Tooltip of a disabled action lists why the items are skipped."""
+    _controller, view = _create_view(
+        qtbot,
+        [
+            _product("chair", 2),
+            _product("lamp", 2),
+            _product("table", 1, version_locked=True),
+        ],
+        extra_containers=[_missing_container()],
+    )
+
+    tooltips = {
+        label: action.toolTip()
+        for label, action in _get_menu_actions(view).items()
+        if not action.isEnabled()
+    }
+
+    expected_tooltip = (
+        "Nothing to update:\n"
+        "• 2 items already on the latest version\n"
+        "• 1 item not found\n"
+        "• 1 item version locked"
+    )
+    assert tooltips == {
+        "Update to latest": expected_tooltip,
+        "Version up": expected_tooltip,
+    }
+
+
+def test_disabled_action_tooltip_is_shown_on_hover(qtbot):
+    """Menu shows tooltip of a disabled action under the cursor."""
+    from qtpy import QtCore, QtGui, QtWidgets
+
+    _controller, view = _create_view(
+        qtbot, [_product("chair", 1, version_locked=True)]
+    )
+    action = _get_menu_actions(view)["Set version"]
+    menu = action.parent()
+    with qtbot.waitExposed(menu):
+        menu.popup(QtCore.QPoint(0, 0))
+
+    pos = menu.actionGeometry(action).center()
+    event = QtGui.QHelpEvent(
+        QtCore.QEvent.ToolTip, pos, menu.mapToGlobal(pos)
+    )
+    QtWidgets.QApplication.sendEvent(menu, event)
+
+    assert not action.isEnabled()
+    assert QtWidgets.QToolTip.text() == (
+        "Nothing to update:\n• 1 item version locked"
+    )
+    menu.close()
+
+
+def test_update_to_latest_skips_up_to_date_containers(qtbot, update_calls):
+    """'Update to latest' should not reload items already on latest."""
+    _controller, view = _create_view(
+        qtbot, [_product("chair", 1), _product("table", 2)]
+    )
+
+    _trigger_menu_action(view, "Update to latest")
+
+    assert update_calls == [("chair_CON", -1)]
+
+
+def test_change_to_hero_skips_hero_containers(qtbot, update_calls):
+    """'Change to hero' should not reload items already on hero."""
+    _controller, view = _create_view(
+        qtbot, [_product("chair", 1), _product("table", -2)]
+    )
+
+    _trigger_menu_action(view, "Change to hero")
+
+    assert [name for name, _version in update_calls] == ["chair_CON"]
+
+
+def test_switch_to_versioned_skips_not_found_containers(
+    qtbot, update_calls
+):
+    """'Switch to versioned' updates each hero item once.
+
+    "NOT FOUND" items and items which are not on hero version are skipped.
+    """
+    _controller, view = _create_view(
+        qtbot,
+        [
+            _product("chair", -2),
+            _product("table", -2),
+            _product("lamp", 1),
+        ],
+        extra_containers=[_missing_container()],
+    )
+
+    _trigger_menu_action(view, "Switch to versioned")
+
+    assert sorted(update_calls) == [("chair_CON", 2), ("table_CON", 2)]

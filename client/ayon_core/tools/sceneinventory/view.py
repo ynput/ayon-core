@@ -46,6 +46,44 @@ VERSION_LATEST_SHORTCUT = "Ctrl+Shift+Up"
 log = Logger.get_logger("SceneInventory")
 
 
+def _get_stepped_version(version_item, version_items_by_id, step):
+    """Get version to update to when stepping from current version.
+
+    Versions that do not exist are skipped, so stepping always ends up
+    on the closest existing version. Hero version is stepped from the
+    version it represents.
+
+    Args:
+        version_item (VersionItem): Current version.
+        version_items_by_id (dict[str, VersionItem]): All versions of
+            the product.
+        step (Optional[int]): Positive number to go to next version,
+            negative number to go to previous version. Use 'None' to
+            update to latest version.
+
+    Returns:
+        Optional[int]: Version to update to, '-1' for latest version or
+            'None' if there is no version to update to.
+
+    """
+    if step is None:
+        if version_item.is_hero or not version_item.is_latest:
+            return -1
+        return None
+
+    current_version = abs(version_item.version)
+    versions = sorted(
+        item.version
+        for item in version_items_by_id.values()
+        if not item.is_hero
+    )
+    if step > 0:
+        return next((v for v in versions if v > current_version), None)
+    return next(
+        (v for v in reversed(versions) if v < current_version), None
+    )
+
+
 class SceneInventoryView(QtWidgets.QTreeView):
     data_changed = QtCore.Signal()
     hierarchy_view_changed = QtCore.Signal(bool)
@@ -267,28 +305,9 @@ class SceneInventoryView(QtWidgets.QTreeView):
             if version_item is None:
                 continue
 
-            if step is None:
-                if version_item.is_hero or not version_item.is_latest:
-                    update_item_ids.append(item_id)
-                    update_versions.append(-1)
-                continue
-
-            # Hero version is stepped from the version it represents
-            current_version = abs(version_item.version)
-            versions = sorted(
-                item.version
-                for item in version_items_by_id.values()
-                if not item.is_hero
+            new_version = _get_stepped_version(
+                version_item, version_items_by_id, step
             )
-            if step > 0:
-                new_version = next(
-                    (v for v in versions if v > current_version), None
-                )
-            else:
-                new_version = next(
-                    (v for v in reversed(versions) if v < current_version),
-                    None
-                )
             if new_version is None:
                 continue
 
@@ -387,7 +406,6 @@ class SceneInventoryView(QtWidgets.QTreeView):
 
         repre_info_by_project = {}
         repre_ids_by_project_name = {}
-        version_ids_by_project = {}
         product_ids_by_project = {}
         for project_name, repre_ids in repre_ids_by_project.items():
             repres_info = self._controller.get_representation_info_items(
@@ -396,17 +414,14 @@ class SceneInventoryView(QtWidgets.QTreeView):
 
             repre_info_by_project[project_name] = repres_info
             repre_ids = set()
-            version_ids = set()
             product_ids = set()
             for repre_id, repre_info in repres_info.items():
                 if not repre_info.is_valid:
                     continue
                 repre_ids.add(repre_id)
-                version_ids.add(repre_info.version_id)
                 product_ids.add(repre_info.product_id)
 
             repre_ids_by_project_name[project_name] = repre_ids
-            version_ids_by_project[project_name] = version_ids
             product_ids_by_project[project_name] = product_ids
 
         # Exclude items that are "NOT FOUND" since setting versions, updating
@@ -438,44 +453,116 @@ class SceneInventoryView(QtWidgets.QTreeView):
             for project_name, product_ids in product_ids_by_project.items()
         }
 
-        has_outdated = False
+        # Collect items each action would process. Actions are shown only
+        #   when relevant for the selection (e.g. 'Change to hero' only when
+        #   a hero version exists) and are disabled when there is nothing
+        #   for them to process (e.g. all items are on the latest version).
+        # Count why items are skipped by each action, the reasons are shown
+        #   in tooltip of disabled actions.
         has_loaded_hero_versions = False
         has_available_hero_version = False
-        has_outdated_approved = False
-        last_version_by_product_id = {}
-        for project_name, version_items_by_product_id in (
-            version_items_by_project.items()
-        ):
-            version_ids = version_ids_by_project[project_name]
-            for product_id, version_items_by_id in (
-                version_items_by_product_id.items()
-            ):
-                _has_outdated_approved = False
-                _last_approved_version_item = None
-                for version_item in version_items_by_id.values():
-                    if version_item.is_hero:
-                        has_available_hero_version = True
+        has_approved_version = False
+        set_version_item_ids = []
+        switch_to_versioned_item_ids = []
+        change_to_hero_item_ids = []
+        approved_version_by_item_id = {}
+        # Action key, version step and reason to skip an item
+        version_steps = (
+            ("latest", None, "already on the latest version"),
+            ("version_up", 1, "already on the latest version"),
+            ("version_down", -1, "already on the first version"),
+        )
+        step_item_ids = {action_key: [] for action_key, _, _ in version_steps}
+        # Reasons why items are skipped by all actions
+        common_skip_reasons = collections.Counter()
+        not_found_count = len(container_items_by_id) - len(filtered_items)
+        if not_found_count:
+            common_skip_reasons["not found"] = not_found_count
+        skip_reasons_by_action = collections.defaultdict(
+            collections.Counter
+        )
+        for container_item in filtered_items:
+            project_name = container_item.project_name
+            repre_info = repre_info_by_project[project_name][
+                container_item.representation_id
+            ]
+            version_items_by_id = version_items_by_project[project_name].get(
+                repre_info.product_id, {}
+            )
+            version_item = version_items_by_id.get(repre_info.version_id)
+            if version_item is None:
+                common_skip_reasons["not found"] += 1
+                continue
 
-                    elif version_item.is_last_approved:
-                        _last_approved_version_item = version_item
-                        _has_outdated_approved = True
+            hero_version_item = None
+            last_approved_version_item = None
+            for _version_item in version_items_by_id.values():
+                if _version_item.is_hero:
+                    hero_version_item = _version_item
+                elif _version_item.is_last_approved:
+                    last_approved_version_item = _version_item
 
-                    if version_item.version_id not in version_ids:
-                        continue
+            if version_item.is_hero:
+                has_loaded_hero_versions = True
+            if hero_version_item is not None:
+                has_available_hero_version = True
+            if last_approved_version_item is not None:
+                has_approved_version = True
 
-                    if version_item.is_hero:
-                        has_loaded_hero_versions = True
-                    elif not version_item.is_latest:
-                        has_outdated = True
+            # Version locked containers are skipped on update
+            if container_item.version_locked:
+                common_skip_reasons["version locked"] += 1
+                continue
 
-                if (
-                    _has_outdated_approved
-                    and _last_approved_version_item is not None
+            item_id = container_item.item_id
+            set_version_item_ids.append(item_id)
+
+            switch_skip_reasons = skip_reasons_by_action["switch_versioned"]
+            hero_skip_reasons = skip_reasons_by_action["change_to_hero"]
+            if version_item.is_hero:
+                hero_skip_reasons["already on the hero version"] += 1
+                # Versioned item of the hero version must exist
+                version = abs(version_item.version)
+                if any(
+                    _version_item.version == version
+                    for _version_item in version_items_by_id.values()
                 ):
-                    last_version_by_product_id[product_id] = (
-                        _last_approved_version_item
-                    )
-                    has_outdated_approved = True
+                    switch_to_versioned_item_ids.append(item_id)
+                else:
+                    switch_skip_reasons[
+                        "on a hero version without a matching version"
+                    ] += 1
+
+            else:
+                switch_skip_reasons["not on a hero version"] += 1
+                if hero_version_item is not None:
+                    change_to_hero_item_ids.append(item_id)
+                else:
+                    hero_skip_reasons["without a hero version"] += 1
+
+            approved_skip_reasons = skip_reasons_by_action["last_approved"]
+            if last_approved_version_item is None:
+                approved_skip_reasons["without an approved version"] += 1
+            elif (
+                last_approved_version_item.version_id
+                == version_item.version_id
+            ):
+                approved_skip_reasons[
+                    "already on the last approved version"
+                ] += 1
+            else:
+                approved_version_by_item_id[item_id] = (
+                    last_approved_version_item.version
+                )
+
+            for action_key, step, skip_reason in version_steps:
+                new_version = _get_stepped_version(
+                    version_item, version_items_by_id, step
+                )
+                if new_version is None:
+                    skip_reasons_by_action[action_key][skip_reason] += 1
+                else:
+                    step_item_ids[action_key].append(item_id)
 
         switch_to_versioned = None
         if has_loaded_hero_versions:
@@ -489,31 +576,13 @@ class SceneInventoryView(QtWidgets.QTreeView):
                 menu
             )
             switch_to_versioned.triggered.connect(
-                lambda: self._on_switch_to_versioned(item_ids)
+                lambda: self._on_switch_to_versioned(
+                    switch_to_versioned_item_ids
+                )
             )
 
         update_to_last_approved_action = None
-        approved_version_by_item_id = {}
-        if has_outdated_approved:
-            for container_item in container_items_by_id.values():
-                project_name = container_item.project_name
-                repre_id = container_item.representation_id
-                repre_info = repre_info_by_project[project_name][repre_id]
-                if not repre_info or not repre_info.is_valid:
-                    continue
-                version_item = last_version_by_product_id.get(
-                    repre_info.product_id
-                )
-                if (
-                    version_item is None
-                    or version_item.version_id == repre_info.version_id
-                ):
-                    continue
-                approved_version_by_item_id[container_item.item_id] = (
-                    version_item.version
-                )
-
-        if approved_version_by_item_id:
+        if has_approved_version:
             update_icon = qtawesome.icon(
                 "fa.angle-double-up",
                 color="#00f0b4"
@@ -529,29 +598,23 @@ class SceneInventoryView(QtWidgets.QTreeView):
                 )
             )
 
-        update_to_latest_action = None
-        if has_outdated or has_loaded_hero_versions:
-            update_icon = qtawesome.icon(
-                "fa.angle-double-up",
-                color=DEFAULT_COLOR
+        update_icon = qtawesome.icon(
+            "fa.angle-double-up",
+            color=DEFAULT_COLOR
+        )
+        update_to_latest_action = QtWidgets.QAction(
+            update_icon,
+            "Update to latest",
+            menu
+        )
+        update_to_latest_action.triggered.connect(
+            lambda: self._update_containers_to_version(
+                step_item_ids["latest"], version=-1
             )
-            update_to_latest_action = QtWidgets.QAction(
-                update_icon,
-                "Update to latest",
-                menu
-            )
-            valid_item_ids = [
-                container_item.item_id
-                for container_item in filtered_items
-            ]
-            update_to_latest_action.triggered.connect(
-                lambda: self._update_containers_to_version(
-                    valid_item_ids, version=-1
-                )
-            )
-            self._set_action_shortcut_hint(
-                update_to_latest_action, VERSION_LATEST_SHORTCUT
-            )
+        )
+        self._set_action_shortcut_hint(
+            update_to_latest_action, VERSION_LATEST_SHORTCUT
+        )
 
         change_to_hero = None
         if has_available_hero_version:
@@ -567,7 +630,7 @@ class SceneInventoryView(QtWidgets.QTreeView):
             )
             change_to_hero.triggered.connect(
                 lambda: self._update_containers_to_version(
-                    item_ids, version=HeroVersionType(-1)
+                    change_to_hero_item_ids, version=HeroVersionType(-1)
                 )
             )
 
@@ -593,7 +656,9 @@ class SceneInventoryView(QtWidgets.QTreeView):
             menu
         )
         version_up_action.triggered.connect(
-            lambda: self._step_containers_version(item_ids, 1)
+            lambda: self._step_containers_version(
+                step_item_ids["version_up"], 1
+            )
         )
         self._set_action_shortcut_hint(
             version_up_action, VERSION_UP_SHORTCUT
@@ -604,7 +669,9 @@ class SceneInventoryView(QtWidgets.QTreeView):
             menu
         )
         version_down_action.triggered.connect(
-            lambda: self._step_containers_version(item_ids, -1)
+            lambda: self._step_containers_version(
+                step_item_ids["version_down"], -1
+            )
         )
         self._set_action_shortcut_hint(
             version_down_action, VERSION_DOWN_SHORTCUT
@@ -621,22 +688,48 @@ class SceneInventoryView(QtWidgets.QTreeView):
             lambda: self._show_switch_dialog(item_ids))
 
         # add the actions
+        def add_item_action(action, item_ids, action_key):
+            skip_reasons = collections.Counter(
+                skip_reasons_by_action[action_key]
+            )
+            skip_reasons.update(common_skip_reasons)
+            self._add_item_action(menu, action, item_ids, skip_reasons)
+
         if switch_to_versioned:
-            menu.addAction(switch_to_versioned)
+            add_item_action(
+                switch_to_versioned,
+                switch_to_versioned_item_ids,
+                "switch_versioned",
+            )
 
         if update_to_last_approved_action:
-            menu.addAction(update_to_last_approved_action)
+            add_item_action(
+                update_to_last_approved_action,
+                approved_version_by_item_id,
+                "last_approved",
+            )
 
-        if update_to_latest_action:
-            menu.addAction(update_to_latest_action)
+        add_item_action(
+            update_to_latest_action, step_item_ids["latest"], "latest"
+        )
 
         if change_to_hero:
-            menu.addAction(change_to_hero)
+            add_item_action(
+                change_to_hero, change_to_hero_item_ids, "change_to_hero"
+            )
 
         if set_version_action is not None:
-            menu.addAction(set_version_action)
-        menu.addAction(version_up_action)
-        menu.addAction(version_down_action)
+            add_item_action(
+                set_version_action, set_version_item_ids, "set_version"
+            )
+        add_item_action(
+            version_up_action, step_item_ids["version_up"], "version_up"
+        )
+        add_item_action(
+            version_down_action,
+            step_item_ids["version_down"],
+            "version_down",
+        )
         menu.addAction(switch_folder_action)
 
         menu.addSeparator()
@@ -644,6 +737,29 @@ class SceneInventoryView(QtWidgets.QTreeView):
         menu.addAction(remove_action)
 
         self._handle_sitesync(menu, repre_ids_by_project_name)
+
+    @staticmethod
+    def _add_item_action(menu, action, item_ids, skip_reasons):
+        """Add action to menu, disabled if it has no items to process.
+
+        Tooltip of a disabled action explains why the items are skipped.
+
+        Args:
+            menu (QtWidgets.QMenu): Menu to add the action to.
+            action (QtWidgets.QAction): Action to add.
+            item_ids (Collection[str]): Items the action would process.
+            skip_reasons (collections.Counter): Count of skipped items
+                by reason, e.g. '{"already on the latest version": 2}'.
+
+        """
+        if not item_ids:
+            action.setEnabled(False)
+            lines = ["Nothing to update:"]
+            for reason, count in skip_reasons.most_common():
+                label = "item" if count == 1 else "items"
+                lines.append(f"\u2022 {count} {label} {reason}")
+            action.setToolTip("\n".join(lines))
+        menu.addAction(action)
 
     def _handle_sitesync(self, menu, repre_ids_by_project_name):
         """Adds actions for download/upload when SyncServer is enabled
@@ -714,6 +830,8 @@ class SceneInventoryView(QtWidgets.QTreeView):
     def _build_item_menu(self, indexes=None, active_index=None):
         """Create menu for the selected items"""
         menu = AYMenu(self)
+        # Show tooltips explaining why actions are disabled
+        menu.setToolTipsVisible(True)
 
         # These two actions should be able to work without selection
         # expand all items
@@ -1301,7 +1419,8 @@ class SceneInventoryView(QtWidgets.QTreeView):
             update_containers.append(container_item.item_id)
             update_versions.append(version)
 
-            # Specify version per item to update to
+        # Specify version per item to update to
+        if update_containers:
             self._update_containers(update_containers, update_versions)
 
     def _update_containers(self, item_ids, versions):
