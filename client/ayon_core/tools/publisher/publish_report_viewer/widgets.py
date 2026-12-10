@@ -152,7 +152,7 @@ class PluginLoadReportModel(QtGui.QStandardItemModel):
         return cls._blocking_icon
 
 
-class DetailWidget(QtWidgets.QTextEdit):
+class PluginLoadDetailWidget(QtWidgets.QTextEdit):
     def __init__(self, filepath: str, traceback_txt: str, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
@@ -247,7 +247,9 @@ class PluginLoadReportWidget(QtWidgets.QWidget):
         if filepath in self._widgets_by_filepath:
             return
 
-        widget = DetailWidget(filepath, index.data(TRACEBACK_ROLE), self)
+        widget = PluginLoadDetailWidget(
+            filepath, index.data(TRACEBACK_ROLE), self
+        )
         self._view.setIndexWidget(index, widget)
         self._widgets_by_filepath[filepath] = (widget, index)
 
