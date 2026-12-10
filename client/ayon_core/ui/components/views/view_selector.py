@@ -963,7 +963,7 @@ class AYViewSelector(AYButtonMenu):
 
         working_view = View(
             label="Working",
-            settings=self._bindings.capture(),
+            settings=self._initial_working_settings(),
             working=True,
             visibility=Visibility.PRIVATE,
             view_type=self._view_type,
@@ -988,6 +988,24 @@ class AYViewSelector(AYButtonMenu):
         if refreshed_working is not None:
             return refreshed_working
         return working_view
+
+    def _initial_working_settings(self) -> ViewSettings:
+        """Return the settings a new working view starts from.
+
+        The project default view wins, then the studio default view, then
+        the consumer's built-in defaults - the same order the frontend
+        resets a working view in.  The live widgets are not a source:
+        after a project switch they still show the previous project.
+        """
+        studio_default, project_default = (
+            self._default_view_control._fetch_default_views()
+        )
+        default_view = project_default or studio_default
+        if default_view is not None:
+            return default_view.settings
+        if self._bindings.default_settings is not None:
+            return self._bindings.default_settings()
+        return ViewSettings()
 
     def _mark_modified(self, *_args) -> None:
         """Set the dirty flag on the first UI change after a view is applied.
