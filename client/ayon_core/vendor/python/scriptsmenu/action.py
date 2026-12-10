@@ -17,9 +17,15 @@ class Action(QtWidgets.QAction):
         self._iconfile = None
         self._label = None
 
-        self._COMMAND = """import imp
-f, filepath, descr = imp.find_module('{module_name}', ['{dirname}'])
-module = imp.load_module('{module_name}', f, filepath, descr)
+        self._COMMAND = """import sys
+import importlib.machinery
+import importlib.util
+spec = importlib.machinery.PathFinder.find_spec(
+    '{module_name}', ['{dirname}']
+)
+module = importlib.util.module_from_spec(spec)
+sys.modules['{module_name}'] = module
+spec.loader.exec_module(module)
 module.{module_name}()"""
 
     @property
