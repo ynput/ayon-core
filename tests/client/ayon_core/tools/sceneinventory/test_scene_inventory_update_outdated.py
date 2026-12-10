@@ -390,15 +390,19 @@ def test_disabled_actions_explain_why_in_tooltip(qtbot):
         if not action.isEnabled()
     }
 
-    expected_tooltip = (
-        "Nothing to update:\n"
-        "• 2 items already on the latest version\n"
-        "• 1 item not found\n"
-        "• 1 item version locked"
-    )
     assert tooltips == {
-        "Update to latest": expected_tooltip,
-        "Version up": expected_tooltip,
+        "Update to latest": (
+            "Nothing to update:\n"
+            "• Already on the latest version\n"
+            "• Not found\n"
+            "• Version locked"
+        ),
+        "Version up": (
+            "Nothing to update:\n"
+            "• No newer version\n"
+            "• Not found\n"
+            "• Version locked"
+        ),
     }
 
 
@@ -422,9 +426,39 @@ def test_disabled_action_tooltip_is_shown_on_hover(qtbot):
 
     assert not action.isEnabled()
     assert QtWidgets.QToolTip.text() == (
-        "Nothing to update:\n• 1 item version locked"
+        "Nothing to update:\n• Version locked"
     )
     menu.close()
+
+
+def test_set_version_gets_only_updatable_items(qtbot, monkeypatch):
+    """'Set version' skips version locked and "NOT FOUND" items."""
+    dialog_calls = []
+    monkeypatch.setattr(
+        SceneInventoryView,
+        "_show_version_dialog",
+        lambda self, item_ids, active_repre_id: dialog_calls.append(
+            item_ids
+        ),
+    )
+    controller, view = _create_view(
+        qtbot,
+        [
+            _product("chair", 1),
+            _product("table", 1, version_locked=True),
+        ],
+        extra_containers=[_missing_container()],
+    )
+
+    _trigger_menu_action(view, "Set version")
+
+    assert len(dialog_calls) == 1
+    containers_by_id = controller.get_containers_by_item_ids(
+        dialog_calls[0]
+    )
+    assert [
+        container["objectName"] for container in containers_by_id.values()
+    ] == ["chair_CON"]
 
 
 def test_update_to_latest_skips_up_to_date_containers(qtbot, update_calls):
