@@ -544,7 +544,7 @@ class ExtractThumbnail(pyblish.api.ContextPlugin):
 
         # Each explicit representation needs its own thumbnail, otherwise
         #   a thumbnail of any representation is enough
-        if failed_repre_names and (explicit_repres or not thumbnail_created):
+        if (not thumbnail_created or explicit_repres) and failed_repre_names:
             log.warning(
                 "Thumbnail has not been created for representations: {}."
                 " See the debug log for details.".format(
