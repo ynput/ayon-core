@@ -374,6 +374,8 @@ class CollectAnatomyInstanceData(pyblish.api.ContextPlugin):
                     "basetype": product_base_type,
                 }
             })
+            # Variant is optional and is the creator's variant, so products
+            #   split from one instance (e.g. render AOVs) share it.
             variant = instance.data.get("variant")
             if variant:
                 anatomy_data["product"]["variant"] = variant
