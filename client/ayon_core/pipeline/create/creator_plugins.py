@@ -829,7 +829,7 @@ class Creator(BaseCreator):
         #   'default_variant' attribute directly
         if not isinstance(cls.default_variant, property):
             # Move value from 'default_variant' to '_default_variant'
-            self._default_variant = self.default_variant
+            cls._default_variant = cls.default_variant
             # Create property 'default_variant' on the class
             cls.default_variant = property(
                 cls._get_default_variant_wrap,
