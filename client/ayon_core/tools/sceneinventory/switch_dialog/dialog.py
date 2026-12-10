@@ -1,19 +1,10 @@
 import collections
 
-import ayon_api
 from qtpy import QtWidgets, QtCore
 import qtawesome
 
-from ayon_core.pipeline.load import (
-    discover_loader_plugins,
-    switch_container,
-    get_repres_contexts,
-    loaders_from_repre_context,
-    LoaderSwitchNotImplementedError,
-    IncompatibleLoaderError,
-    LoaderNotFoundError
-)
 from ayon_core.lib import Logger
+from ayon_core.tools.utils import get_qt_icon
 
 from .widgets import (
     ButtonWithMenu,
@@ -42,7 +33,15 @@ class ValidationState:
 
 
 class SwitchAssetDialog(QtWidgets.QDialog):
-    """Widget to support asset switching"""
+    """Widget to support asset switching
+
+    Args:
+        controller (AbstractSceneInventoryController): Controller.
+        project_name (str): Project of the containers.
+        items (list[ContainerItem]): Container items to switch.
+        parent (Optional[QtWidgets.QWidget]): Parent widget.
+
+    """
 
     MIN_WIDTH = 680
 
@@ -281,11 +280,25 @@ class SwitchAssetDialog(QtWidgets.QDialog):
 
     def find_last_versions(self, product_ids):
         project_name = self._project_name
-        return ayon_api.get_last_versions(
+        return self._controller.get_last_version_entities(
             project_name,
-            product_ids,
+            set(product_ids),
             fields={"id", "productId", "version"}
         )
+
+    def _get_product_by_name(
+        self, project_name, product_name, folder_id, fields=None
+    ):
+        product_entities = self._controller.get_product_entities(
+            project_name,
+            folder_ids={folder_id},
+            product_names={product_name},
+            fields=fields,
+            active=None,
+        )
+        if product_entities:
+            return product_entities[0]
+        return None
 
     def _on_show_timer(self):
         if self._show_counter == 2:
@@ -296,12 +309,12 @@ class SwitchAssetDialog(QtWidgets.QDialog):
 
     def _prepare_content_data(self):
         repre_ids = {
-            item["representation"]
+            item.representation_id
             for item in self._items
         }
 
         project_name = self._source_project_name
-        repre_entities = list(ayon_api.get_representations(
+        repre_entities = list(self._controller.get_representation_entities(
             project_name,
             representation_ids=repre_ids,
         ))
@@ -322,7 +335,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
                 content_repre_entities_by_id[repre_id] = repre_entity
                 version_ids.add(repre_entity["versionId"])
 
-        version_entities = ayon_api.get_versions(
+        version_entities = self._controller.get_version_entities(
             project_name,
             version_ids=version_ids
         )
@@ -340,7 +353,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             else:
                 product_ids.add(version_entity["productId"])
 
-        product_entities = ayon_api.get_products(
+        product_entities = self._controller.get_product_entities(
             project_name, product_ids=product_ids
         )
         product_entities_by_id = {p["id"]: p for p in product_entities}
@@ -357,8 +370,8 @@ class SwitchAssetDialog(QtWidgets.QDialog):
                 folder_ids.add(product_entity["folderId"])
                 content_product_entities_by_id[product_id] = product_entity
 
-        folder_entities = ayon_api.get_folders(
-            project_name, folder_ids=folder_ids, active=None
+        folder_entities = self._controller.get_folder_entities(
+            project_name, folder_ids
         )
         folder_entities_by_id = {
             folder_entity["id"]: folder_entity
@@ -445,98 +458,43 @@ class SwitchAssetDialog(QtWidgets.QDialog):
     def _build_loaders_menu(self):
         repre_ids = self._get_current_output_repre_ids()
         project_name = self._project_name
-        loaders = self._get_loaders(repre_ids, project_name)
+        loader_items = []
+        if repre_ids:
+            loader_items = self._controller.get_switch_loader_items(
+                project_name, set(repre_ids)
+            )
         # Get and destroy the action group
         self._accept_btn.clear_actions()
 
-        if not loaders:
+        if not loader_items:
             return
 
-        loader_items = []
-        for loader in loaders:
-            label = getattr(loader, "label", None)
-            if label is None:
-                label = loader.__name__
-            loader_items.append((label, loader))
-
-        # Sort by loader order and label like the Loader tool does. Class
-        #   name is used to keep the order stable for loaders with the same
-        #   order and label.
+        # Sort by loader order and label like the Loader tool does.
+        #   Identifier is used to keep the order stable for loaders with
+        #   the same order and label.
         loader_items.sort(
-            key=lambda item: (item[1].order, item[0], item[1].__name__)
+            key=lambda item: (item.order, item.label, item.identifier)
         )
 
         # Build new action group
         group = QtWidgets.QActionGroup(self._accept_btn)
 
-        for label, loader in loader_items:
-            action = group.addAction(label)
-            # action = QtWidgets.QAction(label)
-            action.setData(loader)
+        for loader_item in loader_items:
+            action = group.addAction(loader_item.label)
+            action.setData(loader_item.identifier)
 
-            # Support font-awesome icons using the `.icon` and `.color`
-            # attributes on plug-ins.
-            icon = getattr(loader, "icon", None)
-            if icon is not None:
-                try:
-                    key = "fa.{0}".format(icon)
-                    color = getattr(loader, "color", "white")
-                    action.setIcon(qtawesome.icon(key, color=color))
-
-                except Exception as exc:
-                    print("Unable to set icon for loader {}: {}".format(
-                        loader, str(exc)
-                    ))
+            if loader_item.icon:
+                icon = get_qt_icon(loader_item.icon)
+                if icon is not None:
+                    action.setIcon(icon)
 
             self._accept_btn.add_action(action)
 
         group.triggered.connect(self._on_action_clicked)
 
     def _on_action_clicked(self, action):
-        loader_plugin = action.data()
-        self._trigger_switch(loader_plugin)
-
-    def _get_loaders(self, repre_ids, project_name):
-        repre_contexts = None
-        if repre_ids:
-            repre_contexts = get_repres_contexts(repre_ids, project_name)
-
-        if not repre_contexts:
-            return list()
-
-        available_loaders = []
-        for loader_plugin in discover_loader_plugins():
-            # Skip loaders without switch method
-            if not hasattr(loader_plugin, "switch"):
-                continue
-
-            # Skip utility loaders
-            if (
-                hasattr(loader_plugin, "is_utility")
-                and loader_plugin.is_utility
-            ):
-                continue
-            available_loaders.append(loader_plugin)
-
-        loaders = None
-        for repre_context in repre_contexts.values():
-            _loaders = set(loaders_from_repre_context(
-                available_loaders, repre_context
-            ))
-            if loaders is None:
-                loaders = _loaders
-            else:
-                loaders = _loaders.intersection(loaders)
-
-            if not loaders:
-                break
-
-        if loaders is None:
-            loaders = []
-        else:
-            loaders = list(loaders)
-
-        return loaders
+        loader_identifier = action.data()
+        self._trigger_switch(loader_identifier)
 
     def _fill_combobox(self, values, combobox_type):
         if combobox_type == "project":
@@ -631,7 +589,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
         self, folder_id, selected_product_name, selected_repre
     ):
         project_name = self._project_name
-        product_entity = ayon_api.get_product_by_name(
+        product_entity = self._get_product_by_name(
             project_name,
             selected_product_name,
             folder_id,
@@ -644,7 +602,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
         if not version_entity:
             return []
 
-        repre_entities = ayon_api.get_representations(
+        repre_entities = self._controller.get_representation_entities(
             project_name,
             version_ids={version_entity["id"]},
             representation_names={selected_repre},
@@ -654,7 +612,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
 
     def _get_current_output_repre_ids_xxo(self, folder_id, product_name):
         project_name = self._project_name
-        product_entity = ayon_api.get_product_by_name(
+        product_entity = self._get_product_by_name(
             project_name,
             product_name,
             folder_id,
@@ -669,7 +627,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
 
         # TODO where to take version ids?
         version_ids = []
-        repre_entities = ayon_api.get_representations(
+        repre_entities = self._controller.get_representation_entities(
             project_name,
             representation_names=repre_names,
             version_ids=version_ids,
@@ -684,7 +642,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
         }
 
         project_name = self._project_name
-        product_entities = ayon_api.get_products(
+        product_entities = self._controller.get_product_entities(
             project_name,
             folder_ids=[folder_id],
             product_names=product_names,
@@ -703,7 +661,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
                 last_version["id"]
             )
 
-        repre_entities = ayon_api.get_representations(
+        repre_entities = self._controller.get_representation_entities(
             project_name,
             version_ids=last_version_id_by_product_name.values(),
             representation_names={selected_repre},
@@ -722,7 +680,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             product_name = product_entity["name"]
             repres_by_product_name[product_name].add(repre_entity["name"])
 
-        product_entities = list(ayon_api.get_products(
+        product_entities = list(self._controller.get_product_entities(
             project_name,
             folder_ids=[folder_id],
             product_names=repres_by_product_name.keys(),
@@ -748,7 +706,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             if version_id is not None:
                 repre_names_by_version_id[version_id] = list(repre_names)
 
-        repre_entities = ayon_api.get_representations(
+        repre_entities = self._controller.get_representation_entities(
             project_name,
             names_by_version_ids=repre_names_by_version_id,
             fields={"id"}
@@ -759,7 +717,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
         self, product_name, selected_repre
     ):
         project_name = self._project_name
-        product_entities = ayon_api.get_products(
+        product_entities = self._controller.get_product_entities(
             project_name,
             folder_ids=self._folder_entities_by_id.keys(),
             product_names=[product_name],
@@ -774,7 +732,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             for last_version in last_versions_by_product_id.values()
         }
 
-        repre_entities = ayon_api.get_representations(
+        repre_entities = self._controller.get_representation_entities(
             project_name,
             version_ids=last_version_ids,
             representation_names={selected_repre},
@@ -784,7 +742,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
 
     def _get_current_output_repre_ids_oxo(self, product_name):
         project_name = self._project_name
-        product_entities = ayon_api.get_products(
+        product_entities = self._controller.get_product_entities(
             project_name,
             folder_ids=self._folder_entities_by_id.keys(),
             product_names={product_name},
@@ -829,7 +787,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
                 continue
             repre_names_by_version_id[last_version_id] = repre_names
 
-        repre_entities = ayon_api.get_representations(
+        repre_entities = self._controller.get_representation_entities(
             project_name,
             names_by_version_ids=repre_names_by_version_id,
             fields={"id"}
@@ -838,7 +796,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
 
     def _get_current_output_repre_ids_oox(self, selected_repre):
         project_name = self._project_name
-        repre_entities = ayon_api.get_representations(
+        repre_entities = self._controller.get_representation_entities(
             project_name,
             representation_names=[selected_repre],
             version_ids=self._version_entities_by_id.keys(),
@@ -856,7 +814,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
                 return []
             folder_ids = list(self._folder_entities_by_id.keys())
 
-        product_entities = ayon_api.get_products(
+        product_entities = self._controller.get_product_entities(
             project_name,
             folder_ids=folder_ids,
             fields={"folderId", "name"}
@@ -888,12 +846,12 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             current_project_name = (
                 self._controller.get_current_project_name()
             )
-            projects = ayon_api.get_projects(
-                library=True,
-                active=True,
-                fields={"code", "name"},
-            )
-            project_names = [p["name"] for p in projects]
+            project_items = self._controller.get_project_items() or []
+            project_names = [
+                project_item.name
+                for project_item in project_items
+                if project_item.active and project_item.is_library
+            ]
             if current_project_name in project_names:
                 project_names.remove(current_project_name)
             project_names.sort()
@@ -913,7 +871,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
         # [ ] [ ] [?]
         if not selected_folder_id and not selected_product_name:
             # Find all representations of selection's products
-            possible_repres = ayon_api.get_representations(
+            possible_repres = self._controller.get_representation_entities(
                 project_name,
                 version_ids=self._version_entities_by_id.keys(),
                 fields={"versionId", "name"}
@@ -939,7 +897,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
 
         # [x] [x] [?]
         if selected_folder_id and selected_product_name:
-            product_entity = ayon_api.get_product_by_name(
+            product_entity = self._get_product_by_name(
                 project_name,
                 selected_product_name,
                 selected_folder_id,
@@ -949,7 +907,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             product_id = product_entity["id"]
             last_versions_by_product_id = self.find_last_versions([product_id])
             version_entity = last_versions_by_product_id.get(product_id)
-            repre_entities = ayon_api.get_representations(
+            repre_entities = self._controller.get_representation_entities(
                 project_name,
                 version_ids={version_entity["id"]},
                 fields={"name"}
@@ -968,7 +926,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
                 for product_entity in self._product_entities_by_id.values()
             }
 
-            product_entities = ayon_api.get_products(
+            product_entities = self._controller.get_product_entities(
                 project_name,
                 folder_ids={selected_folder_id},
                 product_names=product_names,
@@ -992,7 +950,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             if not product_id_by_version_id:
                 return list()
 
-            repre_entities = list(ayon_api.get_representations(
+            repre_entities = list(self._controller.get_representation_entities(
                 project_name,
                 version_ids=product_id_by_version_id.keys(),
                 fields={"name", "versionId"}
@@ -1017,7 +975,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             return list(available_repres)
 
         # [ ] [x] [?]
-        product_entities = list(ayon_api.get_products(
+        product_entities = list(self._controller.get_product_entities(
             project_name,
             folder_ids=self._folder_entities_by_id.keys(),
             product_names=[selected_product_name],
@@ -1043,7 +1001,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             return list()
 
         repre_entities = list(
-            ayon_api.get_representations(
+            self._controller.get_representation_entities(
                 project_name,
                 version_ids=product_id_by_version_id.keys(),
                 fields={"name", "versionId"}
@@ -1106,7 +1064,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
 
         # [x] [ ] [?]
         project_name = self._project_name
-        product_entities = ayon_api.get_products(
+        product_entities = self._controller.get_product_entities(
             project_name, folder_ids=[selected_folder_id], fields={"name"}
         )
 
@@ -1146,7 +1104,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             selected_folder_id is not None
             and selected_product_name is not None
         ):
-            product_entity = ayon_api.get_product_by_name(
+            product_entity = self._get_product_by_name(
                 project_name,
                 selected_product_name,
                 selected_folder_id,
@@ -1159,7 +1117,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
                 validation_state.repre_ok = False
                 return
 
-            repre_entities = ayon_api.get_representations(
+            repre_entities = self._controller.get_representation_entities(
                 project_name,
                 version_ids={last_version["id"]},
                 fields={"name"}
@@ -1177,7 +1135,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
 
         # [x] [ ] [ ]
         if selected_folder_id is not None:
-            product_entities = list(ayon_api.get_products(
+            product_entities = list(self._controller.get_product_entities(
                 project_name,
                 folder_ids={selected_folder_id},
                 fields={"id", "name"}
@@ -1199,7 +1157,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
                 version_id = last_version["id"]
                 product_id_by_version_id[version_id] = product_id
 
-            repre_entities = ayon_api.get_representations(
+            repre_entities = self._controller.get_representation_entities(
                 project_name,
                 version_ids=product_id_by_version_id.keys(),
                 fields={"name", "versionId"}
@@ -1224,7 +1182,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
 
         # [ ] [x] [ ]
         # Product entities
-        product_entities = ayon_api.get_products(
+        product_entities = self._controller.get_product_entities(
             project_name,
             folder_ids=self._folder_entities_by_id.keys(),
             product_names={selected_product_name},
@@ -1242,7 +1200,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             version_id = last_version["id"]
             product_id_by_version_id[version_id] = product_id
 
-        repre_entities = ayon_api.get_representations(
+        repre_entities = self._controller.get_representation_entities(
             project_name,
             version_ids=product_id_by_version_id.keys(),
             fields={"name", "versionId"}
@@ -1280,7 +1238,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
     def _on_accept(self):
         self._trigger_switch()
 
-    def _trigger_switch(self, loader=None):
+    def _trigger_switch(self, loader_identifier=None):
         # Use None when not a valid value or when placeholder value
         selected_folder_id = self._folders_field.get_selected_folder_id()
         selected_product_name = self._products_combox.get_valid_value()
@@ -1296,7 +1254,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
         if selected_product_name:
             product_names = [selected_product_name]
 
-        product_entities = list(ayon_api.get_products(
+        product_entities = list(self._controller.get_product_entities(
             project_name,
             product_names=product_names,
             folder_ids=folder_ids
@@ -1312,7 +1270,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             )
 
         # versions
-        _version_entities = ayon_api.get_versions(
+        _version_entities = self._controller.get_version_entities(
             project_name, product_ids=product_ids
         )
         version_entities = list(reversed(
@@ -1335,7 +1293,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
                 version_entity
             )
 
-        repre_entities = ayon_api.get_representations(
+        repre_entities = self._controller.get_representation_entities(
             project_name, version_ids=version_ids
         )
         repre_entities_by_name_version_id = collections.defaultdict(dict)
@@ -1344,10 +1302,10 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             name = repre_entity["name"]
             repre_entities_by_name_version_id[version_id][name] = repre_entity
 
-        for container in self._items:
-            self._switch_container(
-                container,
-                loader,
+        repre_id_by_item_id = {}
+        for container_item in self._items:
+            repre_entity = self._get_switch_repre_entity(
+                container_item,
                 selected_folder_id,
                 selected_product_name,
                 selected_representation,
@@ -1356,15 +1314,37 @@ class SwitchAssetDialog(QtWidgets.QDialog):
                 hero_version_entities_by_product_id,
                 repre_entities_by_name_version_id,
             )
+            repre_id_by_item_id[container_item.item_id] = repre_entity["id"]
+
+        try:
+            errors = self._controller.switch_containers(
+                self._project_name,
+                repre_id_by_item_id,
+                loader_identifier,
+            )
+        except Exception:
+            log.warning("Switch asset failed.", exc_info=True)
+            errors = {
+                item_id: (
+                    "Switch asset failed. "
+                    "Search console log for more details."
+                )
+                for item_id in repre_id_by_item_id
+            }
+
+        for error in errors.values():
+            dialog = QtWidgets.QMessageBox(self)
+            dialog.setWindowTitle("Switch asset failed")
+            dialog.setText(error)
+            dialog.exec_()
 
         self.switched.emit()
 
         self.close()
 
-    def _switch_container(
+    def _get_switch_repre_entity(
         self,
-        container,
-        loader,
+        container_item,
         selected_folder_id,
         selected_product_name,
         selected_representation,
@@ -1373,7 +1353,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
         hero_version_entities_by_product_id,
         repre_entities_by_name_version_id,
     ):
-        container_repre_id = container["representation"]
+        container_repre_id = container_item.representation_id
         container_repre = self._repre_entities_by_id[container_repre_id]
         container_repre_name = container_repre["name"]
         container_version_id = container_repre["versionId"]
@@ -1440,32 +1420,4 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             else:
                 repre_entity = repres_by_name[container_repre_name]
 
-        error = None
-        try:
-            switch_container(
-                container,
-                repre_entity,
-                loader,
-                project_name=self._project_name
-            )
-        except (
-            LoaderSwitchNotImplementedError,
-            IncompatibleLoaderError,
-            LoaderNotFoundError,
-        ) as exc:
-            error = str(exc)
-            log.warning("Couldn't switch asset: %s", exc)
-        except Exception:
-            error = (
-                "Switch asset failed. "
-                "Search console log for more details."
-            )
-        if error is not None:
-            log.warning((
-                "Couldn't switch asset. "
-                "See traceback for more information."
-            ), exc_info=True)
-            dialog = QtWidgets.QMessageBox(self)
-            dialog.setWindowTitle("Switch asset failed")
-            dialog.setText(error)
-            dialog.exec_()
+        return repre_entity

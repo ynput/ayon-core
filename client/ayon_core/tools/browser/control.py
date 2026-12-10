@@ -1,14 +1,19 @@
 from __future__ import annotations
 
 import typing
+import uuid
 from typing import Any
 
 import ayon_api
 
 from ayon_core.lib import NestedCacheItem, Logger
 from ayon_core.lib.events import QueuedEventSystem
-from ayon_core.pipeline import Anatomy, get_current_context
-from ayon_core.host import AbstractHost
+from ayon_core.pipeline import (
+    Anatomy,
+    get_current_context,
+    registered_host,
+)
+from ayon_core.host import AbstractHost, ILoadHost
 from ayon_core.tools.common_models import (
     SettingsModel,
     ProjectsModel,
@@ -30,6 +35,14 @@ if typing.TYPE_CHECKING:
     from ayon_core.tools.common_models.settings import TaskSortMode
 
 NOT_SET = object()
+
+
+def _is_uuid(value: Any) -> bool:
+    try:
+        uuid.UUID(value)
+    except (ValueError, TypeError, AttributeError):
+        return False
+    return True
 
 
 class BrowserController(AbstractBrowserController):
@@ -289,8 +302,41 @@ class BrowserController(AbstractBrowserController):
             "task_name": context.get("task_name"),
         }
 
+    def is_loaded_products_supported(self) -> bool:
+        return self._get_scene_host() is not None
+
+    def get_loaded_representation_ids(self, project_name: str) -> set[str]:
+        host = self._get_scene_host()
+        if host is None or not project_name:
+            return set()
+
+        if isinstance(host, ILoadHost):
+            containers = host.get_containers()
+        else:
+            containers = host.ls()
+
+        repre_ids = set()
+        for container in containers:
+            repre_id = container.get("representation")
+            if not repre_id or not _is_uuid(repre_id):
+                continue
+
+            # Skip representations of other projects
+            repre_project = container.get("project_name")
+            if repre_project and repre_project != project_name:
+                continue
+            repre_ids.add(repre_id)
+        return repre_ids
+
     def is_standard_projects_filter_enabled(self):
         return self._host is not None
+
+    def _get_scene_host(self) -> AbstractHost | None:
+        # Registered host is used if none was passed, so a host
+        #   registered after the controller was created is found too.
+        if self._host is not None:
+            return self._host
+        return registered_host()
 
     def _create_event_system(self):
         return QueuedEventSystem()

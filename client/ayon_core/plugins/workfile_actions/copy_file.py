@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
+from ayon_core.lib import add_file_to_clipboard, add_text_to_clipboard
 from ayon_core.lib.icon_definitions import MaterialSymbolsIcon
 from ayon_core.pipeline.actions import (
     WorkfileActionPlugin,
@@ -57,24 +58,20 @@ class CopyFileAction(WorkfileActionPlugin):
         data: dict[str, Any],
         form_values: dict[str, Any],
     ) -> WorkfileActionResult | None:
-        from qtpy import QtWidgets, QtCore
-
         path = os.path.normpath(selection.filepath)
-        clipboard = QtWidgets.QApplication.clipboard()
-        if not clipboard:
+        if data["action"] == "copy-path":
+            if not add_text_to_clipboard(path):
+                return WorkfileActionResult(
+                    "Failed to copy to clipboard.",
+                    success=False,
+                )
+            self.log.info(f"Added file path to clipboard: {path}")
+            return WorkfileActionResult("Path stored to clipboard...")
+
+        if not add_file_to_clipboard(path):
             return WorkfileActionResult(
                 "Failed to copy to clipboard.",
                 success=False,
             )
-
-        if data["action"] == "copy-path":
-            clipboard.setText(path)
-            self.log.info(f"Added file path to clipboard: {path}")
-            return WorkfileActionResult("Path stored to clipboard...")
-
-        # Build mime data for clipboard
-        mime_data = QtCore.QMimeData()
-        mime_data.setUrls([QtCore.QUrl.fromLocalFile(path)])
-        clipboard.setMimeData(mime_data)
         self.log.info(f"Added file to clipboard: {path}")
         return WorkfileActionResult("File added to clipboard...")

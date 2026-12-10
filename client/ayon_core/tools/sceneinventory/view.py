@@ -5,12 +5,7 @@ from qtpy import QtWidgets, QtCore, QtGui
 import qtawesome
 
 from ayon_core import style
-from ayon_core.pipeline import (
-    HeroVersionType,
-    update_container,
-    remove_container,
-    discover_inventory_actions,
-)
+from ayon_core.pipeline.load import HeroVersionType
 from ayon_core.tools.utils.lib import (
     iter_model_rows,
     format_version,
@@ -739,19 +734,17 @@ class SceneInventoryView(QtWidgets.QTreeView):
         if custom_actions:
             submenu = AYMenu("Actions", self)
             for action in custom_actions:
-                color = action.color or DEFAULT_COLOR
-                icon_def = action.icon
-                if isinstance(action.icon, str):
-                    icon_def = {
-                        "type": "awesome-font",
-                        "name": icon_def,
-                        "color": color,
-                    }
-                icon = get_qt_icon(icon_def)
+                icon = None
+                if action.icon:
+                    icon = get_qt_icon(action.icon)
+                if icon is None:
+                    icon = QtGui.QIcon()
                 action_item = QtWidgets.QAction(icon, action.label, submenu)
                 action_item.triggered.connect(
                     partial(
-                        self._process_custom_action, action, item_ids
+                        self._process_custom_action,
+                        action.identifier,
+                        item_ids,
                     )
                 )
 
@@ -795,60 +788,46 @@ class SceneInventoryView(QtWidgets.QTreeView):
             item_ids (Iterable[str]): collection of containers
 
         Returns:
-            list: collection of filter and initialized actions
+            list[InventoryActionItem]: Compatible actions sorted by order.
+
         """
-
-        def sorter(Plugin):
-            """Sort based on order attribute of the plugin"""
-            return Plugin.order
-
-        # Fedd an empty dict if no selection, this will ensure the compat
-        # lookup always work, so plugin can interact with Scene Inventory
-        # reversely.
-        if not item_ids:
-            containers = [dict()]
-        else:
-            containers_by_id = self._controller.get_containers_by_item_ids(
-                item_ids
+        try:
+            return self._controller.get_inventory_action_items(
+                set(item_ids)
             )
-            containers = list(containers_by_id.values())
+        except Exception:
+            log.warning("Failed to get inventory actions", exc_info=True)
+            return []
 
-        # Check which action will be available in the menu
-        Plugins = discover_inventory_actions()
-        compatible = [
-            p()
-            for p in Plugins
-            if any(p.is_compatible(c) for c in containers)
-        ]
-
-        return sorted(compatible, key=sorter)
-
-    def _process_custom_action(self, action, item_ids):
+    def _process_custom_action(self, identifier, item_ids):
         """Run action and if results are returned positive update the view
 
         If the result is list or dict, will select view items by the result.
 
         Args:
-            action (InventoryAction): Inventory Action instance
+            identifier (str): Inventory action identifier.
             item_ids (Iterable[str]): Data of currently selected items
 
         Returns:
             None
         """
-        containers_by_id = self._controller.get_containers_by_item_ids(
-            item_ids
-        )
-        result = action.process(list(containers_by_id.values()))
-        if result:
+        try:
+            result = self._controller.trigger_inventory_action(
+                identifier, set(item_ids)
+            )
+        except Exception:
+            log.warning("Inventory action failed", exc_info=True)
             self.data_changed.emit()
+            return
 
-            if isinstance(result, (list, set)):
-                self._select_items_by_action(result)
+        if not result.refresh:
+            return
 
-            elif isinstance(result, dict):
-                self._select_items_by_action(
-                    result["objectNames"], result["options"]
-                )
+        self.data_changed.emit()
+        if result.object_names is not None:
+            self._select_items_by_action(
+                result.object_names, result.options
+            )
 
     def _select_items_by_action(self, object_names, options=None):
         """Select view items by the result of action
@@ -1138,21 +1117,22 @@ class SceneInventoryView(QtWidgets.QTreeView):
         container_items_by_id = self._controller.get_container_items_by_id(
             item_ids
         )
-        container_ids_by_project_name = collections.defaultdict(set)
-        for container_id, container_item in container_items_by_id.items():
+        container_items_by_project_name = collections.defaultdict(list)
+        for container_item in container_items_by_id.values():
+            if container_item is None:
+                continue
             project_name = container_item.project_name
-            container_ids_by_project_name[project_name].add(container_id)
-
-        for project_name, container_ids in (
-            container_ids_by_project_name.items()
-        ):
-            containers_by_id = self._controller.get_containers_by_item_ids(
-                container_ids
+            container_items_by_project_name[project_name].append(
+                container_item
             )
+
+        for project_name, container_items in (
+            container_items_by_project_name.items()
+        ):
             dialog = SwitchAssetDialog(
                 self._controller,
                 project_name,
-                list(containers_by_id.values()),
+                container_items,
                 self
             )
             dialog.switched.connect(self.data_changed.emit)
@@ -1160,17 +1140,21 @@ class SceneInventoryView(QtWidgets.QTreeView):
 
     def _show_remove_warning_dialog(self, item_ids):
         """Prompt a dialog to inform the user the action will remove items"""
-        containers_by_id = self._controller.get_containers_by_item_ids(
+        container_items_by_id = self._controller.get_container_items_by_id(
             item_ids
         )
-        containers = list(containers_by_id.values())
+        item_ids = [
+            item_id
+            for item_id, container_item in container_items_by_id.items()
+            if container_item is not None
+        ]
         accept = QtWidgets.QMessageBox.Ok
         buttons = accept | QtWidgets.QMessageBox.Cancel
 
         state = QtWidgets.QMessageBox.question(
             self,
             "Are you sure?",
-            f"Are you sure you want to remove {len(containers)} item(s)",
+            f"Are you sure you want to remove {len(item_ids)} item(s)",
             buttons=buttons,
             defaultButton=accept
         )
@@ -1178,9 +1162,19 @@ class SceneInventoryView(QtWidgets.QTreeView):
         if state != accept:
             return
 
-        for container in containers:
-            remove_container(container)
-        self.data_changed.emit()
+        try:
+            errors = self._controller.remove_containers(item_ids)
+        finally:
+            self.data_changed.emit()
+
+        if errors:
+            QtWidgets.QMessageBox.warning(
+                self,
+                "Remove failed",
+                "Failed to remove {} item(s):\n{}".format(
+                    len(errors), "\n".join(set(errors.values()))
+                ),
+            )
 
     def _show_version_error_dialog(self, version, item_ids, exception):
         """Shows QMessageBox when version switch doesn't work
@@ -1325,21 +1319,22 @@ class SceneInventoryView(QtWidgets.QTreeView):
         )
 
         # Trigger update to latest
-        containers_by_id = self._controller.get_containers_by_item_ids(
-            item_ids
-        )
         try:
-            for item_id, item_version in zip(item_ids, versions):
-                container = containers_by_id[item_id]
-                if container.get("version_locked"):
-                    continue
-                try:
-                    update_container(container, item_version)
-                except Exception as exc:
-                    log.warning("Update failed", exc_info=True)
-                    self._show_version_error_dialog(
-                        item_version, [item_id], exc
-                    )
+            try:
+                errors = self._controller.update_containers(
+                    list(item_ids), list(versions)
+                )
+            except Exception as exc:
+                log.warning("Update failed", exc_info=True)
+                errors = {item_id: str(exc) for item_id in item_ids}
+
+            # Show errors before refresh, item ids change on refresh and
+            #   the dialog can open switch dialog for the item
+            version_by_item_id = dict(zip(item_ids, versions))
+            for item_id, error in errors.items():
+                self._show_version_error_dialog(
+                    version_by_item_id.get(item_id), [item_id], error
+                )
         finally:
             # Always update the scene inventory view, even if errors occurred
             self.data_changed.emit()

@@ -709,6 +709,31 @@ class AbstractBrowserController(ABC):
         pass
 
     @abstractmethod
+    def is_loaded_products_supported(self) -> bool:
+        """Whether products loaded in the current scene can be listed.
+
+        Returns:
+            bool: A host is available to list its containers.
+
+        """
+        pass
+
+    @abstractmethod
+    def get_loaded_representation_ids(self, project_name: str) -> set[str]:
+        """Ids of representations loaded in the current scene.
+
+        Containers of other projects and invalid ids are skipped.
+
+        Args:
+            project_name (str): Project name the ids are listed for.
+
+        Returns:
+            set[str]: Representation ids.
+
+        """
+        pass
+
+    @abstractmethod
     def is_standard_projects_filter_enabled(self):
         """Is standard projects filter enabled.
 

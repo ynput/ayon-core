@@ -91,6 +91,16 @@ from .execute import (
     CREATE_NO_WINDOW
 )
 
+from .clipboard import (
+    AbstractClipboardHandler,
+    QtClipboardHandler,
+    register_clipboard_handler,
+    get_clipboard_handler,
+    add_text_to_clipboard,
+    add_file_to_clipboard,
+    add_files_to_clipboard,
+)
+
 from .path_templates import (
     DefaultKeysDict,
     TemplateUnsolved,
@@ -292,4 +302,12 @@ __all__ = [
     "is_dev_mode_enabled",
     "is_in_tests",
     "get_settings_variant",
+
+    "AbstractClipboardHandler",
+    "QtClipboardHandler",
+    "register_clipboard_handler",
+    "get_clipboard_handler",
+    "add_text_to_clipboard",
+    "add_file_to_clipboard",
+    "add_files_to_clipboard",
 ]

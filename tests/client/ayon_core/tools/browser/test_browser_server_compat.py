@@ -655,6 +655,7 @@ def test_legacy_loader_is_forced_on_unsupported_server(
     monkeypatch, caplog
 ) -> None:
     """Not even the environment variable opens the Browser there."""
+    from ayon_core.tools.browser import lib as browser_lib
     from ayon_core.tools.utils import host_tools
 
     monkeypatch.setattr(
@@ -664,7 +665,7 @@ def test_legacy_loader_is_forced_on_unsupported_server(
     monkeypatch.setenv("AYON_USE_LEGACY_LOADER", "0")
     # AYON loggers do not propagate to the root logger pytest captures.
     monkeypatch.setattr(
-        host_tools, "Logger", SimpleNamespace(get_logger=logging.getLogger)
+        browser_lib, "Logger", SimpleNamespace(get_logger=logging.getLogger)
     )
 
     with caplog.at_level(logging.WARNING):

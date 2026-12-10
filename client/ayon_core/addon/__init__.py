@@ -12,6 +12,7 @@ from .base import (
 )
 from .interfaces import (
     IHostAddon,
+    IIPCAddon,
     IPluginPaths,
     ITraits,
     ITrayAction,
@@ -27,6 +28,7 @@ __all__ = (
     "AYONAddon",
     "AddonsManager",
     "IHostAddon",
+    "IIPCAddon",
     "IPluginPaths",
     "ITraits",
     "ITrayAction",

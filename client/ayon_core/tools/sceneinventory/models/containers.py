@@ -7,6 +7,11 @@ from ayon_api.graphql import GraphQlQuery
 from ayon_core.lib import Logger
 from ayon_core.host import ILoadHost
 from ayon_core.tools.common_models.projects import StatusStates
+from ayon_core.tools.sceneinventory.abstract import (
+    ContainerItem,
+    RepresentationInfo,
+    VersionItem,
+)
 
 
 _log = Logger.get_logger(__name__)
@@ -109,123 +114,6 @@ def get_representations_hierarchy(project_name, representation_ids):
 
     return output
 # --- END of ayon-python-api implementation ---
-
-
-class ContainerItem:
-    def __init__(
-        self,
-        representation_id,
-        loader_name,
-        namespace,
-        object_name,
-        item_id,
-        project_name,
-        version_locked,
-    ):
-        self.representation_id = representation_id
-        self.loader_name = loader_name
-        self.object_name = object_name
-        self.namespace = namespace
-        self.item_id = item_id
-        self.project_name = project_name
-        self.version_locked = version_locked
-
-    @classmethod
-    def from_container_data(cls, current_project_name, container):
-        return cls(
-            representation_id=container["representation"],
-            loader_name=container["loader"],
-            namespace=container["namespace"],
-            object_name=container["objectName"],
-            item_id=uuid.uuid4().hex,
-            project_name=container.get(
-                "project_name", current_project_name
-            ),
-            version_locked=container.get("version_locked", False),
-        )
-
-
-class RepresentationInfo:
-    def __init__(
-        self,
-        folder_id,
-        folder_path,
-        product_id,
-        product_name,
-        product_type,
-        product_type_icon,
-        product_group,
-        version_id,
-        representation_name,
-    ):
-        self.folder_id = folder_id
-        self.folder_path = folder_path
-        self.product_id = product_id
-        self.product_name = product_name
-        self.product_type = product_type
-        self.product_type_icon = product_type_icon
-        self.product_group = product_group
-        self.version_id = version_id
-        self.representation_name = representation_name
-        self._is_valid = None
-
-    @property
-    def is_valid(self):
-        if self._is_valid is None:
-            self._is_valid = (
-                self.folder_id is not None
-                and self.product_id is not None
-                and self.version_id is not None
-                and self.representation_name is not None
-            )
-        return self._is_valid
-
-    @classmethod
-    def new_invalid(cls):
-        return cls(
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        )
-
-
-class VersionItem:
-    def __init__(
-        self,
-        version_id: str,
-        product_id: str,
-        version: int,
-        status: str,
-        is_latest: bool,
-        is_last_approved: bool,
-    ):
-        self.version_id: str = version_id
-        self.product_id: str = product_id
-        self.version: int = version
-        self.status: str = status
-        self.is_latest: bool = is_latest
-        self.is_last_approved: bool = is_last_approved
-
-    @property
-    def is_hero(self):
-        return self.version < 0
-
-    @classmethod
-    def from_entity(cls, version_entity, is_latest, is_last_approved):
-        return cls(
-            version_id=version_entity["id"],
-            product_id=version_entity["productId"],
-            version=version_entity["version"],
-            status=version_entity["status"],
-            is_latest=is_latest,
-            is_last_approved=is_last_approved,
-        )
 
 
 class ContainersModel:
