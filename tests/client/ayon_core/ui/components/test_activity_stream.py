@@ -449,6 +449,19 @@ def test_stream_filters_checklists(qtbot) -> None:
     ] == ["checklist"]
 
 
+def _wait_for_rows_sized(qtbot, scroll_bar) -> None:
+    """Wait until the rows finished sizing and the scroll range is stable.
+
+    The first range can be off while the rows still adjust their height,
+        e.g. to the final viewport width.
+    """
+    qtbot.waitUntil(lambda: scroll_bar.maximum() > 0)
+    maximum = None
+    while maximum != scroll_bar.maximum():
+        maximum = scroll_bar.maximum()
+        qtbot.wait(50)
+
+
 def test_stick_to_bottom_follows_the_end_of_the_feed(qtbot) -> None:
     stream = AYActivityStream(stick_to_bottom=True)
     qtbot.addWidget(stream)
@@ -456,7 +469,7 @@ def test_stick_to_bottom_follows_the_end_of_the_feed(qtbot) -> None:
     stream.show()
     stream.set_activities(_comments(30))
     scroll_bar = stream._scroll.verticalScrollBar()
-    qtbot.waitUntil(lambda: scroll_bar.maximum() > 0)
+    _wait_for_rows_sized(qtbot, scroll_bar)
     # A new feed starts at its end, where the newest activity is
     assert scroll_bar.value() == scroll_bar.maximum()
 

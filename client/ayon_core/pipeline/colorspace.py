@@ -1068,8 +1068,7 @@ def _get_host_config_data(templates, template_data):
         template_data (dict): Template data used to format templates.
 
     Returns:
-        Union[dict, None]: Config data or 'None' if templates are empty
-            or any path exists.
+        ConfigData: Config data. Invalid if no path exists.
 
     """
     for template in templates:
@@ -1081,10 +1080,11 @@ def _get_host_config_data(templates, template_data):
 
         path = os.path.abspath(formatted_path)
         if os.path.exists(path):
-            return {
-                "path": os.path.normpath(path),
-                "template": template
-            }
+            return ConfigData(
+                path=os.path.normpath(path),
+                template=template,
+            )
+    return ConfigData()
 
 
 def get_imageio_file_rules(project_name, host_name, project_settings=None):
