@@ -866,7 +866,7 @@ def get_product_name_and_group_from_template(
     if not folder_entity and task_entity:
         folder_entity = None
         if task_entity:
-            folder_entity = ayon_api.get_folder_by_path(
+            folder_entity = ayon_api.get_folder_by_id(
                 project_name, task_entity["folderId"]
             )
 
