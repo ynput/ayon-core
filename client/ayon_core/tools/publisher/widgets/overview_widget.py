@@ -214,6 +214,7 @@ class OverviewWidget(QtWidgets.QFrame):
         # Start in create mode
         self._current_state = "create"
         product_attributes_wrap.setVisible(False)
+        create_btn.setVisible(False)
 
     def make_sure_animation_is_finished(self):
         if self._change_anim.state() == QtCore.QAbstractAnimation.Running:
@@ -225,6 +226,7 @@ class OverviewWidget(QtWidgets.QFrame):
             return
 
         self._current_state = new_state
+        self._create_btn.setVisible(new_state != "create")
 
         if not animate:
             self.make_sure_animation_is_finished()
