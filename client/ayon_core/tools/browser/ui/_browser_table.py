@@ -9,6 +9,7 @@ from ayon_core.ui.components.card_view import AYCardView
 from ayon_core.ui.components.entity_card import AYEntityCard
 from ayon_core.ui.components.buttons import AYButton
 from ayon_core.ui.components.container import AYContainer
+from ayon_core.ui.components.empty_placeholder import AYEmptyPlaceholder
 from ayon_core.ui.components.table_filter import (
     AYTableFilter,
     FilterCriterion,
@@ -21,7 +22,6 @@ from ayon_core.ui.components.table_model import (
 from ayon_core.ui.components.table_view import AYTableView
 from ayon_core.ui.components.task_queue import AsyncTask, get_task_queue
 from ayon_core.ui.components.user_avatars import UserAvatarCache
-from ayon_core.ui.components.label import AYLabel
 from ayon_core.ui.components.views import (
     AYViewSelector,
     ServerViewManager,
@@ -448,33 +448,13 @@ class BrowserTable(AYContainer):
         self._views_stack = QtWidgets.QStackedLayout()
         self._views_stack.addWidget(self._table)
         self._views_stack.addWidget(self._card_view)
-        self._empty_overlay = QtWidgets.QWidget(self)
-        self._empty_overlay.setAttribute(
-            QtCore.Qt.WidgetAttribute.WA_TranslucentBackground
-        )
+        self._empty_overlay = AYEmptyPlaceholder(parent=self)
         self._empty_overlay.setAttribute(
             QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents
         )
         self._empty_overlay.setFocusPolicy(
             QtCore.Qt.FocusPolicy.NoFocus
         )
-        self._empty_overlay.setAutoFillBackground(False)
-        empty_layout = QtWidgets.QVBoxLayout(self._empty_overlay)
-        empty_layout.setContentsMargins(8, 8, 8, 8)
-        empty_layout.setSpacing(16)
-        empty_layout.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-
-        info_icon = AYLabel(
-            icon="info",
-            icon_size=48,
-            icon_color="#d3e5f6",
-        )
-        info_icon.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        empty_layout.addWidget(info_icon)
-
-        self._empty_label = AYLabel("", dim=True)
-        self._empty_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        empty_layout.addWidget(self._empty_label)
 
         self._views_stack.setCurrentWidget(self._table)
         views_container = QtWidgets.QWidget(self)
@@ -1128,7 +1108,9 @@ class BrowserTable(AYContainer):
         self._empty_overlay.setVisible(show_empty)
         if show_empty:
             has_selection = self._controller.has_selection
+            variant = AYEmptyPlaceholder.Variants.Default
             if not has_selection:
+                variant = AYEmptyPlaceholder.Variants.Muted
                 if not self._controller.current_project:
                     text = "Select a project"
                 else:
@@ -1137,7 +1119,8 @@ class BrowserTable(AYContainer):
                 text = "No versions or products match the active filters"
             else:
                 text = "No versions or products found"
-            self._empty_label.setText(text)
+            self._empty_overlay.set_variant(variant)
+            self._empty_overlay.set_text(text)
             self._empty_overlay.raise_()
 
     def _on_group_by_options_changed(

@@ -668,6 +668,17 @@ class TreeViewItemDelegate(StyleMixin, QStyledItemDelegate):
             -item_padding[1],
             -item_padding[0],
         )
+        view = opt.widget
+        if getattr(view, "paints_row_background", False):
+            # Content at the ends of the row stays inside the row shape
+            margin_h = base_style.get("row-margin", [0, 0])[1]
+            row_right = view.viewport().width() - 1 - margin_h
+            content_rect.adjust(
+                min(margin_h, max(0, margin_h - opt.rect.left())),
+                0,
+                -min(margin_h, max(0, opt.rect.right() - row_right)),
+                0,
+            )
         content_rect.setRight(
             content_rect.right() - self._get_reserved_right_width(opt, index)
         )
