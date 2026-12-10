@@ -620,7 +620,7 @@
             "default-variant": "default",
             "variants": {
                 "default": {
-                    "background-color": "--md-sys-color-surface-container-low-dark",
+                    "background-color": "transparent",
                     "slider-color": "--md-sys-color-surface-container-high-dark",
                     "slider-hover-color": "--md-sys-color-surface-container-highest-dark",
                     "slider-active-color": "--md-sys-color-surface-container-highest-dark-hover",
@@ -986,7 +986,8 @@
                 },
                 "high": {
                     "background-color": "--md-sys-color-surface-container-dark"
-                }
+                },
+                "dark-header": {}
             }
         },
         "QStyledItemDelegate": {
@@ -1071,6 +1072,10 @@
                     "sort-indicator-color": "--md-sys-color-on-surface-dark",
                     "sort-indicator-icon": "sort",
                     "sort-indicator-size": 18
+                },
+                "dark-header": {
+                    "background-color": "--md-sys-color-surface-container-lowest-dark",
+                    "color": "--md-sys-color-outline-dark"
                 }
             }
         },

@@ -45,12 +45,12 @@ class AYCheckBox(StyleMixin, QCheckBox):
 
         # Animated toggle position, only used while the toggle animation
         # runs. See 'toggle_progress'.
-        self._toggle_progress = 1.0 if self.isChecked() else 0.0
+        self._toggle_progress = self._state_progress()
         self._toggle_anim = QVariantAnimation(self)
         self._toggle_anim.setDuration(self._TOGGLE_ANIMATION_DURATION)
         self._toggle_anim.setEasingCurve(QEasingCurve.Type.InOutQuad)
         self._toggle_anim.valueChanged.connect(self._on_toggle_anim_changed)
-        self.toggled.connect(self._on_toggled)
+        self.stateChanged.connect(self._on_state_changed)
 
         if variant == AYCheckBox.Variants.Button:
             # Use a fixed size policy instead of 'setFixedSize' so the size
@@ -70,20 +70,37 @@ class AYCheckBox(StyleMixin, QCheckBox):
         """
         if self.is_animating():
             return self._toggle_progress
-        return 1.0 if self.isChecked() else 0.0
+        return self._state_progress()
 
     def is_animating(self) -> bool:
         """Whether the toggle slider is currently animating."""
         return self._toggle_anim.state() == QVariantAnimation.State.Running
 
-    def _on_toggled(self, checked: bool) -> None:
-        target = 1.0 if checked else 0.0
-        # Start from the drawn position. When not animating that is the
-        # previous check state, '_toggle_progress' may be outdated by a
-        # change made while signals were blocked.
-        start = 1.0 - target
-        if self.is_animating():
-            start = self._toggle_progress
+    def _state_progress(self) -> float:
+        state = self.checkState()
+        if state == Qt.CheckState.Checked:
+            return 1.0
+        if state == Qt.CheckState.PartiallyChecked:
+            return 0.5
+        return 0.0
+
+    def nextCheckState(self) -> None:
+        """Click toggles between checked and unchecked.
+
+        Partially checked state can be only set with 'setCheckState'.
+        """
+        if self.checkState() == Qt.CheckState.Checked:
+            self.setCheckState(Qt.CheckState.Unchecked)
+        else:
+            self.setCheckState(Qt.CheckState.Checked)
+
+    def _on_state_changed(self, _state) -> None:
+        target = self._state_progress()
+        # Start from the drawn position. It is outdated when the state was
+        # changed while signals were blocked and nothing was painted since.
+        start = self._toggle_progress
+        if not self.is_animating() and start == target:
+            start = 1.0 - target
         self._toggle_anim.stop()
         if not (self.isVisible() and self.isEnabled()):
             # Do not animate hidden or disabled checkboxes.
@@ -123,6 +140,10 @@ class AYCheckBox(StyleMixin, QCheckBox):
         Args:
             arg__1: The paint event delivered by Qt.
         """
+        if not self.is_animating():
+            # State may change while signals are blocked.
+            self._toggle_progress = self._state_progress()
+
         p = QPainter(self)
         p.setFont(self.font())
 

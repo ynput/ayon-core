@@ -121,6 +121,8 @@ class QTreeViewVariants(Enum):
     Default = "default"
     Low = "low"
     High = "high"
+    # On the window background, header darker than the rows.
+    Dark_Header = "dark-header"
 
 
 class QStyledItemDelegateVariants(Enum):

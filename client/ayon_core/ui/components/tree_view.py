@@ -102,7 +102,6 @@ class AYTreeView(StyleMixin, QTreeView):
         self.viewport().installEventFilter(self)
         self._mouse_pos: QPoint = QPoint(-1, -1)
         self._row_styles: dict[str, dict] | None = None
-        self._sync_viewport_palette()
 
         # Custom item delegate — paints items directly, avoids QSS.
         delegate = TreeViewItemDelegate(
@@ -119,6 +118,7 @@ class AYTreeView(StyleMixin, QTreeView):
         hsb = AYScrollBar(Qt.Orientation.Horizontal, self)
         self.setHorizontalScrollBar(hsb)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self._sync_viewport_palette()
 
         # No header — single-column hierarchical browser.
 
@@ -269,6 +269,12 @@ class AYTreeView(StyleMixin, QTreeView):
         p.setColor(QPalette.ColorRole.Base, bg)
         p.setColor(QPalette.ColorRole.Window, bg)
         self.viewport().setPalette(p)
+        # Scrollbars are outside of the viewport
+        for scrollbar in (
+            self.verticalScrollBar(), self.horizontalScrollBar()
+        ):
+            if isinstance(scrollbar, AYScrollBar):
+                scrollbar.track_color = bg
 
     def paintEvent(self, event: QPaintEvent) -> None:
         """Draw the outer container background before the items.
