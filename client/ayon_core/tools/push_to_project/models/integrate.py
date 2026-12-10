@@ -1175,12 +1175,21 @@ class ProjectPushItemProcess:
             self._task_info,
             self.host_name
         )
+        product_data = {
+            "name": self._product_name,
+            "type": self._product_type,
+            "basetype": self._product_base_type,
+        }
+        if self._item.use_original_name:
+            # Stored only by publishes that had a variant
+            src_context = self._src_repre_items[0].repre_entity["context"]
+            variant = src_context.get("product", {}).get("variant")
+        else:
+            variant = self._item.variant
+        if variant:
+            product_data["variant"] = variant
         formatting_data.update({
-            "product": {
-                "name": self._product_name,
-                "type": self._product_type,
-                "basetype": self._product_base_type,
-            },
+            "product": product_data,
             "version": version_entity["version"]
         })
 
@@ -1390,6 +1399,7 @@ class ProjectPushItemProcess:
                 value_to_update = formatting_data.get(context_key)
                 if value_to_update:
                     repre_context[context_key] = value_to_update
+        repre_context["product"] = dict(formatting_data["product"])
         if "task" not in formatting_data:
             repre_context.pop("task", None)
         return repre_context
