@@ -1097,6 +1097,7 @@ class FileDef(AbstractAttrDef):
     ):
         if folders is None and extensions is None:
             folders = True
+        if extensions is None:
             extensions = []
 
         if default is None:
