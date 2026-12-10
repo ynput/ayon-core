@@ -509,7 +509,7 @@ class Customize(AYButtonMenu):
             self._featured_version_order
         )
         self.featured_version_btn = AYPageButton(
-            label="Featured Version",
+            label="Featured version",
             icon="layers",
             value=featured_labels[0],
             tooltip=(
@@ -658,7 +658,7 @@ class Customize(AYButtonMenu):
         page2_back_btn.clicked.connect(lambda: container.set_current_page(0))
         page2_nav_lyt.addWidget(page2_back_btn)
         page2_nav_lyt.addWidget(
-            AYLabel("Featured Version", variant=AYLabel.Variants.Default)
+            AYLabel("Featured version", variant=AYLabel.Variants.Default)
         )
         page2_nav_lyt.addStretch(1)
         page2_exit_btn = AYButton(icon="close", variant=AYButton.Variants.Nav)
@@ -989,7 +989,7 @@ class GroupByMenu(AYFilter):
         self._submenu_actions: list[QtWidgets.QAction] = []
         self._result_actions: list[QtWidgets.QAction] = []
 
-        super().__init__(parent=parent, label="Group By")
+        super().__init__(parent=parent, label="Group by")
         self._sync_tags()
 
     def _on_toggle_dropdown(self) -> None:

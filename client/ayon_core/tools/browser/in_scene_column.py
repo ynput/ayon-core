@@ -117,7 +117,7 @@ class InSceneColumnProvider(BrowserColumnProvider):
             return []
         return [
             TableColumn(
-                IN_SCENE_KEY, "In Scene",
+                IN_SCENE_KEY, "In scene",
                 width=80,
                 sortable=False,
                 icon="how_to_reg",
@@ -133,7 +133,7 @@ class InSceneColumnProvider(BrowserColumnProvider):
             return []
         return [
             FilterEntry(
-                IN_SCENE_KEY, "In Scene",
+                IN_SCENE_KEY, "In scene",
                 options=["Yes", "No"],
                 icon="how_to_reg", entity="Version", single_select=True,
             ),

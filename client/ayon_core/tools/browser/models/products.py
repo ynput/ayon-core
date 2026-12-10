@@ -9,7 +9,7 @@ import ayon_api
 from ayon_api.operations import OperationsSession
 
 from ayon_core.lib import NestedCacheItem
-from ayon_core.lib.icon_definitions import AwesomeFontIcon
+from ayon_core.lib.icon_definitions import MaterialSymbolsIcon
 from ayon_core.style import get_default_entity_icon_color
 from ayon_core.tools.browser.abstract import ProductGroupsInfo, RepreItem
 
@@ -402,8 +402,8 @@ class ProductsModel:
         self._fill_product_items(project_name, version_ids)
         project_cache = self._project_cache[project_name]
 
-        repre_icon = AwesomeFontIcon(
-            "fa.file-o",
+        repre_icon = MaterialSymbolsIcon(
+            "view_in_ar",
             color=get_default_entity_icon_color(),
         )
         for representation in representations:

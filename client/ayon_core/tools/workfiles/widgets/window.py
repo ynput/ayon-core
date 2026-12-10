@@ -257,7 +257,7 @@ class WorkfilesToolWindow(AYContainer):
         header_widget = QtWidgets.QWidget(col_widget)
 
         files_filter_input = AYLineEdit(
-            placeholder="Filter files..",
+            placeholder="Filter files...",
             variant=AYLineEdit.Variants.Search_Field,
             parent=header_widget,
         )

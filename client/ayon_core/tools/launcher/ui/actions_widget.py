@@ -1205,8 +1205,8 @@ class ActionsWidget(AYContainer):
 
         dialog = self._create_attrs_dialog(
             config_fields,
-            "Action Config",
-            "Save",
+            f"Configure action {action_item.full_label}",
+            "Save action config",
             "Cancel",
         )
         dialog.set_values(values)

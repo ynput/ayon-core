@@ -838,7 +838,8 @@ class BrowserTable(AYContainer):
         Statuses and tags carry their colour, so they show as pills.
 
         Returns:
-            Mapping of filter key to its values, sorted for display.
+            Mapping of filter key to its values. Statuses and task types
+                keep the project's order, like the web filters.
         """
         by_name = self._controller.project_info.get("by_name", {})
         statuses = self._controller.project_info.get("statuses", [])
@@ -861,7 +862,7 @@ class BrowserTable(AYContainer):
                 key = status_scopes.get(scope)
                 if key is not None:
                     status_values[key].append(status["name"])
-        all_status_names = sorted(by_name.get("statuses", {}))
+        all_status_names = list(by_name.get("statuses", {}))
         for key, values in status_values.items():
             if not values:
                 status_values[key] = all_status_names
@@ -882,12 +883,12 @@ class BrowserTable(AYContainer):
                         color=statuses_by_name.get(name, {}).get("color"),
                         filled=True,
                     )
-                    for name in sorted(values)
+                    for name in values
                 ]
                 for key, values in status_values.items()
             },
             "productType": sorted(by_name.get("productTypes", {})),
-            "taskType": sorted(by_name.get("taskTypes", {})),
+            "taskType": list(by_name.get("taskTypes", {})),
             "tags": tags,
             "taskTags": tags,
             "representationTags": tags,
@@ -1823,8 +1824,8 @@ class BrowserTable(AYContainer):
             ),
             TableColumn(
                 "product/version",
-                "Product/Version",
-                width=_w("Product/Version", 300),
+                "Version / Product",
+                width=_w("Version / Product", 300),
                 icon="layers",
                 tree_position=True,
                 filterable=False,
@@ -1882,14 +1883,14 @@ class BrowserTable(AYContainer):
         hierarchy = [
             TableColumn(
                 "productBaseType",
-                "Product Base Type",
-                width=_w("Product Base Type"),
+                "Product base type",
+                width=_w("Product base type"),
                 icon="category",
             ),
             TableColumn(
                 "productType",
-                "Product Type",
-                width=_w("Product Type"),
+                "Product type",
+                width=_w("Product type"),
                 icon="category",
             ),
             TableColumn(
@@ -1909,9 +1910,9 @@ class BrowserTable(AYContainer):
             ),
             TableColumn(
                 "createdAt",
-                "Time",
+                "Created at",
                 width=_w(
-                    "Time",
+                    "Created at",
                     metrics.horizontalAdvance("Dec 30 2026 20:00") + 16,
                 ),
                 icon="schedule",
@@ -1926,14 +1927,14 @@ class BrowserTable(AYContainer):
             ),
             TableColumn(
                 "productName",
-                "Product Name",
-                width=_w("Product Name", 150),
+                "Product name",
+                width=_w("Product name", 150),
                 icon="inventory_2",
             ),
             TableColumn(
                 "taskType",
-                "Task Type",
-                width=_w("Task Type"),
+                "Task type",
+                width=_w("Task type"),
                 icon="task_alt",
             ),
             TableColumn(
@@ -1951,19 +1952,19 @@ class BrowserTable(AYContainer):
                 delegate=self._tags_delegate,
             ),
             TableColumn(
-                "frameStart", "Frame Start", width=_w("Frame Start"),
+                "frameStart", "Start frame", width=_w("Start frame"),
                 icon="first_page",
             ),
             TableColumn(
-                "frameEnd", "Frame End", width=_w("Frame End"),
+                "frameEnd", "End frame", width=_w("End frame"),
                 icon="last_page",
             ),
             TableColumn(
-                "handleStart", "Handle Start", width=_w("Handle Start"),
+                "handleStart", "Handle start", width=_w("Handle start"),
                 icon="first_page",
             ),
             TableColumn(
-                "handleEnd", "Handle End", width=_w("Handle End"),
+                "handleEnd", "Handle end", width=_w("Handle end"),
                 icon="last_page",
             ),
             TableColumn("step", "Step", width=_w("Step"), icon="more_horiz"),
@@ -1972,8 +1973,8 @@ class BrowserTable(AYContainer):
         review_sessions = [
             TableColumn(
                 "productBaseType",
-                "Product Base Type",
-                width=_w("Product Base Type"),
+                "Product base type",
+                width=_w("Product base type"),
                 icon="category",
             ),
             TableColumn(
@@ -1985,14 +1986,14 @@ class BrowserTable(AYContainer):
             ),
             TableColumn(
                 "productType",
-                "Product Type",
-                width=_w("Product Type"),
+                "Product type",
+                width=_w("Product type"),
                 icon="category",
             ),
             TableColumn(
                 "taskType",
-                "Task Type",
-                width=_w("Task Type"),
+                "Task type",
+                width=_w("Task type"),
                 icon="task_alt",
             ),
             TableColumn(
@@ -2010,34 +2011,34 @@ class BrowserTable(AYContainer):
             ),
             TableColumn(
                 "productName",
-                "Product Name",
-                width=_w("Product Name", 150),
+                "Product name",
+                width=_w("Product name", 150),
                 icon="inventory_2",
             ),
             TableColumn(
                 "createdAt",
-                "Time",
+                "Created at",
                 width=_w(
-                    "Time",
+                    "Created at",
                     metrics.horizontalAdvance("Dec 30 2026 20:00") + 16,
                 ),
                 icon="schedule",
                 delegate=self._time_delegate,
             ),
             TableColumn(
-                "frameStart", "Frame Start", width=_w("Frame Start"),
+                "frameStart", "Start frame", width=_w("Start frame"),
                 icon="first_page",
             ),
             TableColumn(
-                "frameEnd", "Frame End", width=_w("Frame End"),
+                "frameEnd", "End frame", width=_w("End frame"),
                 icon="last_page",
             ),
             TableColumn(
-                "handleStart", "Handle Start", width=_w("Handle Start"),
+                "handleStart", "Handle start", width=_w("Handle start"),
                 icon="first_page",
             ),
             TableColumn(
-                "handleEnd", "Handle End", width=_w("Handle End"),
+                "handleEnd", "Handle end", width=_w("Handle end"),
                 icon="last_page",
             ),
             TableColumn("step", "Step", width=_w("Step"), icon="more_horiz"),
@@ -2077,7 +2078,7 @@ class BrowserTable(AYContainer):
                 allows_custom_values=True,
             ),
             FilterEntry(
-                "productBaseType", "Base Type",
+                "productBaseType", "Base type",
                 options=enum_values["productBaseType"],
                 icon="category", entity="Product",
                 allows_custom_values=True,
@@ -2105,7 +2106,7 @@ class BrowserTable(AYContainer):
                 allows_custom_values=True,
             ),
             FilterEntry(
-                "hasReviewables", "Has Reviewables",
+                "hasReviewables", "Has reviewables",
                 options=["Yes", "No"],
                 icon="play_circle", entity="Version", single_select=True,
             ),
