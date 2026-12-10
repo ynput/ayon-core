@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import pytest
-from qtpy import QtWidgets, shiboken
+from qtpy import QtCore, QtWidgets
 
 from ayon_core.tools.utils import host_tools
 
@@ -34,11 +34,16 @@ def test_deleted_tool_window_is_recreated(qapp, monkeypatch):
     dialog = helper.get_experimental_tools_dialog(None)
     assert helper.get_experimental_tools_dialog(None) is dialog
 
-    shiboken.delete(dialog)
+    destroyed = []
+    dialog.destroyed.connect(lambda: destroyed.append(True))
+    dialog.deleteLater()
+    QtCore.QCoreApplication.sendPostedEvents(
+        None, QtCore.QEvent.DeferredDelete
+    )
+    assert destroyed
 
     new_dialog = helper.get_experimental_tools_dialog(None)
     assert new_dialog is not dialog
-    assert shiboken.isValid(new_dialog)
     helper.show_experimental_tools_dialog()
     assert new_dialog.isVisible()
     new_dialog.close()
