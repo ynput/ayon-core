@@ -59,13 +59,32 @@ class HostToolsHelper:
             self._log = Logger.get_logger(self.__class__.__name__)
         return self._log
 
+    def _cache_tool(self, attr_name: str, window: QWidget) -> None:
+        """Cache tool window and forget it once Qt destroys it.
+
+        Hosts may delete AYON windows, e.g. when their AYON plugin is
+        stopped. The tool is then created again on next use.
+
+        Args:
+            attr_name (str): Attribute of the helper caching the window.
+            window (QWidget): Tool window to cache.
+
+        """
+        def _on_destroyed():
+            # A replacement window may already be cached; only clear our own.
+            if getattr(self, attr_name, None) is window:
+                setattr(self, attr_name, None)
+
+        window.destroyed.connect(_on_destroyed)
+        setattr(self, attr_name, window)
+
     def get_workfiles_tool(self, parent):
         """Create, cache and return workfiles tool window."""
         if self._workfiles_tool is None:
             from ayon_core.tools.workfiles.widgets import WorkfilesToolWindow
 
             workfiles_window = WorkfilesToolWindow(parent=parent)
-            self._workfiles_tool = workfiles_window
+            self._cache_tool("_workfiles_tool", workfiles_window)
 
         return self._workfiles_tool
 
@@ -107,8 +126,7 @@ class HostToolsHelper:
                 "parent": parent or self._parent,
             }
             loader_window = LoaderWindow(**window_kwargs)
-
-            self._loader_tool = loader_window
+            self._cache_tool("_loader_tool", loader_window)
 
         return self._loader_tool
 
@@ -146,7 +164,9 @@ class HostToolsHelper:
             scene_inventory_window = SceneInventoryWindow(
                 parent=parent or self._parent
             )
-            self._scene_inventory_tool = scene_inventory_window
+            self._cache_tool(
+                "_scene_inventory_tool", scene_inventory_window
+            )
 
         return self._scene_inventory_tool
 
@@ -225,7 +245,10 @@ class HostToolsHelper:
                 ExperimentalToolsDialog
             )
 
-            self._experimental_tools_dialog = ExperimentalToolsDialog(parent)
+            self._cache_tool(
+                "_experimental_tools_dialog",
+                ExperimentalToolsDialog(parent),
+            )
         return self._experimental_tools_dialog
 
     def show_experimental_tools_dialog(
@@ -263,7 +286,7 @@ class HostToolsHelper:
                 controller=controller,
                 parent=parent or self._parent
             )
-            self._publisher_tool = publisher_window
+            self._cache_tool("_publisher_tool", publisher_window)
 
         return self._publisher_tool
 
