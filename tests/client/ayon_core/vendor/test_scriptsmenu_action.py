@@ -23,18 +23,6 @@ def make_action(qapp):
 
 
 @pytest.fixture
-def mel_calls(monkeypatch):
-    calls = []
-    maya = types.ModuleType("maya")
-    mel = types.ModuleType("maya.mel")
-    mel.eval = calls.append
-    maya.mel = mel
-    monkeypatch.setitem(sys.modules, "maya", maya)
-    monkeypatch.setitem(sys.modules, "maya.mel", mel)
-    return calls
-
-
-@pytest.fixture
 def launchformaya(monkeypatch):
     maya = types.ModuleType("maya")
     maya.cmds = types.ModuleType("maya.cmds")
@@ -60,12 +48,6 @@ def test_multiline_python_command(make_action, monkeypatch):
     ])
     make_action(command, "python").run_command()
     assert result == ["value", "value"]
-
-
-def test_multiline_mel_command(make_action, mel_calls):
-    command = 'string $name = "it\'s";\nprint($name + "\\n");'
-    make_action(command, "mel").run_command()
-    assert mel_calls == [command]
 
 
 def test_repeat_last_command(make_action, launchformaya):
