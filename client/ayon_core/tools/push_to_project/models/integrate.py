@@ -1036,9 +1036,9 @@ class ProjectPushItemProcess:
             if value:
                 dst_attrib[key] = value
 
-        # The comment from the dialog is pre-filled with the source comment,
-        #   so it is the final value (an empty string clears it).
-        dst_attrib["comment"] = self._item.comment
+        # Override the source comment only if the user set one
+        if comment := self._item.comment:
+            dst_attrib["comment"] = comment
 
         last_version_entity = ayon_api.get_last_version_by_product_id(
             project_name, product_id
