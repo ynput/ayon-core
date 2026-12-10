@@ -455,6 +455,9 @@ def prepare_representations(
         frame_end = int(skeleton_data.get("frameEndHandle"))
         frames_to_render = list(range(frame_start, frame_end + 1))
 
+    if skeleton_data.get("slate"):
+        frames_to_render.insert(0, frames_to_render[0] - 1)
+
     # create representation for every collected sequence
     for collection in collections:
         ext = collection.tail.lstrip(".")
@@ -493,9 +496,6 @@ def prepare_representations(
 
         frame_start = frames_to_render[0]
         frame_end = frames_to_render[-1]
-        if skeleton_data.get("slate"):
-            frame_start -= 1
-            frames_to_render.insert(0, frame_start)
 
         filenames = [
             os.path.basename(filepath)

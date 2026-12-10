@@ -772,7 +772,7 @@ class InstanceCardView(AbstractInstanceView):
 
         output.extend(
             conv_id
-            for conv_id, widget in self._widgets_by_id.items()
+            for conv_id, widget in self._convertor_widgets_by_id.items()
             if widget.is_selected
         )
 
