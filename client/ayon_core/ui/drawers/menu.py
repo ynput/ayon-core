@@ -298,6 +298,7 @@ class MenuDrawer:
         sep_type = QStyleOptionMenuItem.MenuItemType.Separator
         if option.menuItemType == sep_type:
             sep_h = int(style.get("separator-height", 1))
+            sep_h += 2 * int(style.get("separator-margin", 0))
             return QSize(contents_size.width(), sep_h)
 
         layout = self._compute_layout(option, style, contents_size)
@@ -405,10 +406,16 @@ class MenuDrawer:
         rect = option.rect
 
         # --- Selection background ---
+        # Inset vertically so neighbouring rows' highlights don't touch.
+        item_margin = int(style.get("item-margin", 0))
         bg = QColor(style.get("background-color", "#424a57"))
         painter.setBrush(QBrush(bg))
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawRoundedRect(rect, item_radius, item_radius)
+        painter.drawRoundedRect(
+            rect.adjusted(0, item_margin, 0, -item_margin),
+            item_radius,
+            item_radius,
+        )
 
         opacity = float(style.get("opacity", 1.0))
         painter.setOpacity(opacity)

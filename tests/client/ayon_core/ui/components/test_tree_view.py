@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from qtpy.QtGui import QStandardItem, QStandardItemModel
 from qtpy.QtWidgets import QWidget
 
 from widget_test import WidgetTest
@@ -9,6 +10,7 @@ from ayon_core.ui.components.tree_view import AYTreeView
 from ayon_core.ui.components.tree_model import LazyTreeModel, TreeNode
 from ayon_core.ui.components.container import AYContainer
 from ayon_core.ui.components.label import AYLabel
+from ayon_core.ui.style_types import get_ayon_style
 
 
 # ---------------------------------------------------------------------------
@@ -143,3 +145,35 @@ class TreeViewTest(WidgetTest):
 
     def steps(self):
         return [self.collapse_all]
+
+
+def _grab_row(qtbot, text: str):
+    model = QStandardItemModel()
+    model.appendRow(QStandardItem(text))
+    view = AYTreeView()
+    view.setModel(model)
+    view.setHeaderHidden(True)
+    view.setRootIsDecorated(False)
+    view.setCurrentIndex(model.index(0, 0))
+    qtbot.addWidget(view)
+    view.resize(200, 100)
+    view.show()
+    qtbot.waitExposed(view)
+    rect = view.visualRect(model.index(0, 0))
+    image = view.viewport().grab().toImage()
+    return image, rect
+
+
+def test_text_stays_inside_rounded_row(qtbot):
+    style = get_ayon_style().model.get_style("QTreeView", "default")
+    margin_h = style["row-margin"][1]
+    # Antialiasing of the first glyph can reach one pixel further
+    end_width = margin_h + style["item-padding"][1] - 1
+
+    empty, rect = _grab_row(qtbot, "")
+    filled, _ = _grab_row(qtbot, "W" * 100)
+    for y in range(rect.top(), rect.bottom() + 1):
+        for x in range(end_width):
+            assert filled.pixelColor(x, y) == empty.pixelColor(x, y)
+            right = rect.right() - x
+            assert filled.pixelColor(right, y) == empty.pixelColor(right, y)

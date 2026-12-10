@@ -453,3 +453,22 @@ def test_exclude_hidden_for_single_select(qtbot, boolean_entry):
 
     dropdown._on_attr_selected("tags", "Tags")
     assert not dropdown._exclude_checkbox.isHidden()
+
+
+def test_colored_options_show_as_pills_and_stay_searchable(qtbot):
+    from ayon_core.ui.components.table_filter import _ValuePillButton
+
+    approved = ValueOption(
+        "Approved", "Approved", icon="task_alt", color="#08f094", filled=True
+    )
+    entry = FilterEntry("status", "Status", options=[approved, "Draft"])
+    dropdown = _dropdown(qtbot, [entry])
+
+    dropdown._on_attr_selected("status", "Status")
+
+    assert isinstance(dropdown._value_buttons["Approved"], _ValuePillButton)
+    assert not isinstance(dropdown._value_buttons["Draft"], _ValuePillButton)
+    dropdown._on_value_search_changed("appr")
+    assert not dropdown._value_buttons["Approved"].isHidden()
+    assert dropdown._value_buttons["Draft"].isHidden()
+    assert dropdown.get_value_options() == {"status": {"Approved": approved}}
