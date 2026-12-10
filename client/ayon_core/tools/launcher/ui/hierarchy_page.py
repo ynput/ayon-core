@@ -104,7 +104,7 @@ class HierarchyPage(QtWidgets.QWidget):
         content_body.setOrientation(QtCore.Qt.Horizontal)
 
         # - filters
-        filters_widget = FoldersFiltersWidget(self)
+        filters_widget = FoldersFiltersWidget(self, controller)
 
         # - Folders widget
         folders_widget = LauncherFoldersWidget(

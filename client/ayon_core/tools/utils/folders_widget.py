@@ -39,7 +39,7 @@ from .entity_thumbnails import (
     EntityThumbnailsPainter,
     EntityThumbnailDelegate,
 )
-from .view_preferences import ViewPreferences
+from .view_preferences import ViewPreferences, request_view_preferences
 
 if typing.TYPE_CHECKING:
     from ayon_core.tools.common_models import (
@@ -1369,11 +1369,24 @@ class SimpleFoldersWidget(FoldersWidget):
 
 
 class FoldersFiltersWidget(QtWidgets.QWidget):
-    """Helper widget for most commonly used filters in context selection."""
+    """Helper widget for most commonly used filters in context selection.
+
+    With a controller that stores view preferences, the user's choice of
+    the My Tasks filter is remembered, as 'my_tasks' of the 'folders' view.
+    It is received in a background thread when the widget is shown for the
+    first time.
+
+    Args:
+        parent: Parent widget.
+        controller: Controller of the tool, to remember My Tasks filter.
+
+    """
     text_changed = QtCore.Signal(str)
     my_tasks_changed = QtCore.Signal(bool)
 
-    def __init__(self, parent: QtWidgets.QWidget) -> None:
+    def __init__(
+        self, parent: QtWidgets.QWidget, controller: Any = None
+    ) -> None:
         super().__init__(parent)
         # TODO: fix the focus/unfoucs text color when click out of window
         # text changing to black which looking odd fix this at all AYLineEdit
@@ -1400,8 +1413,27 @@ class FoldersFiltersWidget(QtWidgets.QWidget):
         folders_filter_input.textChanged.connect(self.text_changed)
         my_tasks_checkbox.toggled.connect(self.my_tasks_changed)
 
+        if not hasattr(controller, "get_view_preferences"):
+            controller = None
+        else:
+            my_tasks_checkbox.clicked.connect(self._on_my_tasks_clicked)
+
         self._folders_filter_input = folders_filter_input
         self._my_tasks_checkbox = my_tasks_checkbox
+        self._controller = controller
+        self._preferences_requested = False
+        self._my_tasks_clicked = False
+
+    def showEvent(self, event: QtGui.QShowEvent) -> None:
+        super().showEvent(event)
+        if self._controller is not None and not self._preferences_requested:
+            self._preferences_requested = True
+            request_view_preferences(
+                self._controller,
+                "folders",
+                self,
+                "_on_preferences_received",
+            )
 
     def is_my_tasks_checked(self) -> bool:
         return self._my_tasks_checkbox.isChecked()
@@ -1414,6 +1446,20 @@ class FoldersFiltersWidget(QtWidgets.QWidget):
 
     def set_my_tasks_checked(self, checked: bool) -> None:
         self._my_tasks_checkbox.setChecked(checked)
+
+    def _on_preferences_received(
+        self, preferences: Optional[dict[str, Any]]
+    ) -> None:
+        # The user's click wins over what was stored before
+        if self._my_tasks_clicked or not isinstance(preferences, dict):
+            return
+        my_tasks = preferences.get("my_tasks")
+        if isinstance(my_tasks, bool):
+            self.set_my_tasks_checked(my_tasks)
+
+    def _on_my_tasks_clicked(self, checked: bool) -> None:
+        self._my_tasks_clicked = True
+        self._controller.set_view_preference("folders", "my_tasks", checked)
 
     def _on_my_tasks_change(self, state: bool) -> None:
         self.my_tasks_changed.emit(state)

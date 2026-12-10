@@ -214,7 +214,7 @@ class WorkfilesToolWindow(AYContainer):
         col_widget = QtWidgets.QWidget(parent)
         header_widget = QtWidgets.QWidget(col_widget)
 
-        filters_widget = FoldersFiltersWidget(header_widget)
+        filters_widget = FoldersFiltersWidget(header_widget, controller)
 
         go_to_current_btn = AYButton(
             icon="arrow_downward",

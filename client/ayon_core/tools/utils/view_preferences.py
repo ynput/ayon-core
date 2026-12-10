@@ -41,6 +41,34 @@ def _call_if_valid(obj_ref: weakref.ref, method_name: str, *args) -> None:
         getattr(obj, method_name)(*args)
 
 
+def request_view_preferences(
+    controller: Any,
+    view_name: str,
+    receiver: QtCore.QObject,
+    method_name: str,
+) -> None:
+    """Receive preferences of a view in a background thread.
+
+    The method of the receiver is called with them in the main thread,
+    with 'None' if they could not be received. It is not called when the
+    receiver was deleted meanwhile.
+
+    Args:
+        controller: Controller with 'get_view_preferences' method.
+        view_name: Name of the view in the preferences, e.g. 'folders'.
+        receiver: Object that receives the preferences.
+        method_name: Name of the method of the receiver.
+
+    """
+    get_task_queue().enqueue(AsyncTask(
+        name=f"view_preferences_{view_name}",
+        function=partial(controller.get_view_preferences, view_name),
+        callback=partial(_call_if_valid, weakref.ref(receiver), method_name),
+        priority=1,
+        cancellable=False,
+    ))
+
+
 class ViewPreferences(QtCore.QObject):
     """Options of how items of a view are shown, chosen by the user.
 
@@ -155,17 +183,12 @@ class ViewPreferences(QtCore.QObject):
             # Until it is known whether the user wants them
             self._thumbnails_painter.set_enabled(False)
 
-        get_task_queue().enqueue(AsyncTask(
-            name=f"view_preferences_{self._view_name}",
-            function=partial(
-                self._controller.get_view_preferences, self._view_name
-            ),
-            callback=partial(
-                _call_if_valid, weakref.ref(self), "_on_preferences_received"
-            ),
-            priority=1,
-            cancellable=False,
-        ))
+        request_view_preferences(
+            self._controller,
+            self._view_name,
+            self,
+            "_on_preferences_received",
+        )
 
     def _get_default_values(self) -> dict[str, Any]:
         values = {}

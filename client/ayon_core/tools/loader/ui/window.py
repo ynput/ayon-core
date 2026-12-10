@@ -185,7 +185,7 @@ class LoaderWindow(QtWidgets.QWidget):
         context_top_layout.addWidget(go_to_current_btn, 0)
         context_top_layout.addWidget(refresh_btn, 0)
 
-        filters_widget = FoldersFiltersWidget(context_widget)
+        filters_widget = FoldersFiltersWidget(context_widget, controller)
 
         folders_widget = LoaderFoldersWidget(controller, context_widget)
 
