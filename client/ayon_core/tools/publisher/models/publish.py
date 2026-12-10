@@ -72,7 +72,14 @@ class PublishModel:
         if self._logic.is_running():
             return
 
-        self._emit_event("publish.process.started")
+        self._emit_event(
+            "publish.process.started",
+            {
+                "stop_after_validation": (
+                    self._logic.get_stop_after_validation()
+                )
+            },
+        )
         self._publish_iter = self._logic.publish_iter()
         if wait:
             for task in self._publish_iter:
