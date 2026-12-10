@@ -200,14 +200,17 @@ class PublishIconBtn(IconButton):
         return pixmap
 
 
-class CreateBtn(PublishIconBtn):
+class CreateBtn(AYButton):
     """Create instance button."""
 
     def __init__(self, parent=None):
-        icon_path = get_icon_path("create")
-        super().__init__(icon_path, "Create", parent)
-        self.setToolTip("Create new product/s")
-        self.setLayoutDirection(QtCore.Qt.RightToLeft)
+        super().__init__(
+            "Create",
+            parent=parent,
+            variant=AYButton.Variants.Filled,
+            icon="add",
+            tooltip="Create new product(s)",
+        )
 
 
 class SaveBtn(PublishIconBtn):
