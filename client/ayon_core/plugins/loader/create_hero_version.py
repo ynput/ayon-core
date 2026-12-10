@@ -209,6 +209,13 @@ class CreateHeroVersion(LoaderActionPlugin):
                 "basetype": product_base_type,
             }
             template_data["version"] = version_entity["version"]
+            # Not on the product entity, only stored by publishes that had it
+            for repre in repres_by_version_id[version_id]:
+                repre_context = repre.get("context") or {}
+                variant = repre_context.get("product", {}).get("variant")
+                if variant:
+                    template_data["product"]["variant"] = variant
+                    break
 
             src_representations = {}
             for repre in repres_by_version_id[version_id]:
