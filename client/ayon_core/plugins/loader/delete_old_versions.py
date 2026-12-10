@@ -390,46 +390,53 @@ class DeleteOldVersions(LoaderActionPlugin):
         )
 
         op_session = OperationsSession()
-        total_versions = len(version_ids)
-        try:
-            for version_idx, version_id in enumerate(version_ids):
-                self.log.info(
-                    f"Progressing version {version_idx + 1}/{total_versions}"
-                )
-                for repre_id in repre_ids_by_version_id[version_id]:
-                    for filepath in filepaths_by_repre_id[repre_id]:
-                        publish_folder = os.path.dirname(filepath)
-                        if remove_publish_folder:
-                            if os.path.exists(publish_folder):
-                                shutil.rmtree(
-                                    publish_folder, ignore_errors=True
-                                )
-                            continue
+        paths_to_remove = set()
+        for version_id in version_ids:
+            for repre_id in repre_ids_by_version_id[version_id]:
+                for filepath in filepaths_by_repre_id[repre_id]:
+                    if remove_publish_folder:
+                        filepath = os.path.dirname(filepath)
+                    paths_to_remove.add(filepath)
 
-                        if os.path.exists(filepath):
-                            os.remove(filepath)
-
-                    op_session.delete_entity(
-                        project_name, "representation", repre_id
-                    )
                 op_session.delete_entity(
-                    project_name, "version", version_id
+                    project_name, "representation", repre_id
                 )
-            self.log.info("All done")
+            op_session.delete_entity(project_name, "version", version_id)
 
-        except Exception:
+        try:
+            op_session.commit()
+        except Exception as exc:
             self.log.error("Failed to delete versions.", exc_info=True)
             return LoaderActionResult(
-                message="Failed to delete versions.",
+                message=f"Failed to delete versions: {exc}",
                 success=False,
             )
 
-        finally:
-            op_session.commit()
+        failed_paths = []
+        for path in sorted(paths_to_remove):
+            self.log.debug(f"Removing {path}")
+            try:
+                if os.path.isdir(path):
+                    shutil.rmtree(path)
+                elif os.path.exists(path):
+                    os.remove(path)
+            except OSError:
+                self.log.warning(f"Failed to remove {path}", exc_info=True)
+                failed_paths.append(path)
 
         if candidate_product_ids:
             self._delete_empty_products(
                 project_name, candidate_product_ids
+            )
+
+        if failed_paths:
+            return LoaderActionResult(
+                message=(
+                    "Deleted versions, but failed to remove"
+                    f" {len(failed_paths)} path(s) from disk."
+                    " See the log for details."
+                ),
+                success=False,
             )
 
         return LoaderActionResult(
