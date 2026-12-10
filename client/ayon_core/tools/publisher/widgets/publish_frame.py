@@ -344,7 +344,7 @@ class PublishFrame(QtWidgets.QWidget):
             self._controller.get_publish_max_progress()
         )
 
-    def _on_publish_start(self):
+    def _on_publish_start(self, event):
         if self._last_plugin_label:
             self._plugin_label.setText(self._last_plugin_label)
 
@@ -353,7 +353,10 @@ class PublishFrame(QtWidgets.QWidget):
 
         self._set_success_property(3)
         self._set_progress_visibility(True)
-        self._set_main_label("Publishing...")
+        if event["stop_after_validation"]:
+            self._set_main_label("Validating...")
+        else:
+            self._set_main_label("Publishing...")
         self._message_label_top.setText("")
 
         self._reset_btn.setEnabled(False)
