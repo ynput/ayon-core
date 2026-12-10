@@ -19,6 +19,7 @@
     },
     "color": {
         "font": "#D3D8DE",
+        "font-dim": "#71787e",
         "font-hover": "#F0F2F5",
         "font-disabled": "#5b6779",
         "font-view-selection": "#ffffff",
@@ -103,15 +104,7 @@
             "success": "#458056",
             "warning": "#ffc671",
             "progress": "rgb(194, 226, 236)",
-            "tab-bg": "#16191d",
-            "list-view-group": {
-                "bg": "#434a56",
-                "bg-hover": "rgba(168, 175, 189, 0.3)",
-                "bg-selected-hover": "rgba(92, 173, 214, 0.4)",
-                "bg-expander": "#2C313A",
-                "bg-expander-hover": "#2d6c9f",
-                "bg-expander-selected-hover": "#3784c5"
-            }
+            "tab-bg": "#16191d"
         },
         "settings": {
             "invalid-light": "#C93636",

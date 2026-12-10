@@ -13,22 +13,24 @@ from qtpy import QtWidgets, QtCore, QtGui
 
 from ayon_core.lib.icon_definitions import MaterialSymbolsIcon
 from ayon_core.tools.utils import (
-    NiceCheckbox,
     ElideLabel,
     SeparatorWidget,
-    IconButton,
     MultiSelectionComboBox,
-    paint_image_with_color,
     get_qt_icon,
 )
 from ayon_core.pipeline.publish.report import PublishReport
-from ayon_core.resources import get_image_path
-from ayon_core.style import get_objected_colors
-from ayon_core.ui.components import AYButton, AYLineEdit, AYSpinBox
+from ayon_core.ui.components import (
+    AYButton,
+    AYCheckBox,
+    AYFrame,
+    AYLineEdit,
+    AYSpinBox,
+)
 
 from .constants import (
     ITEM_ID_ROLE,
-    ITEM_IS_GROUP_ROLE
+    ITEM_IS_GROUP_ROLE,
+    ITEM_KEY_ROLE,
 )
 from .delegates import GroupItemDelegate
 from .model import (
@@ -173,12 +175,22 @@ class DetailWidget(QtWidgets.QTextEdit):
         return size
 
 
+class _DetailItemDelegate(QtWidgets.QStyledItemDelegate):
+    """Detail widget starts under the file path, not one level deeper."""
+
+    def updateEditorGeometry(self, editor, option, index):
+        rect = QtCore.QRect(option.rect)
+        rect.setLeft(rect.left() - self.parent().indentation())
+        editor.setGeometry(rect)
+
+
 class PluginLoadReportWidget(QtWidgets.QWidget):
     def __init__(self, parent: QtWidgets.QWidget) -> None:
         super().__init__(parent)
 
         view = QtWidgets.QTreeView(self)
         view.setIndentation(20)
+        view.setItemDelegate(_DetailItemDelegate(view))
         view.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
         view.setTextElideMode(QtCore.Qt.ElideLeft)
         view.setHeaderHidden(True)
@@ -433,6 +445,18 @@ def _format_timestamp(created: float) -> str:
     return datetime.fromtimestamp(created).strftime("%Y/%m/%d %H:%M:%S ")
 
 
+def _get_log_key(source: str, log: ReportLog) -> tuple:
+    """Identify log by value, a loaded report has new log objects."""
+    if log.type == "error":
+        return source, log.type, log.created, log.traceback
+    return source, log.type, log.created, log.levelname, log.message
+
+
+def _is_scrolled_to_bottom(widget: QtWidgets.QPlainTextEdit) -> bool:
+    scroll_bar = widget.verticalScrollBar()
+    return scroll_bar.value() >= scroll_bar.maximum() - 1
+
+
 @dataclass
 class _LogEntry:
     """Log message in the logs document.
@@ -523,7 +547,7 @@ class _LogFiller:
         # Messages with their positions in the document for searching
         self.entries: list[_LogEntry] = []
         self.first_line = True
-        self.cursor = None
+        self.cursor: QtGui.QTextCursor | None = None
         # Do not use the widget's current char format, it is the format
         #   of the text at its cursor (e.g. a colored log level prefix)
         default_format = QtGui.QTextCharFormat()
@@ -561,12 +585,20 @@ class _LogFiller:
             self.cursor.position() - position != len(message),
         ))
 
-    def iter_fill(self) -> typing.Iterator[float]:
+    def iter_fill(
+        self, keep_scroll: bool, follow: bool = False
+    ) -> typing.Iterator[float]:
         """Fill the output widget with the logs.
 
         The current logs stay visible until the new document is filled.
             Yields after each log so the filling can be split into steps
             and stopped.
+
+        Args:
+            keep_scroll (bool): Keep the scroll position of the current
+                logs, otherwise the new logs are shown from the top.
+            follow (bool): Show the end of the new logs also when the
+                current logs fit without scrolling.
 
         Yields:
             float: Progress of the filling from 0.0 to 1.0.
@@ -584,25 +616,7 @@ class _LogFiller:
         self.cursor = QtGui.QTextCursor(document)
 
         for index, (source, log) in enumerate(self.logs):
-            timestamp = ""
-            if self.show_timestamp and log.created is not None:
-                timestamp = _format_timestamp(log.created)
-
-            if log.type == "record":
-                self._add_entry(
-                    log.message, timestamp, log.levelname, source
-                )
-                exc_info = log.exc_info
-                if exc_info:
-                    self._add_entry(exc_info, source=source)
-
-            elif log.type == "error":
-                self._add_entry(
-                    log.traceback, timestamp, "TRACEBACK", source
-                )
-
-            else:
-                print(log.type)
+            self._add_log(source, log)
             yield (index + 1) / log_count
 
         # Plain text edit requires the plain text layout which, unlike the
@@ -611,14 +625,61 @@ class _LogFiller:
         document.setDocumentLayout(
             QtWidgets.QPlainTextDocumentLayout(document)
         )
+        output_widget = self.output_widget
+        scroll_bar = output_widget.verticalScrollBar()
+        at_bottom = (
+            keep_scroll
+            and (follow or scroll_bar.maximum() > 0)
+            and _is_scrolled_to_bottom(output_widget)
+        )
+        scroll_value = scroll_bar.value() if keep_scroll else 0
         # Delete the previous logs, the widget deletes only the document
         #   it created itself
-        old_document = self.output_widget.document()
-        if old_document.parent() is not self.output_widget:
+        old_document = output_widget.document()
+        if old_document.parent() is not output_widget:
             old_document = None
-        self.output_widget.setDocument(document)
+        output_widget.setDocument(document)
         if old_document is not None:
             old_document.deleteLater()
+        scroll_bar.setValue(
+            scroll_bar.maximum() if at_bottom else scroll_value
+        )
+
+    def append(self, entries: list[_LogEntry]) -> None:
+        """Append the logs to the current document of the output widget.
+
+        Args:
+            entries (list[_LogEntry]): Entries of the logs in the document,
+                new entries are added to the list.
+
+        """
+        output_widget = self.output_widget
+        at_bottom = _is_scrolled_to_bottom(output_widget)
+        self.entries = entries
+        self.first_line = output_widget.document().isEmpty()
+        self.cursor = QtGui.QTextCursor(output_widget.document())
+        self.cursor.movePosition(QtGui.QTextCursor.End)
+        self.cursor.beginEditBlock()
+        for source, log in self.logs:
+            self._add_log(source, log)
+        self.cursor.endEditBlock()
+        if at_bottom:
+            scroll_bar = output_widget.verticalScrollBar()
+            scroll_bar.setValue(scroll_bar.maximum())
+
+    def _add_log(self, source: str, log: ReportLog) -> None:
+        timestamp = ""
+        if self.show_timestamp and log.created is not None:
+            timestamp = _format_timestamp(log.created)
+
+        if log.type == "record":
+            self._add_entry(log.message, timestamp, log.levelname, source)
+            exc_info = log.exc_info
+            if exc_info:
+                self._add_entry(exc_info, source=source)
+
+        elif log.type == "error":
+            self._add_entry(log.traceback, timestamp, "TRACEBACK", source)
 
 
 class _LogMatchesModel(QtCore.QAbstractListModel):
@@ -891,7 +952,7 @@ class DetailsWidget(QtWidgets.QWidget):
         ):
             widget.setFixedHeight(control_height)
 
-        timestamp_check = NiceCheckbox(parent=header_widget)
+        timestamp_check = AYCheckBox(header_widget)
         timestamp_check.setChecked(True)
         timestamp_label = QtWidgets.QLabel("Show timestamps", header_widget)
 
@@ -924,21 +985,37 @@ class DetailsWidget(QtWidgets.QWidget):
         matches_view.setFocusPolicy(QtCore.Qt.NoFocus)
         matches_view.setVisible(False)
 
-        output_widget = ZoomPlainText(self)
+        # Logs on dark background
+        output_frame = AYFrame(self, variant=AYFrame.Variants.Low)
+        output_widget = ZoomPlainText(output_frame)
         output_widget.setObjectName("PublishLogConsole")
         output_widget.setTextInteractionFlags(QtCore.Qt.TextBrowserInteraction)
+        output_widget.setAttribute(QtCore.Qt.WA_TranslucentBackground)
+        output_widget.viewport().setAttribute(
+            QtCore.Qt.WA_TranslucentBackground
+        )
+
+        output_layout = QtWidgets.QVBoxLayout(output_frame)
+        output_layout.setContentsMargins(4, 4, 4, 4)
+        output_layout.addWidget(output_widget, 1)
 
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(header_widget, 0)
         layout.addWidget(matches_view, 0)
-        layout.addWidget(output_widget, 1)
+        layout.addWidget(output_frame, 1)
 
         # Do not refresh the logs on each typed character
         search_timer = QtCore.QTimer(self)
         search_timer.setSingleShot(True)
         search_timer.setInterval(300)
+
+        # Collect changes of report and filters into one refresh
+        refresh_timer = QtCore.QTimer(self)
+        refresh_timer.setSingleShot(True)
+        refresh_timer.setInterval(0)
+        refresh_timer.timeout.connect(self._update_logs)
 
         # Refresh of logs is done in steps to keep the UI responsive
         logs_job_timer = QtCore.QTimer(self)
@@ -978,6 +1055,13 @@ class DetailsWidget(QtWidgets.QWidget):
 
         self._is_active: bool = True
         self._need_refresh: bool = False
+        # Only new logs are added when report changed but filters did not
+        self._can_append: bool = False
+        self._follow_logs: bool = False
+        self._scroll_to_traceback: bool = False
+        # Keys of logs in the document to find the new logs
+        self._log_keys: list[tuple] = []
+        self._refresh_timer = refresh_timer
         self._logs_job_timer = logs_job_timer
         # Job yields progress of loading the logs, or None
         self._logs_job: typing.Iterator[float | None] | None = None
@@ -1051,9 +1135,16 @@ class DetailsWidget(QtWidgets.QWidget):
                 return True
         return super().eventFilter(obj, event)
 
-    def _on_timestamp_check(self) -> None:
+    def _request_refresh(self, can_append: bool = False) -> None:
+        if not self._need_refresh:
+            self._can_append = can_append
+        elif not can_append:
+            self._can_append = False
         self._need_refresh = True
-        self._update_logs()
+        self._refresh_timer.start()
+
+    def _on_timestamp_check(self) -> None:
+        self._request_refresh()
 
     def _set_search_mode(self, search_mode: bool) -> None:
         """Switch between filtering the logs and searching through them."""
@@ -1068,8 +1159,7 @@ class DetailsWidget(QtWidgets.QWidget):
         self._search_mode_btn.setToolTip(f"Switch to {other_mode}")
         self._surrounding_lines.setVisible(not search_mode)
         self._match_nav_widget.setVisible(search_mode)
-        self._need_refresh = True
-        self._update_logs()
+        self._request_refresh()
 
     def _on_search_mode_toggle(self) -> None:
         self._set_search_mode(not self._search_mode)
@@ -1192,8 +1282,7 @@ class DetailsWidget(QtWidgets.QWidget):
         self._search_text = search_text
         # Filter mode shows only the matching logs
         if not self._search_mode:
-            self._need_refresh = True
-            self._update_logs()
+            self._request_refresh()
             return
 
         # Running refresh of logs searches the new logs when it is done
@@ -1203,17 +1292,16 @@ class DetailsWidget(QtWidgets.QWidget):
 
     def _on_level_filter_changed(self) -> None:
         self._level_filter = set(self._level_filter_widget.value())
-        self._need_refresh = True
-        self._update_logs()
+        self._request_refresh()
 
     def _on_surrounding_lines_changed(self, value: int) -> None:
         self._surrounding_line_count = value
-        self._need_refresh = True
-        self._update_logs()
+        self._request_refresh()
 
     def clear(self) -> None:
         self._logs_job = None
         self._log_entries = []
+        self._log_keys = []
         self._output_widget.set_loading_text(None)
         self._output_widget.setPlainText("")
 
@@ -1226,50 +1314,70 @@ class DetailsWidget(QtWidgets.QWidget):
             self._logs_job_timer.start()
         self._update_logs()
 
-    def set_report(self, report: PublishReport | None) -> None:
+    def set_report(
+        self, report: PublishReport | None, follow_logs: bool = False
+    ) -> None:
+        """Set report, filters are kept.
+
+        Logs of a report of the same publishing which only has more logs
+            are added to the end, without loading the logs again.
+
+        Args:
+            report (PublishReport | None): Report to show.
+            follow_logs (bool): Show the newest logs, unless the logs were
+                scrolled up. Used while publishing.
+
+        """
         self._report_item = report
-        self._plugin_filter = set()
-        self._instance_filter = set()
-        self._level_filter_widget.set_value([])
-        self._level_filter = set()
-        self._surrounding_lines.setValue(0)
-        self._surrounding_line_count = 0
-        self._need_refresh = True
-        self._update_logs()
+        self._follow_logs = follow_logs
+        self._request_refresh(can_append=True)
+
+    def show_traceback(self) -> None:
+        """Load the logs again and scroll to the last traceback."""
+        self._scroll_to_traceback = True
+        self._request_refresh()
 
     def set_plugin_filter(self, plugin_filter: set[str]) -> None:
+        if plugin_filter == self._plugin_filter:
+            return
         self._plugin_filter = plugin_filter
-        self._need_refresh = True
-        self._update_logs()
+        self._request_refresh()
 
     def set_instance_filter(self, instance_filter: set[str]) -> None:
+        if instance_filter == self._instance_filter:
+            return
         self._instance_filter = instance_filter
-        self._need_refresh = True
-        self._update_logs()
+        self._request_refresh()
 
     def _update_logs(self) -> None:
         if not self._is_active or not self._need_refresh:
             return
+        # New logs are added when the running job is done, restarting it
+        #   on each report update would not show any logs during publishing
+        #   and would lose matches of a running search
+        if self._can_append and self._logs_job is not None:
+            return
         self._need_refresh = False
-
-        # Matches of the current logs would be misleading
-        self._matches_model.set_matches([])
-        self._matches_model.set_searching(bool(self._search_text))
-        self._update_matches_view()
-        self._update_highlights()
+        self._refresh_timer.stop()
+        can_append = self._can_append
 
         report = self._report_item
         if report is None:
             self._logs_job = None
             self._log_entries = []
+            self._log_keys = []
+            self._matches_model.set_matches([])
             self._matches_model.set_searching(False)
+            self._update_matches_view()
+            self._update_highlights()
             self._output_widget.set_loading_text(None)
             self._output_widget.setPlainText("")
             return
 
         # Replace the job in progress, it is for outdated filters
-        self._output_widget.set_loading_text("Loading logs...")
-        self._start_logs_job(self._iter_update_logs(report), is_refresh=True)
+        self._start_logs_job(
+            self._iter_update_logs(report, can_append), is_refresh=True
+        )
 
     def _start_logs_job(
         self, job: typing.Iterator[float | None], is_refresh: bool
@@ -1294,8 +1402,11 @@ class DetailsWidget(QtWidgets.QWidget):
         except StopIteration:
             if self._logs_job is job:
                 self._logs_job = None
+            if self._need_refresh:
+                self._refresh_timer.start()
             return
 
+        # Logs loaded in one step are shown without the loading text
         if self._logs_job_is_refresh and progress is not None:
             self._output_widget.set_loading_text(
                 f"Loading logs... {int(progress * 100)}%"
@@ -1328,7 +1439,7 @@ class DetailsWidget(QtWidgets.QWidget):
         self._update_matches_view()
 
     def _iter_update_logs(
-        self, report: PublishReport
+        self, report: PublishReport, can_append: bool
     ) -> typing.Iterator[float | None]:
         # Logs with their source: the plugin and the instance if it has one
         plugin_labels = {
@@ -1375,19 +1486,66 @@ class DetailsWidget(QtWidgets.QWidget):
                 if index in matching_indices
             ]
 
+        log_keys = [_get_log_key(source, log) for source, log in filtered_logs]
         show_timestamp = self._timestamp_check.isChecked()
+        old_keys = self._log_keys
+        # Many new logs are loaded in steps like all logs
+        if (
+            can_append
+            and old_keys
+            and len(old_keys) <= len(log_keys) <= len(old_keys) + 1000
+            and log_keys[:len(old_keys)] == old_keys
+        ):
+            entry_count = len(self._log_entries)
+            filler = _LogFiller(
+                self._output_widget,
+                filtered_logs[len(old_keys):],
+                show_timestamp,
+            )
+            filler.append(self._log_entries)
+            self._log_keys = log_keys
+            self._output_widget.set_loading_text(None)
+            self._logs_job_is_refresh = False
+            # Search only in the new logs
+            if self._search_text and self._search_mode:
+                self._add_matches([
+                    match
+                    for entry in self._log_entries[entry_count:]
+                    for match in entry.iter_matches(self._search_text)
+                ])
+            return
+
         filler = _LogFiller(
             self._output_widget,
             filtered_logs,
             show_timestamp,
         )
-        yield from filler.iter_fill()
+        yield from filler.iter_fill(
+            keep_scroll=can_append, follow=self._follow_logs
+        )
         self._log_entries = filler.entries
+        self._log_keys = log_keys
         self._output_widget.set_loading_text(None)
+        # Pending refresh fills the logs again and resets the scroll
+        if self._scroll_to_traceback and not self._need_refresh:
+            self._scroll_to_traceback = False
+            self._scroll_to_last_traceback()
         # Search in the new logs, changes of search text do not have to
         #   wait for the refresh anymore
         self._logs_job_is_refresh = False
         yield from self._iter_search()
+
+    def _scroll_to_last_traceback(self) -> None:
+        for entry in reversed(self._log_entries):
+            if entry.level == "TRACEBACK":
+                break
+        else:
+            return
+        block = self._output_widget.document().findBlock(entry.position)
+        # Keep the log line before the traceback visible
+        self._output_widget.verticalScrollBar().setValue(
+            max(0, block.firstLineNumber() - 1)
+        )
 
     def _log_matches_search(self, log: ReportLog) -> bool:
         if log.type == "record":
@@ -1601,10 +1759,10 @@ class PluginsDetailsWidget(QtWidgets.QWidget):
             return
 
         self._plugin_filter = plugin_filter
-        self._invalidate_filters()
+        self._need_refresh = True
+        self._update_widgets()
 
     def set_report(self, report):
-        self._plugin_filter = set()
         self._need_refresh = True
         self._report_item = report
         self._update_widgets()
@@ -1625,6 +1783,8 @@ class PluginsDetailsWidget(QtWidgets.QWidget):
 
         self._need_refresh = False
 
+        scroll_bar = self._scroll_area.verticalScrollBar()
+        scroll_value = scroll_bar.value()
         # Hide content widget before updating
         # - add widgets to layout can happen without recalculating
         #   the layout and widget size hints
@@ -1632,9 +1792,13 @@ class PluginsDetailsWidget(QtWidgets.QWidget):
 
         self._clear_widgets()
         if self._report_item is None:
+            self._empty_label.setVisible(True)
             return
 
+        # Widgets are created only for selected plugins
         for plugin_info in self._report_item.plugins_info:
+            if plugin_info.id not in self._plugin_filter:
+                continue
             process_time = 0.0
             for process_report in plugin_info.process_reports:
                 process_time += process_report.process_time
@@ -1646,18 +1810,11 @@ class PluginsDetailsWidget(QtWidgets.QWidget):
             self._widgets_by_plugin_id[plugin_info.id] = widget
             self._content_layout.addWidget(widget, 0)
 
-        self._invalidate_filters()
-
-    def _invalidate_filters(self) -> None:
-        any_visible = False
-        for plugin_id, widget in self._widgets_by_plugin_id.items():
-            visible = plugin_id in self._plugin_filter
-            widget.setVisible(visible)
-            if visible:
-                any_visible = True
-
+        any_visible = bool(self._widgets_by_plugin_id)
         self._content_widget.setVisible(any_visible)
         self._empty_label.setVisible(not any_visible)
+        # Keep position when the report is refreshed during publishing
+        QtCore.QTimer.singleShot(0, lambda: scroll_bar.setValue(scroll_value))
 
 
 class DeselectableTreeView(QtWidgets.QTreeView):
@@ -1732,15 +1889,20 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
         plugins_proxy = PluginProxyModel()
         plugins_proxy.setSourceModel(plugins_model)
 
-        removed_instances_check = NiceCheckbox(parent=self)
+        instances_widget = QtWidgets.QWidget(self)
+
+        removed_instances_widget = QtWidgets.QWidget(instances_widget)
+        removed_instances_check = AYCheckBox(removed_instances_widget)
         removed_instances_check.setChecked(instances_proxy.ignore_removed)
         removed_instances_label = QtWidgets.QLabel(
-            "Hide removed instances", self
+            "Hide removed instances", removed_instances_widget
         )
 
-        removed_instances_layout = QtWidgets.QHBoxLayout()
+        removed_instances_layout = QtWidgets.QHBoxLayout(
+            removed_instances_widget
+        )
         removed_instances_layout.setSpacing(6)
-        removed_instances_layout.setContentsMargins(0, 0, 0, 0)
+        removed_instances_layout.setContentsMargins(4, 0, 4, 0)
         removed_instances_layout.addWidget(removed_instances_check, 0)
         removed_instances_layout.addWidget(removed_instances_label, 1)
 
@@ -1758,13 +1920,20 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
         instances_delegate = GroupItemDelegate(instances_view)
         instances_view.setItemDelegate(instances_delegate)
 
-        skipped_plugins_check = NiceCheckbox(parent=self)
-        skipped_plugins_check.setChecked(plugins_proxy.ignore_skipped)
-        skipped_plugins_label = QtWidgets.QLabel("Hide skipped plugins", self)
+        plugins_widget = QtWidgets.QWidget(self)
 
-        skipped_plugins_layout = QtWidgets.QHBoxLayout()
+        skipped_plugins_widget = QtWidgets.QWidget(plugins_widget)
+        skipped_plugins_check = AYCheckBox(skipped_plugins_widget)
+        skipped_plugins_check.setChecked(plugins_proxy.ignore_skipped)
+        skipped_plugins_label = QtWidgets.QLabel(
+            "Hide skipped plugins", skipped_plugins_widget
+        )
+
+        skipped_plugins_layout = QtWidgets.QHBoxLayout(
+            skipped_plugins_widget
+        )
         skipped_plugins_layout.setSpacing(6)
-        skipped_plugins_layout.setContentsMargins(0, 0, 0, 0)
+        skipped_plugins_layout.setContentsMargins(4, 0, 4, 0)
         skipped_plugins_layout.addWidget(skipped_plugins_check, 0)
         skipped_plugins_layout.addWidget(skipped_plugins_label, 1)
 
@@ -1785,28 +1954,20 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
         details_widget = QtWidgets.QWidget(self)
         details_tab_widget = QtWidgets.QTabWidget(details_widget)
 
-        btns_widget = QtWidgets.QWidget(details_widget)
-
-        popout_image = QtGui.QImage(get_image_path("popout.png"))
-        popout_color = get_objected_colors("font")
-        popout_icon = QtGui.QIcon(
-            paint_image_with_color(popout_image, popout_color.get_qcolor())
+        details_popup_btn = AYButton(
+            details_tab_widget,
+            variant=AYButton.Variants.Nav,
+            icon="open_in_new",
+            tooltip="Open in separate window",
         )
-        details_popup_btn = IconButton(btns_widget)
-        details_popup_btn.setIcon(popout_icon)
-        details_popup_btn.setToolTip("Pop Out")
-
-        btns_layout = QtWidgets.QHBoxLayout(btns_widget)
-        btns_layout.setSpacing(6)
-        btns_layout.setContentsMargins(0, 0, 0, 0)
-        btns_layout.addStretch(1)
-        btns_layout.addWidget(details_popup_btn, 0)
+        details_tab_widget.setCornerWidget(
+            details_popup_btn, QtCore.Qt.TopRightCorner
+        )
 
         details_layout = QtWidgets.QVBoxLayout(details_widget)
-        details_layout.setSpacing(6)
+        details_layout.setSpacing(0)
         details_layout.setContentsMargins(0, 0, 0, 0)
         details_layout.addWidget(details_tab_widget, 1)
-        details_layout.addWidget(btns_widget, 0)
 
         details_popup = DetailsPopup(self, details_tab_widget)
 
@@ -1823,21 +1984,38 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
             plugin_load_report_widget, "Crashed plugins"
         )
 
-        instances_widget = QtWidgets.QWidget(self)
-        instances_layout = QtWidgets.QVBoxLayout(instances_widget)
-        instances_layout.setSpacing(6)
-        instances_layout.setContentsMargins(0, 0, 0, 0)
-        instances_layout.addLayout(removed_instances_layout, 0)
-        instances_layout.addWidget(instances_view, 1)
+        instances_frame = AYFrame(
+            instances_widget, variant=AYFrame.Variants.Low
+        )
+        removed_instances_widget.setParent(instances_frame)
+        instances_view.setParent(instances_frame)
+        instances_frame_layout = QtWidgets.QVBoxLayout(instances_frame)
+        instances_frame_layout.setContentsMargins(6, 8, 6, 6)
+        instances_frame_layout.setSpacing(6)
+        instances_frame_layout.addWidget(removed_instances_widget, 0)
+        instances_frame_layout.addWidget(instances_view, 1)
 
-        plugins_widget = QtWidgets.QWidget(self)
+        instances_layout = QtWidgets.QVBoxLayout(instances_widget)
+        instances_layout.setSpacing(0)
+        instances_layout.setContentsMargins(0, 0, 0, 0)
+        instances_layout.addWidget(instances_frame, 1)
+
+        plugins_frame = AYFrame(plugins_widget, variant=AYFrame.Variants.Low)
+        skipped_plugins_widget.setParent(plugins_frame)
+        plugins_view.setParent(plugins_frame)
+        plugins_frame_layout = QtWidgets.QVBoxLayout(plugins_frame)
+        plugins_frame_layout.setContentsMargins(6, 8, 6, 6)
+        plugins_frame_layout.setSpacing(6)
+        plugins_frame_layout.addWidget(skipped_plugins_widget, 0)
+        plugins_frame_layout.addWidget(plugins_view, 1)
+
         plugins_layout = QtWidgets.QVBoxLayout(plugins_widget)
-        plugins_layout.setSpacing(6)
+        plugins_layout.setSpacing(0)
         plugins_layout.setContentsMargins(0, 0, 0, 0)
-        plugins_layout.addLayout(skipped_plugins_layout, 0)
-        plugins_layout.addWidget(plugins_view, 1)
+        plugins_layout.addWidget(plugins_frame, 1)
 
         splitter = QtWidgets.QSplitter(self)
+        splitter.setHandleWidth(2)
         splitter.setChildrenCollapsible(False)
         splitter.addWidget(instances_widget)
         splitter.addWidget(plugins_widget)
@@ -1858,6 +2036,9 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
         plugins_view.selectionModel().selectionChanged.connect(
             self._on_plugin_change
         )
+        for view in (instances_view, plugins_view):
+            view.expanded.connect(self._on_group_expand_change)
+            view.collapsed.connect(self._on_group_expand_change)
 
         skipped_plugins_check.stateChanged.connect(
             self._on_skipped_plugin_check
@@ -1871,6 +2052,12 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
         self._current_tab_idx = 0
         self._ignore_selection_changes = False
         self._report_item = None
+        # Selection and collapsed groups chosen by user, kept when items
+        #   are not in a report, e.g. instances before collection
+        self._selected_instance_keys: set[str] = set()
+        self._selected_plugin_names: set[str] = set()
+        self._collapsed_group_ids: set[str] = set()
+        self._details_popup_btn = details_popup_btn
         self._logs_text_widget = logs_text_widget
         self._plugin_load_report_widget = plugin_load_report_widget
         self._plugins_details_widget = plugins_details_widget
@@ -1922,30 +2109,162 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
         report = PublishReport.from_data(report_data)
         self.set_report(report)
 
-    def set_report(self, report: PublishReport | None) -> None:
+    def set_report(
+        self, report: PublishReport | None, follow_logs: bool = False
+    ) -> None:
+        """Set report to show.
+
+        Selected instances and plugins, expanded groups and logs filters
+            are kept, also when the report is of a new publishing. Plugins
+            are matched by their name, their ids change on reset.
+
+        Args:
+            report (PublishReport | None): Report to show.
+            follow_logs (bool): Show the newest logs, unless the logs were
+                scrolled up. Used while publishing.
+
+        """
+        old_report = self._report_item
+        had_crashed_paths = bool(
+            old_report is not None and old_report.blocking_crashed_paths
+        )
+        instances_scroll = self._instances_view.verticalScrollBar().value()
+        plugins_scroll = self._plugins_view.verticalScrollBar().value()
+
         self._ignore_selection_changes = True
 
         self._report_item = report
         errored_instance_ids = set()
         errored_plugin_ids = set()
+        warned_plugin_ids = set()
         if report is not None:
             logs_summary = report.get_logs_summary()
             errored_instance_ids = logs_summary.errored_instance_ids
             errored_plugin_ids = logs_summary.errored_plugin_ids
-        self._instances_model.set_report(report, errored_instance_ids)
-        self._plugins_model.set_report(report, errored_plugin_ids)
-        self._logs_text_widget.set_report(report)
-        self._plugin_load_report_widget.set_report(report)
-        self._plugins_details_widget.set_report(report)
-        if report is not None and report.blocking_crashed_paths:
-            self._details_tab_widget.setCurrentWidget(
-                self._plugin_load_report_widget
+            warned_plugin_ids = logs_summary.warned_plugin_ids
+        if self._instances_model.set_report(report, errored_instance_ids):
+            self._set_view_state(
+                self._instances_view,
+                ITEM_KEY_ROLE,
+                self._selected_instance_keys,
+                instances_scroll,
+            )
+        if self._plugins_model.set_report(
+            report, errored_plugin_ids, warned_plugin_ids
+        ):
+            self._set_view_state(
+                self._plugins_view,
+                ITEM_KEY_ROLE,
+                self._selected_plugin_names,
+                plugins_scroll,
             )
 
         self._ignore_selection_changes = False
 
-        self._instances_view.expandAll()
-        self._plugins_view.expandAll()
+        instance_ids = self._get_selected_ids(self._instances_view)
+        if report is not None and not report.instances_by_id:
+            # Selected instances are not collected yet, show no logs of
+            #   other instances meanwhile
+            instance_ids = set(self._selected_instance_keys)
+        plugin_ids = self._get_selected_ids(self._plugins_view)
+        self._logs_text_widget.set_instance_filter(instance_ids)
+        self._logs_text_widget.set_plugin_filter(plugin_ids)
+        self._logs_text_widget.set_report(report, follow_logs)
+        self._plugin_load_report_widget.set_report(report)
+        self._plugins_details_widget.set_plugin_filter(plugin_ids)
+        self._plugins_details_widget.set_report(report)
+        if (
+            report is not None
+            and report.blocking_crashed_paths
+            and not had_crashed_paths
+        ):
+            self._details_tab_widget.setCurrentWidget(
+                self._plugin_load_report_widget
+            )
+
+    def show_error(
+        self, plugin_id: str | None, instance_id: str | None
+    ) -> None:
+        """Select the plugin and the instance of the error.
+
+        Logs are scrolled to the traceback of the error.
+
+        """
+        self._details_tab_widget.setCurrentWidget(self._logs_text_widget)
+        for view, item_id in (
+            (self._plugins_view, plugin_id),
+            (self._instances_view, instance_id),
+        ):
+            index = self._find_index(view, item_id)
+            if index is None:
+                view.clearSelection()
+                continue
+            view.selectionModel().select(
+                index,
+                QtCore.QItemSelectionModel.ClearAndSelect
+                | QtCore.QItemSelectionModel.Rows,
+            )
+            view.scrollTo(index, QtWidgets.QAbstractItemView.PositionAtCenter)
+        self._logs_text_widget.show_traceback()
+
+    @staticmethod
+    def _find_index(
+        view: QtWidgets.QTreeView, item_id: str | None
+    ) -> QtCore.QModelIndex | None:
+        if item_id is None:
+            return None
+        model = view.model()
+        for row in range(model.rowCount()):
+            group_index = model.index(row, 0)
+            if group_index.data(ITEM_ID_ROLE) == item_id:
+                return group_index
+            for child_row in range(model.rowCount(group_index)):
+                index = model.index(child_row, 0, group_index)
+                if index.data(ITEM_ID_ROLE) == item_id:
+                    return index
+        return None
+
+    @staticmethod
+    def _get_selected_ids(view: QtWidgets.QTreeView) -> set[str]:
+        return {
+            index.data(ITEM_ID_ROLE)
+            for index in view.selectionModel().selectedRows()
+            if index.isValid()
+        }
+
+    def _set_view_state(
+        self,
+        view: QtWidgets.QTreeView,
+        key_role: int,
+        selected_keys: set,
+        scroll_value: int,
+    ) -> None:
+        model = view.model()
+        selection = QtCore.QItemSelection()
+        for row in range(model.rowCount()):
+            index = model.index(row, 0)
+            if index.data(ITEM_IS_GROUP_ROLE):
+                view.setExpanded(
+                    index,
+                    index.data(ITEM_ID_ROLE) not in self._collapsed_group_ids,
+                )
+                indexes = [
+                    model.index(child_row, 0, index)
+                    for child_row in range(model.rowCount(index))
+                ]
+            else:
+                indexes = [index]
+            for item_index in indexes:
+                if item_index.data(key_role) in selected_keys:
+                    selection.select(item_index, item_index)
+
+        view.selectionModel().select(
+            selection,
+            QtCore.QItemSelectionModel.ClearAndSelect
+            | QtCore.QItemSelectionModel.Rows,
+        )
+        view.doItemsLayout()
+        view.verticalScrollBar().setValue(scroll_value)
 
     def _on_tab_change(self, new_idx):
         if self._current_tab_idx == new_idx:
@@ -1956,15 +2275,26 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
         old_widget.set_active(False)
         new_widget.set_active(True)
 
+    def _on_group_expand_change(self, index):
+        if self._ignore_selection_changes:
+            return
+        group_id = index.data(ITEM_ID_ROLE)
+        view = self.sender()
+        if view.isExpanded(index):
+            self._collapsed_group_ids.discard(group_id)
+        else:
+            self._collapsed_group_ids.add(group_id)
+
     def _on_instance_change(self, *_args):
         if self._ignore_selection_changes:
             return
 
         instance_ids = set()
-        for index in self._instances_view.selectedIndexes():
-            if index.isValid():
-                instance_ids.add(index.data(ITEM_ID_ROLE))
-
+        instance_keys = set()
+        for index in self._instances_view.selectionModel().selectedRows():
+            instance_ids.add(index.data(ITEM_ID_ROLE))
+            instance_keys.add(index.data(ITEM_KEY_ROLE))
+        self._selected_instance_keys = instance_keys
         self._logs_text_widget.set_instance_filter(instance_ids)
 
     def _on_plugin_change(self, *_args):
@@ -1972,9 +2302,11 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
             return
 
         plugin_ids = set()
-        for index in self._plugins_view.selectedIndexes():
-            if index.isValid():
-                plugin_ids.add(index.data(ITEM_ID_ROLE))
+        plugin_names = set()
+        for index in self._plugins_view.selectionModel().selectedRows():
+            plugin_ids.add(index.data(ITEM_ID_ROLE))
+            plugin_names.add(index.data(ITEM_KEY_ROLE))
+        self._selected_plugin_names = plugin_names
 
         self._logs_text_widget.set_plugin_filter(plugin_ids)
         self._plugins_details_widget.set_plugin_filter(plugin_ids)
@@ -1991,13 +2323,18 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
 
     def _on_details_popup(self):
         self._details_widget.setVisible(False)
+        self._details_popup_btn.setVisible(False)
         self._details_popup.show()
 
     def _on_popup_close(self):
         self._details_widget.setVisible(True)
+        self._details_popup_btn.setVisible(True)
         layout = self._details_widget.layout()
         layout.insertWidget(0, self._details_tab_widget)
 
     def close_details_popup(self):
         if self._details_popup.isVisible():
             self._details_popup.close()
+
+    def is_details_popup_visible(self) -> bool:
+        return self._details_popup.isVisible()

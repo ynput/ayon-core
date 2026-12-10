@@ -15,6 +15,9 @@ from ayon_core.tools.utils import (
     GoToCurrentButton,
 )
 from ayon_core.tools.publisher.abstract import AbstractPublisherFrontend
+from ayon_core.ui.variants import QTreeViewVariants
+
+from .widgets import SectionWidget
 
 if typing.TYPE_CHECKING:
     from ayon_core.tools.common_models import (
@@ -239,6 +242,8 @@ class CreateContextWidget(QtWidgets.QWidget):
         self._last_selected_task_name: str | None = None
 
         headers_widget = QtWidgets.QWidget(self)
+        # Same height as titles next to it so lists below are aligned
+        headers_widget.setFixedHeight(SectionWidget.title_height)
 
         filters_widget = FoldersFiltersWidget(headers_widget)
 
@@ -248,25 +253,31 @@ class CreateContextWidget(QtWidgets.QWidget):
 
         headers_layout = QtWidgets.QHBoxLayout(headers_widget)
         headers_layout.setContentsMargins(0, 0, 0, 0)
-        headers_layout.setSpacing(5)
+        headers_layout.setSpacing(4)
         headers_layout.addWidget(filters_widget, 1)
         headers_layout.addWidget(current_context_btn, 0)
 
         hierarchy_controller = CreateHierarchyController(controller)
 
         folders_widget = FoldersWidget(
-            hierarchy_controller, self, handle_expected_selection=True
+            hierarchy_controller,
+            self,
+            handle_expected_selection=True,
+            view_variant=QTreeViewVariants.Dark_Header,
         )
 
         tasks_widget = TasksWidget(
-            hierarchy_controller, self, handle_expected_selection=True
+            hierarchy_controller,
+            self,
+            handle_expected_selection=True,
+            view_variant=QTreeViewVariants.Dark_Header,
         )
 
         main_layout = QtWidgets.QVBoxLayout(self)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
         main_layout.addWidget(headers_widget, 0)
-        main_layout.addSpacing(5)
+        main_layout.addSpacing(8)
         main_layout.addWidget(folders_widget, 2)
         main_layout.addWidget(tasks_widget, 1)
 

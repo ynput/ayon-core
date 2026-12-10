@@ -1,35 +1,40 @@
 from __future__ import annotations
 
-import typing
 from typing import Generator
 
 from qtpy import QtWidgets, QtCore
 
 from ayon_core.tools.publisher.abstract import AbstractPublisherFrontend
+from ayon_core.ui.components import AYButton, AYLabel
 
-from .border_label_widget import BorderedLabelWidget
 from .card_view_widgets import InstanceCardView
 from .list_view_widgets import InstanceListView
 from .widgets import (
     AbstractInstanceView,
     CreateInstanceBtn,
+    ExpandingFilterWidget,
+    GroupByBtn,
+    InstancesSelection,
     RemoveInstanceBtn,
+    SectionWidget,
     ViewTypeSwitch,
+    WidthHandle,
+    instance_matches_filter_text,
 )
 from .create_widget import CreateWidget
 from .product_info import ProductInfoWidget
-
-if typing.TYPE_CHECKING:
-    from .widgets import InstancesSelection
 
 
 class OverviewWidget(QtWidgets.QFrame):
     create_requested = QtCore.Signal()
     convert_requested = QtCore.Signal()
     publish_tab_requested = QtCore.Signal()
+    help_requested = QtCore.Signal(QtCore.QPoint)
 
     anim_end_value = 200
     anim_duration = 200
+    views_default_width = 320
+    views_min_width = 220
 
     def __init__(
         self, controller: AbstractPublisherFrontend, parent: QtWidgets.QWidget
@@ -45,10 +50,38 @@ class OverviewWidget(QtWidgets.QFrame):
 
         # --- Created Products/Instances ---
         # Common widget for creation and overview
-        product_views_widget = BorderedLabelWidget(
-            "Products to publish",
-            product_content_widget
+        product_views_widget = QtWidgets.QWidget(product_content_widget)
+
+        products_title = AYLabel(
+            "Products to publish", parent=product_views_widget, bold=True
         )
+        products_title.setMinimumHeight(SectionWidget.title_height)
+        product_filter_widget = ExpandingFilterWidget(
+            product_views_widget,
+            placeholder="Filter products...",
+            tooltip=(
+                "Show products with all the words in their name, type,"
+                " folder or task, e.g. 'sh050 review'"
+            ),
+            button_variant=AYButton.Variants.Text,
+        )
+        group_by_btn = GroupByBtn(product_views_widget)
+
+        filter_summary_widget = QtWidgets.QWidget(product_views_widget)
+        filter_summary_widget.setVisible(False)
+        filter_summary_label = AYLabel(
+            parent=filter_summary_widget, dim=True, rel_text_size=-1
+        )
+        select_matching_btn = AYButton(
+            "Select all",
+            filter_summary_widget,
+            variant=AYButton.Variants.Text,
+            tooltip="Select all products matching the filter",
+        )
+        filter_summary_layout = QtWidgets.QHBoxLayout(filter_summary_widget)
+        filter_summary_layout.setContentsMargins(4, 0, 0, 0)
+        filter_summary_layout.addWidget(filter_summary_label, 1)
+        filter_summary_layout.addWidget(select_matching_btn, 0)
 
         product_view_cards = InstanceCardView(controller, product_views_widget)
         product_list_view = InstanceListView(controller, product_views_widget)
@@ -71,24 +104,25 @@ class OverviewWidget(QtWidgets.QFrame):
 
         # --- Overview ---
         # Product details widget
-        product_attributes_wrap = BorderedLabelWidget(
-            "Publish options", product_content_widget
-        )
+        product_attributes_wrap = QtWidgets.QWidget(product_content_widget)
         product_attributes_wrap.setVisible(False)
         product_attributes_widget = ProductInfoWidget(
             controller, product_attributes_wrap
         )
-        product_attributes_wrap.set_center_widget(product_attributes_widget)
+        product_attributes_layout = QtWidgets.QVBoxLayout(
+            product_attributes_wrap
+        )
+        product_attributes_layout.setContentsMargins(0, 0, 0, 0)
+        product_attributes_layout.addWidget(product_attributes_widget, 1)
 
         # Layout of buttons at the bottom of product view
         product_view_btns_layout = QtWidgets.QHBoxLayout()
-        product_view_btns_layout.setSpacing(6)
-        product_view_btns_layout.setContentsMargins(0, 5, 0, 0)
-        product_view_btns_layout.addWidget(create_btn)
-        product_view_btns_layout.addSpacing(5)
+        product_view_btns_layout.setSpacing(4)
+        product_view_btns_layout.setContentsMargins(0, 0, 0, 0)
         product_view_btns_layout.addWidget(delete_btn)
         product_view_btns_layout.addStretch(1)
         product_view_btns_layout.addWidget(view_type_switch)
+        product_view_btns_layout.addWidget(create_btn)
 
         # Layout of view and buttons
         # - widget 'product_view_widget' is necessary
@@ -96,20 +130,37 @@ class OverviewWidget(QtWidgets.QFrame):
         #   on child resize request!
         product_view_widget = QtWidgets.QWidget(product_views_widget)
         product_view_layout = QtWidgets.QVBoxLayout(product_view_widget)
-        product_view_layout.setSpacing(6)
+        product_view_layout.setSpacing(8)
         product_view_layout.setContentsMargins(0, 0, 0, 0)
+        title_layout = QtWidgets.QHBoxLayout()
+        title_layout.setContentsMargins(0, 0, 0, 0)
+        title_layout.setSpacing(4)
+        title_layout.addWidget(products_title, 0)
+        title_layout.addWidget(product_filter_widget, 1)
+        title_layout.addWidget(group_by_btn, 0)
+
+        product_view_layout.addLayout(title_layout, 0)
+        product_view_layout.addWidget(filter_summary_widget, 0)
         product_view_layout.addLayout(product_views_layout, 1)
         product_view_layout.addLayout(product_view_btns_layout, 0)
 
-        product_views_widget.set_center_widget(product_view_widget)
+        # Same top offset as titles in panels on publish page
+        product_views_wrap_layout = QtWidgets.QVBoxLayout(
+            product_views_widget
+        )
+        product_views_wrap_layout.setContentsMargins(0, 10, 0, 0)
+        product_views_wrap_layout.addWidget(product_view_widget, 1)
+        product_views_widget.setFixedWidth(self.views_default_width)
+
+        # Products width is changed by dragging the gap to the visible
+        #   widget next to them, the width stays when the page changes
+        create_handle = WidthHandle(product_content_widget)
+        attrs_handle = WidthHandle(product_content_widget)
 
         # Whole product layout with attributes and details
         product_content_layout = QtWidgets.QHBoxLayout(product_content_widget)
-        product_content_layout.setSpacing(6)
+        product_content_layout.setSpacing(0)
         product_content_layout.setContentsMargins(0, 0, 0, 0)
-        product_content_layout.addWidget(create_widget, 7)
-        product_content_layout.addWidget(product_views_widget, 3)
-        product_content_layout.addWidget(product_attributes_wrap, 7)
 
         # Product frame layout
         main_layout = QtWidgets.QVBoxLayout(self)
@@ -124,14 +175,25 @@ class OverviewWidget(QtWidgets.QFrame):
         change_anim.setEasingCurve(QtCore.QEasingCurve.InOutQuad)
 
         # --- Calbacks for instances/products view ---
+        create_widget.help_requested.connect(self.help_requested)
         create_btn.clicked.connect(self._on_create_clicked)
         delete_btn.clicked.connect(self._on_delete_clicked)
+        product_filter_widget.text_changed.connect(
+            self._on_filter_text_changed
+        )
+        group_by_btn.group_by_changed.connect(self._on_group_by_changed)
+        select_matching_btn.clicked.connect(self._on_select_matching)
         view_type_switch.view_type_changed.connect(
             self._on_view_type_changed
         )
 
         change_anim.valueChanged.connect(self._on_change_anim)
         change_anim.finished.connect(self._on_change_anim_finished)
+
+        create_handle.drag_started.connect(self._on_handle_drag_start)
+        attrs_handle.drag_started.connect(self._on_handle_drag_start)
+        create_handle.dragged.connect(self._on_create_handle_drag)
+        attrs_handle.dragged.connect(self._on_attrs_handle_drag)
 
         # Selection changed
         product_list_view.selection_changed.connect(
@@ -199,6 +261,10 @@ class OverviewWidget(QtWidgets.QFrame):
         self._product_list_view = product_list_view
         self._product_list_view_grouped = product_list_view_grouped
         self._product_views_layout = product_views_layout
+        self._product_filter_widget = product_filter_widget
+        self._group_by_btn = group_by_btn
+        self._filter_summary_widget = filter_summary_widget
+        self._filter_summary_label = filter_summary_label
 
         self._create_btn = create_btn
         self._delete_btn = delete_btn
@@ -208,13 +274,16 @@ class OverviewWidget(QtWidgets.QFrame):
         self._create_widget = create_widget
         self._product_views_widget = product_views_widget
         self._product_attributes_wrap = product_attributes_wrap
+        self._create_handle = create_handle
+        self._attrs_handle = attrs_handle
+        self._drag_start_width = self.views_default_width
 
         self._change_anim = change_anim
 
         # Start in create mode
         self._current_state = "create"
-        product_attributes_wrap.setVisible(False)
         create_btn.setVisible(False)
+        self._on_change_anim_finished()
 
     def make_sure_animation_is_finished(self):
         if self._change_anim.state() == QtCore.QAbstractAnimation.Running:
@@ -245,7 +314,7 @@ class OverviewWidget(QtWidgets.QFrame):
 
     def _start_animation(self):
         views_geo = self._product_views_widget.geometry()
-        layout_spacing = self._product_content_layout.spacing()
+        layout_spacing = self._create_handle.width()
         if self._create_widget.isVisible():
             create_geo = self._create_widget.geometry()
             product_geo = QtCore.QRect(create_geo)
@@ -265,6 +334,8 @@ class OverviewWidget(QtWidgets.QFrame):
 
         while self._product_content_layout.count():
             self._product_content_layout.takeAt(0)
+        self._create_handle.setVisible(False)
+        self._attrs_handle.setVisible(False)
         self._product_views_widget.setGeometry(views_geo)
         self._create_widget.setGeometry(create_geo)
         self._product_attributes_wrap.setGeometry(product_geo)
@@ -321,6 +392,38 @@ class OverviewWidget(QtWidgets.QFrame):
             instance_ids = set(instance_ids)
             self._controller.remove_instances(instance_ids)
 
+    def _on_filter_text_changed(self, text: str) -> None:
+        self._get_current_view().set_filter_text(text)
+        self._update_filter_summary()
+
+    def _get_matching_instance_ids(self) -> list[str]:
+        filter_text = self._product_filter_widget.text()
+        return [
+            instance.id
+            for instance in self._controller.get_instance_items()
+            if instance_matches_filter_text(filter_text, instance)
+        ]
+
+    def _update_filter_summary(self) -> None:
+        filtering = bool(self._product_filter_widget.text().strip())
+        self._filter_summary_widget.setVisible(filtering)
+        if not filtering:
+            return
+        count = len(self._controller.get_instance_items())
+        matching = len(self._get_matching_instance_ids())
+        self._filter_summary_label.setText(f"{matching} of {count} products")
+
+    def _on_select_matching(self) -> None:
+        self._get_current_view().set_selected_items(
+            InstancesSelection(set(self._get_matching_instance_ids()))
+        )
+        self._on_product_change()
+
+    def _on_group_by_changed(self, group_by: str) -> None:
+        for view in self._iter_views():
+            view.set_group_by(group_by)
+        self._refresh_instances(keep_selection=True)
+
     def _on_view_type_changed(self, view_type: str) -> None:
         self._change_view_type(view_type)
 
@@ -350,16 +453,13 @@ class OverviewWidget(QtWidgets.QFrame):
     def _on_change_anim(self, value: float) -> None:
         self._create_widget.setVisible(True)
         self._product_attributes_wrap.setVisible(True)
-        layout_spacing = self._product_content_layout.spacing()
+        layout_spacing = self._create_handle.width()
 
         content_width = (
             self._product_content_widget.width() - (layout_spacing * 2)
         )
         content_height = self._product_content_widget.height()
-        views_width = max(
-            int(content_width * 0.3),
-            self._product_views_widget.minimumWidth()
-        )
+        views_width = self._product_views_widget.width()
         width = content_width - views_width
         # Visible widths of other widgets
         product_attrs_width = int((float(width) / self.anim_end_value) * value)
@@ -380,22 +480,47 @@ class OverviewWidget(QtWidgets.QFrame):
 
     def _on_change_anim_finished(self) -> None:
         self._change_visibility_for_state()
-        self._product_content_layout.addWidget(self._create_widget, 7)
-        self._product_content_layout.addWidget(self._product_views_widget, 3)
-        self._product_content_layout.addWidget(
-            self._product_attributes_wrap, 7
-        )
+        layout = self._product_content_layout
+        layout.addWidget(self._create_widget, 1)
+        layout.addWidget(self._create_handle, 0)
+        layout.addWidget(self._product_views_widget, 0)
+        layout.addWidget(self._attrs_handle, 0)
+        layout.addWidget(self._product_attributes_wrap, 1)
 
     def _change_visibility_for_state(self) -> None:
-        self._create_widget.setVisible(
-            self._current_state == "create"
+        is_create = self._current_state == "create"
+        self._create_widget.setVisible(is_create)
+        self._create_handle.setVisible(is_create)
+        self._product_attributes_wrap.setVisible(not is_create)
+        self._attrs_handle.setVisible(not is_create)
+
+    def _on_handle_drag_start(self) -> None:
+        self._drag_start_width = self._product_views_widget.width()
+
+    def _on_create_handle_drag(self, offset: int) -> None:
+        self._set_views_width(self._drag_start_width - offset)
+
+    def _on_attrs_handle_drag(self, offset: int) -> None:
+        self._set_views_width(self._drag_start_width + offset)
+
+    def _set_views_width(self, width: int) -> None:
+        other_widget = self._create_widget
+        if self._current_state != "create":
+            other_widget = self._product_attributes_wrap
+        max_width = (
+            self._product_content_widget.width()
+            - self._create_handle.width()
+            - other_widget.minimumSizeHint().width()
         )
-        self._product_attributes_wrap.setVisible(
-            self._current_state == "publish"
-        )
+        width = max(self.views_min_width, min(width, max_width))
+        self._product_views_widget.setFixedWidth(width)
 
     def _on_instance_context_change(self, event) -> None:
-        self._refresh_instance_states(event["instance_ids"])
+        if self._group_by_btn.get_group_by() == "type":
+            self._refresh_instance_states(event["instance_ids"])
+            return
+        # Products may move to another folder or task group
+        self._refresh_instances(keep_selection=True)
 
     def _on_instance_requirement_changed(self, event) -> None:
         self._refresh_instance_states(event["instance_ids"])
@@ -413,6 +538,7 @@ class OverviewWidget(QtWidgets.QFrame):
                 view.set_refreshed(False)
 
         current_view.refresh_instance_states(instance_ids)
+        self._update_filter_summary()
 
     def _on_convert_requested(self) -> None:
         self.convert_requested.emit()
@@ -453,6 +579,7 @@ class OverviewWidget(QtWidgets.QFrame):
         if new_view is old_view:
             return
 
+        new_view.set_filter_text(self._product_filter_widget.text())
         if not new_view.refreshed:
             new_view.refresh()
             new_view.set_refreshed(True)
@@ -482,7 +609,11 @@ class OverviewWidget(QtWidgets.QFrame):
             "Current widget is not instance of 'AbstractInstanceView'"
         )
 
-    def _refresh_instances(self) -> None:
+    def _refresh_instances(
+        self,
+        keep_selection: bool = False,
+        selection: InstancesSelection | None = None,
+    ) -> None:
         if self._refreshing_instances:
             return
 
@@ -492,10 +623,22 @@ class OverviewWidget(QtWidgets.QFrame):
             view.set_refreshed(False)
 
         view = self._get_current_view()
+        if selection is None and keep_selection:
+            selection = view.get_selected_items()
         view.refresh()
+        if selection is not None:
+            view.set_selected_items(selection)
+        selection = view.get_selected_items()
+        if not (
+            selection.instance_ids
+            or selection.context_selected
+            or selection.convertor_identifiers
+        ):
+            view.set_selected_items(InstancesSelection(context_selected=True))
         view.set_refreshed(True)
 
         self._refreshing_instances = False
+        self._update_filter_summary()
 
         # Force to change instance and refresh details
         self._on_product_change()
@@ -531,7 +674,7 @@ class OverviewWidget(QtWidgets.QFrame):
     def _on_create_model_reset(self) -> None:
         self._refresh_instances()
 
-    def _on_instances_added(self) -> None:
+    def _on_instances_added(self, event) -> None:
         view = self._get_current_view()
         is_card_view = False
         count = 0
@@ -539,7 +682,9 @@ class OverviewWidget(QtWidgets.QFrame):
             is_card_view = True
             count = view.get_current_instance_count()
 
-        self._refresh_instances()
+        self._refresh_instances(
+            selection=InstancesSelection(set(event["instance_ids"]))
+        )
 
         if is_card_view and count < 10:
             new_count = view.get_current_instance_count()

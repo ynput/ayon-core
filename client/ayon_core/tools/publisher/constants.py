@@ -14,8 +14,7 @@ VARIANT_TOOLTIP = (
     "\nnumerical characters (0-9) dot (\".\") or underscore (\"_\")."
 )
 
-INPUTS_LAYOUT_HSPACING = 4
-INPUTS_LAYOUT_VSPACING = 2
+INPUTS_LAYOUT_VSPACING = 3
 
 # Roles for instance views
 INSTANCE_ID_ROLE = QtCore.Qt.UserRole + 1
@@ -41,7 +40,6 @@ __all__ = (
 
     "VARIANT_TOOLTIP",
 
-    "INPUTS_LAYOUT_HSPACING",
     "INPUTS_LAYOUT_VSPACING",
 
     "INSTANCE_ID_ROLE",
