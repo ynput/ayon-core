@@ -30,6 +30,18 @@ REPRESENTATIONS = [
         },
     },
     {
+        "id": "repre-review",
+        "name": "review",
+        "versionId": "version-1",
+        "data": {
+            "colorspaceData": {
+                "display": "sRGB",
+                "view": "ACES 1.0 - SDR Video",
+                "config": {"path": "C:/ocio/config.ocio"},
+            },
+        },
+    },
+    {
         "id": "repre-abc",
         "name": "abc",
         "versionId": "version-1",
@@ -69,6 +81,11 @@ def test_repre_items_have_colorspace():
         repre_items["repre-exr"].ocio_config
         == "{root[work]}/ocio/config.ocio"
     )
+    assert (
+        repre_items["repre-review"].colorspace
+        == "sRGB / ACES 1.0 - SDR Video"
+    )
+    assert repre_items["repre-review"].ocio_config == "C:/ocio/config.ocio"
     assert repre_items["repre-abc"].colorspace is None
     assert repre_items["repre-abc"].ocio_config is None
 

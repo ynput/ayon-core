@@ -1634,6 +1634,64 @@ def get_imageio_config(
     )
 
 
+@dataclass(frozen=True)
+class RepresentationColorspace:
+    """Colorspace a representation was published with.
+
+    The pixels are described either by ``colorspace`` or, for outputs baked
+    to a display (e.g. transcoded reviews), by ``display`` and ``view``.
+
+    Attributes:
+        colorspace (Optional[str]): OCIO colorspace name.
+        display (Optional[str]): OCIO display name.
+        view (Optional[str]): OCIO view name.
+        config_path (Optional[str]): OCIO config path at publish time.
+        config_template (Optional[str]): OCIO config path template.
+
+    """
+    colorspace: Optional[str] = None
+    display: Optional[str] = None
+    view: Optional[str] = None
+    config_path: Optional[str] = None
+    config_template: Optional[str] = None
+
+    @property
+    def label(self) -> str:
+        """Colorspace name, or 'display / view' when baked to a display."""
+        if self.colorspace:
+            return self.colorspace
+        return " / ".join(
+            value for value in (self.display, self.view) if value
+        )
+
+
+def get_representation_colorspace(
+    representation: dict[str, Any],
+) -> Optional[RepresentationColorspace]:
+    """Return the colorspace a representation entity was published with.
+
+    Args:
+        representation (dict[str, Any]): Representation entity, queried
+            with its ``data``.
+
+    Returns:
+        Optional[RepresentationColorspace]: Colorspace, or None when the
+            representation was published without colorspace data.
+
+    """
+    colorspace_data = (representation.get("data") or {}).get("colorspaceData")
+    if not colorspace_data:
+        return None
+    config = colorspace_data.get("config") or {}
+    return RepresentationColorspace(
+        colorspace=colorspace_data.get("colorspace") or None,
+        display=colorspace_data.get("display") or None,
+        view=colorspace_data.get("view") or None,
+        config_path=config.get("path") or None,
+        config_template=config.get("template") or None,
+    )
+
+
 def get_representation_ocio_config_path(
     publish_repre: dict[str, Any],
     anatomy: Anatomy,

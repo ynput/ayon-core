@@ -33,7 +33,8 @@ class RepreItem:
         representation_icon (IconBase): Representation icon definition.
         product_name (str): Product name.
         folder_label (str): Folder label.
-        colorspace (str | None): Colorspace stored on publish.
+        colorspace (str | None): Colorspace stored on publish, or
+            'display / view' for outputs baked to a display.
         ocio_config (str | None): OCIO config template (or path) stored
             with the colorspace on publish.
     """
