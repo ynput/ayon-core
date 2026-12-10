@@ -62,3 +62,22 @@ def test_paints_state_set_with_blocked_signals(qtbot):
 
     assert checkbox.size() == expected.size()
     assert checkbox.grab().toImage() == expected.grab().toImage()
+
+
+def test_toggle_progress_follows_state_set_with_blocked_signals(qtbot):
+    """Toggle position follows a blocked change without a repaint and the
+    next toggle animates from the drawn position."""
+    checkbox = AYCheckBox()
+    qtbot.addWidget(checkbox)
+    checkbox.show()
+
+    checkbox.blockSignals(True)
+    checkbox.setChecked(True)
+    checkbox.blockSignals(False)
+    assert checkbox.toggle_progress == 1.0
+
+    checkbox.setChecked(False)
+    assert checkbox.is_animating()
+    assert checkbox.toggle_progress == 1.0
+    qtbot.waitUntil(lambda: not checkbox.is_animating())
+    assert checkbox.toggle_progress == 0.0

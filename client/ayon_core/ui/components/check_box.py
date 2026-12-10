@@ -43,8 +43,8 @@ class AYCheckBox(StyleMixin, QCheckBox):
         self._style_dict = None
         self.setStyle(get_ayon_style())
 
-        # 0.0 is fully unchecked, 1.0 is fully checked. Read by the
-        # CheckboxDrawer to paint the sliding toggle.
+        # Animated toggle position, only used while the toggle animation
+        # runs. See 'toggle_progress'.
         self._toggle_progress = 1.0 if self.isChecked() else 0.0
         self._toggle_anim = QVariantAnimation(self)
         self._toggle_anim.setDuration(self._TOGGLE_ANIMATION_DURATION)
@@ -61,8 +61,16 @@ class AYCheckBox(StyleMixin, QCheckBox):
 
     @property
     def toggle_progress(self) -> float:
-        """Animated toggle position, 0.0 (unchecked) to 1.0 (checked)."""
-        return self._toggle_progress
+        """Toggle position, 0.0 (unchecked) to 1.0 (checked).
+
+        Read by the CheckboxDrawer to paint the sliding toggle. Follows the
+        check state unless the toggle is animating, so it is also correct
+        when the state was set while signals were blocked and 'toggled'
+        was not emitted.
+        """
+        if self.is_animating():
+            return self._toggle_progress
+        return 1.0 if self.isChecked() else 0.0
 
     def is_animating(self) -> bool:
         """Whether the toggle slider is currently animating."""
@@ -70,13 +78,19 @@ class AYCheckBox(StyleMixin, QCheckBox):
 
     def _on_toggled(self, checked: bool) -> None:
         target = 1.0 if checked else 0.0
+        # Start from the drawn position. When not animating that is the
+        # previous check state, '_toggle_progress' may be outdated by a
+        # change made while signals were blocked.
+        start = 1.0 - target
+        if self.is_animating():
+            start = self._toggle_progress
         self._toggle_anim.stop()
         if not (self.isVisible() and self.isEnabled()):
             # Do not animate hidden or disabled checkboxes.
             self._toggle_progress = target
             self.update()
             return
-        self._toggle_anim.setStartValue(self._toggle_progress)
+        self._toggle_anim.setStartValue(start)
         self._toggle_anim.setEndValue(target)
         self._toggle_anim.start()
 
@@ -109,10 +123,6 @@ class AYCheckBox(StyleMixin, QCheckBox):
         Args:
             arg__1: The paint event delivered by Qt.
         """
-        if not self.is_animating():
-            # 'toggled' is not emitted while signals are blocked.
-            self._toggle_progress = 1.0 if self.isChecked() else 0.0
-
         p = QPainter(self)
         p.setFont(self.font())
 
