@@ -84,7 +84,8 @@ class AttachReviewables(
         )
 
         # Copy the representations of this reviewable instance to the other
-        # instance
+        # instance. The other instance can have only one thumbnail, its own
+        # wins unless only the reviewable's thumbnail is integrated.
         representations = instance.data.get("representations", [])
 
         # Another product can carry a review, e.g. a Maya model with a nested
@@ -104,9 +105,27 @@ class AttachReviewables(
 
         for attach_instance in attach_instances:
             self.log.info(f"Attaching to {attach_instance.name}")
-            attach_instance.data.setdefault("representations", []).extend(
-                copy.deepcopy(representations)
+            attach_repres = attach_instance.data.setdefault(
+                "representations", []
             )
+            for repre in representations:
+                if repre["name"] == "thumbnail":
+                    thumbnail_repre = next(
+                        (r for r in attach_repres if r["name"] == "thumbnail"),
+                        None,
+                    )
+                    if thumbnail_repre is not None:
+                        if (
+                            "delete" not in thumbnail_repre.get("tags", [])
+                            or "delete" in repre.get("tags", [])
+                        ):
+                            self.log.debug(
+                                "Skipping thumbnail representation because"
+                                f" {attach_instance.name} already has one."
+                            )
+                            continue
+                        attach_repres.remove(thumbnail_repre)
+                attach_repres.append(copy.deepcopy(repre))
 
         if not is_reviewable:
             return
