@@ -19,7 +19,12 @@ from ayon_core.tools.utils.delegates import (
     file_size_to_string,
 )
 from ayon_core.tools.launcher.abstract import AbstractLauncherFrontEnd
-from ayon_core.ui.components import AYContainer, AYMenu, AYTreeView
+from ayon_core.ui.components import (
+    AYContainer,
+    AYLabel,
+    AYMenu,
+    AYTreeView,
+)
 from ayon_core.ui.components.task_queue import AsyncTask, get_task_queue
 from ayon_core.ui.components.tree_view import TreeViewItemDelegate
 from ayon_core.ui.components.user_avatars import (
@@ -80,6 +85,7 @@ class WorkfilesModel(QtGui.QStandardItemModel):
         self._selected_task_id = None
         # 'None' while tasks of the selected folder are loading
         self._folder_has_tasks: Optional[bool] = None
+        self._empty_message: Optional[str] = None
 
         # Cache
         self._transparent_icon = None
@@ -98,6 +104,15 @@ class WorkfilesModel(QtGui.QStandardItemModel):
             bool: True if workfiles are being fetched.
         """
         return self._is_loading
+
+    def get_empty_message(self) -> Optional[str]:
+        """Message to show when there are no workfiles to list.
+
+        Returns:
+            Optional[str]: What to select, or why there is nothing to list.
+                'None' when workfiles are listed.
+        """
+        return self._empty_message
 
     def set_folder_has_tasks(self, has_tasks: bool) -> None:
         """Tasks of the selected folder were loaded.
@@ -259,13 +274,11 @@ class WorkfilesModel(QtGui.QStandardItemModel):
             else:
                 new_items.extend(items)
 
-        if not new_items:
-            if empty_message is None:
-                empty_message = self._get_empty_message()
-            if empty_message:
-                item = QtGui.QStandardItem(empty_message)
-                item.setFlags(QtCore.Qt.NoItemFlags)
-                new_items = [item]
+        if new_items:
+            empty_message = None
+        elif empty_message is None:
+            empty_message = self._get_empty_message()
+        self._empty_message = empty_message
 
         root_item.appendRows(new_items)
 
@@ -593,6 +606,32 @@ class WorkfilesPage(AYContainer):
         )
         workfiles_view.setItemDelegate(workfiles_delegate)
 
+        # Empty state in the middle of the view, like in the web frontend
+        viewport = workfiles_view.viewport()
+        empty_icon = AYLabel(
+            icon="home_repair_service",
+            icon_size=32,
+            icon_color=get_ayon_style().model.palette().get(
+                "--md-sys-color-outline-dark", ""
+            ),
+            parent=viewport,
+        )
+        empty_icon.setAlignment(QtCore.Qt.AlignCenter)
+        empty_label = AYLabel(dim=True, flexible=True, parent=viewport)
+        empty_label.setAlignment(QtCore.Qt.AlignCenter)
+        empty_label.setWordWrap(True)
+        empty_layout = QtWidgets.QVBoxLayout(viewport)
+        empty_layout.setSizeConstraint(QtWidgets.QLayout.SetNoConstraint)
+        empty_layout.setContentsMargins(16, 16, 16, 16)
+        empty_layout.setSpacing(12)
+        empty_layout.addStretch(1)
+        empty_layout.addWidget(empty_icon)
+        empty_layout.addWidget(empty_label)
+        empty_layout.addStretch(1)
+        for widget in (empty_icon, empty_label):
+            widget.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents)
+            widget.setVisible(False)
+
         self.add_widget(workfiles_view, stretch=1)
 
         resize_timer = QtCore.QTimer()
@@ -601,6 +640,8 @@ class WorkfilesPage(AYContainer):
             self._on_selection_changed
         )
         workfiles_model.refreshed.connect(self._update_indentation)
+        workfiles_model.refreshed.connect(self._update_empty_state)
+        workfiles_model.loading_changed.connect(self._update_empty_state)
         workfiles_view.customContextMenuRequested.connect(
             self._on_custom_menu_request
         )
@@ -611,6 +652,8 @@ class WorkfilesPage(AYContainer):
         self._workfiles_delegate = workfiles_delegate
         self._workfiles_model = workfiles_model
         self._workfiles_proxy = workfiles_proxy
+        self._empty_icon = empty_icon
+        self._empty_label = empty_label
         self._resize_timer = resize_timer
         self._resize_counter = 0
         self._indentation = indentation
@@ -681,6 +724,14 @@ class WorkfilesPage(AYContainer):
         for index in selected.indexes():
             workfile_id = index.data(WORKFILE_ID_ROLE)
         self._controller.set_selected_workfile(workfile_id)
+
+    def _update_empty_state(self) -> None:
+        message = None
+        if not self._workfiles_model.is_loading():
+            message = self._workfiles_model.get_empty_message()
+        self._empty_icon.setVisible(bool(message))
+        self._empty_label.setVisible(bool(message))
+        self._empty_label.setText(message or "")
 
     def _update_indentation(self) -> None:
         indentation = 0
