@@ -140,6 +140,10 @@ def main(title="Scripts", parent=None, objectName=None):
 
     menu.register_callback(modifiers, to_shelf)
 
-    menu.register_callback(0, register_repeat_last)
+    no_modifier = QtCore.Qt.NoModifier
+    if not QT6:
+        no_modifier = int(no_modifier)
+
+    menu.register_callback(no_modifier, register_repeat_last)
 
     return menu
