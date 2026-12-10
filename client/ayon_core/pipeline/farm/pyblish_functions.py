@@ -353,6 +353,9 @@ def create_skeleton_instance(
     if data.get("renderlayer"):
         instance_skeleton_data["renderlayer"] = data["renderlayer"]
 
+    if data.get("variant"):
+        instance_skeleton_data["variant"] = data["variant"]
+
     if data.get("status"):
         instance_skeleton_data["status"] = data["status"]
 
@@ -1323,6 +1326,9 @@ def create_skeleton_instance_cache(instance):
         "inputVersions": serialize_input_versions(data.get("inputVersions")),
     }
 
+    if data.get("variant"):
+        instance_skeleton_data["variant"] = data["variant"]
+
     # skip locking version if we are creating v01
     instance_version = data.get("version")  # take this if exists
     if instance_version != 1:
@@ -1593,6 +1599,7 @@ def attach_instances_to_product(attach_to, instances):
                 "productBaseType"
             )
             new_inst["family"] = attach_instance.get("family")
+            new_inst.pop("variant", None)
             new_inst["append"] = True
             # don't set productGroup if we are attaching
             new_inst.pop("productGroup")
