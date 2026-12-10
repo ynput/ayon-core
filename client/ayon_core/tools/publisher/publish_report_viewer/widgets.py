@@ -21,7 +21,6 @@ from ayon_core.tools.utils import (
     paint_image_with_color,
     get_qt_icon,
 )
-from ayon_core.tools.utils.lib import html_escape
 from ayon_core.pipeline.publish.report import PublishReport
 from ayon_core.resources import get_image_path
 from ayon_core.style import get_objected_colors
@@ -154,11 +153,22 @@ class PluginLoadReportModel(QtGui.QStandardItemModel):
 
 
 class DetailWidget(QtWidgets.QTextEdit):
-    def __init__(self, text: str, *args, **kwargs):
+    def __init__(self, filepath: str, traceback_txt: str, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
         self.setReadOnly(True)
-        self.setHtml(text)
+        # 'insertText' is literal: no html parsing, nothing to escape
+        bold = QtGui.QTextCharFormat()
+        bold.setFontWeight(QtGui.QFont.Bold)
+        regular = QtGui.QTextCharFormat()
+        mono = QtGui.QTextCharFormat()
+        mono.setFontFixedPitch(True)
+        mono.setFontFamilies(["Noto Sans Mono"])
+        cursor = QtGui.QTextCursor(self.document())
+        cursor.insertText("Filepath:\n", bold)
+        cursor.insertText(f"{filepath}\n\n", regular)
+        cursor.insertText("Traceback:\n", bold)
+        cursor.insertText(traceback_txt.rstrip("\n"), mono)
         self.setTextInteractionFlags(QtCore.Qt.TextBrowserInteraction)
         self.setWordWrapMode(
             QtGui.QTextOption.WrapAtWordBoundaryOrAnywhere
@@ -237,16 +247,7 @@ class PluginLoadReportWidget(QtWidgets.QWidget):
         if filepath in self._widgets_by_filepath:
             return
 
-        traceback_txt = html_escape(index.data(TRACEBACK_ROLE))
-        detail_text = (
-            "<b>Filepath:</b><br/>"
-            f"{html_escape(filepath)}<br/><br/>"
-            "<b>Traceback:</b>"
-            "<pre style=\"white-space: pre-wrap;"
-            " font-family: 'Noto Sans Mono';\">"
-            f"{traceback_txt}</pre>"
-        )
-        widget = DetailWidget(detail_text, self)
+        widget = DetailWidget(filepath, index.data(TRACEBACK_ROLE), self)
         self._view.setIndexWidget(index, widget)
         self._widgets_by_filepath[filepath] = (widget, index)
 
