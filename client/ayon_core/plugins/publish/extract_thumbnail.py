@@ -425,8 +425,9 @@ class ExtractThumbnail(pyblish.api.ContextPlugin):
                         thumbnail_def,
                         log,
                     )
-                    if file_path:
-                        src_staging, input_file = os.path.split(file_path)
+                    if not file_path:
+                        continue
+                    src_staging, input_file = os.path.split(file_path)
                 else:
                     # if it is not video file then just use first file
                     input_file = repre_files
