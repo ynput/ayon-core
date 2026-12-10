@@ -17,3 +17,21 @@ def test_ayon_style_is_owned_by_application(qapp):
 
     assert style.parent() is qapp
     assert not shiboken.ownedByPython(style)
+
+
+def test_style_changes_do_not_leak_into_cache(qapp):
+    model = get_ayon_style().model
+    styles = model.get_styles("QPushButton", "surface")
+    base = styles["base"]
+    padding = base["text-padding"]
+    expected_padding = list(padding)
+
+    base["background-color"] = "#ff00ff"
+    base.set_context(qapp)
+    padding.append(100)
+
+    styles_again = model.get_styles("QPushButton", "surface")
+    base_again = styles_again["base"]
+    assert base_again["background-color"] != "#ff00ff"
+    assert base_again._context is None
+    assert base_again["text-padding"] == expected_padding
