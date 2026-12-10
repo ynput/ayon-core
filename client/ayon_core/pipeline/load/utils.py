@@ -1238,6 +1238,9 @@ def filter_containers(containers, project_name):
         # Figure out which versions are outdated
         outdated_version_ids = set()
         for product_id, last_version_entity in last_versions.items():
+            # Product has no active version
+            if last_version_entity is None:
+                continue
             for version_entity in versions_by_product_id[product_id]:
                 version_id = version_entity["id"]
                 if version_id in hero_version_ids:

@@ -57,6 +57,8 @@ def get_workfiles_info(
 
     """
     if anatomy is None:
+        from ayon_core.pipeline import Anatomy
+
         anatomy = Anatomy(project_name)
 
     if workfile_entities is None:
