@@ -173,7 +173,19 @@ class OutputTextWidget(QtWidgets.QTextEdit):
             get_qt_icon(MaterialSymbolsIcon("clear_all")), "Clear log"
         )
         clear_action.triggered.connect(self.clear)
+        wrap_action = menu.addAction("Wrap lines")
+        wrap_action.setCheckable(True)
+        wrap_action.setChecked(
+            self.lineWrapMode() != QtWidgets.QTextEdit.NoWrap
+        )
+        wrap_action.toggled.connect(self._on_wrap_lines_toggled)
         menu.exec_(event.globalPos())
+
+    def _on_wrap_lines_toggled(self, checked):
+        if checked:
+            self.setLineWrapMode(QtWidgets.QTextEdit.WidgetWidth)
+        else:
+            self.setLineWrapMode(QtWidgets.QTextEdit.NoWrap)
 
 
 class EnhancedTabBar(QtWidgets.QTabBar):
