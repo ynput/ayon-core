@@ -1483,7 +1483,7 @@ CreateNextPageOverlay {
 }
 
 /* Attribute Definition widgets */
-AttributeDefinitionsLabel[overridden="1"] {
+AttributeDefinitionsLabel[overridden="1"], ContextLabel[overridden="1"] {
     color: {color:font-overridden};
 }
 
