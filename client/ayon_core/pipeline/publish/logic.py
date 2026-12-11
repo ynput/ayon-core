@@ -102,6 +102,8 @@ class PublishErrorInfo:
         title (str | None): Error title.
         description (str | None): Error description.
         detail (str): Error detail.
+        description_is_markdown (bool): Description is Markdown. It is
+            plain text when it is only the exception message.
 
     """
     exception: Exception
@@ -113,6 +115,7 @@ class PublishErrorInfo:
     title: str | None
     description: str | None
     detail: str | None
+    description_is_markdown: bool = True
 
     @classmethod
     def from_result(
@@ -135,10 +138,12 @@ class PublishErrorInfo:
             )
             instance_id = instance.id
 
+        description_is_markdown = True
         if isinstance(exception, PublishError):
             title = exception.title
             description = exception.description
             detail = exception.detail
+            description_is_markdown = description != exception.message
 
         if not title:
             if hasattr(plugin, "label") and plugin.label:
@@ -157,6 +162,7 @@ class PublishErrorInfo:
             title,
             description,
             detail,
+            description_is_markdown,
         )
 
 

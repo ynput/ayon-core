@@ -79,7 +79,7 @@ class PublisherController(
         "controller.reset.started" - Controller reset started.
         "controller.reset.finished" - Controller reset finished.
         "publish.process.started" - Publishing started. Can be started from
-            paused state.
+            paused state. Data contain 'stop_after_validation'.
         "publish.process.stopped" - Publishing stopped/paused process.
         "publish.process.plugin.changed" - Plugin state has changed.
         "publish.process.instance.changed" - Instance state has changed.
