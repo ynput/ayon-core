@@ -322,6 +322,7 @@ class WorkfilesToolWindow(AYContainer):
         self.set_window_on_top(on_top)
 
         self.show()
+        self.setWindowState(self.windowState() & ~QtCore.Qt.WindowMinimized)
         self.raise_()
         self.activateWindow()
         if is_visible:
