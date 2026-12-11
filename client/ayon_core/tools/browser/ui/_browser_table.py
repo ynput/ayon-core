@@ -2189,6 +2189,11 @@ class BrowserTable(AYContainer):
                 continue
             entity = scope.capitalize()
             for name, data in definitions.items():
+                # The integrator does not fill the representation
+                #   'extension' attribute, so it would match nothing. The
+                #   'Extension' filter above matches the path instead.
+                if scope == "representation" and name == "extension":
+                    continue
                 attribute_type = str(data.get("type", "")).lower()
                 if attribute_type in {
                     "date",

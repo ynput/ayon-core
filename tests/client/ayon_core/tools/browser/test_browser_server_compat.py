@@ -504,6 +504,20 @@ def test_filters_leave_out_unsupported_entities(
     ) is representation_filter
 
 
+@pytest.mark.unit
+def test_representation_extension_attribute_has_no_filter() -> None:
+    filters = FiltersStub(folder_filter=True, representation_filter=True)
+    filters._controller.attributes_by_scope["representation"]["extension"] = {
+        "type": "string", "title": "File extension",
+    }
+
+    keys = {entry.key for entry in filters._build_filters()}
+
+    assert "representationExtension" in keys
+    assert "attr:representation:extension" not in keys
+    assert "attr:representation:representationAttr" in keys
+
+
 class FakeCheckBox:
     """Stand-in for the checkbox, no QApplication needed."""
 
