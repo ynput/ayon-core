@@ -11,6 +11,7 @@ from ayon_core.pipeline.publish.logic import (
     PublishLogic,
     PublishFailReason,
 )
+from ayon_core.pipeline.publish.report import CONTEXT_ID
 from ayon_core.tools.publisher.abstract import (
     UIFailInfo,
     UIPublishErrorReport,
@@ -166,6 +167,20 @@ class PublishModel:
 
     def get_publish_report(self) -> PublishReport:
         return self._logic.get_publish_report()
+
+    def get_publish_instance_icons(
+        self
+    ) -> dict[str, str | dict[str, Any] | None]:
+        context = self._logic.get_pyblish_context()
+        icons = {CONTEXT_ID: context.data.get("icon")}
+        for instance in context:
+            icons[instance.id] = (
+                instance.data.get("icon")
+                or self._controller.get_creator_icon(
+                    instance.data.get("creator_identifier")
+                )
+            )
+        return icons
 
     def get_publish_report_data(self) -> dict[str, Any]:
         return self._logic.get_publish_report_data()
