@@ -613,20 +613,18 @@ def convert_frames_str_to_list(frames: str) -> list[int]:
         list[int]: List of frames.
 
     """
-    step_pattern = re.compile(r"(?:step|by|every|x|:)(\d+)$")
+    range_pattern = re.compile(
+        r"^(-?\d+)-(-?\d+)(?:(?:step|by|every|x|:)(\d+))?$"
+    )
 
     output = []
-    step = 1
     for frame in frames.split(","):
-        if "-" in frame:
-            frame_start, frame_end = frame.split("-")
-            match = step_pattern.findall(frame_end)
-            if match:
-                step = int(match[0])
-                frame_end = re.sub(step_pattern, "", frame_end)
-
+        frame = frame.strip()
+        match = range_pattern.match(frame)
+        if match:
+            frame_start, frame_end, step = match.groups()
             output.extend(
-                range(int(frame_start), int(frame_end) + 1, step)
+                range(int(frame_start), int(frame_end) + 1, int(step or 1))
             )
         else:
             output.append(int(frame))
