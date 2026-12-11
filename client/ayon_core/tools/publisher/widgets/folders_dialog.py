@@ -112,6 +112,7 @@ class FoldersDialog(QtWidgets.QDialog):
         )
 
         folders_widget.double_clicked.connect(self._on_ok_clicked)
+        folders_widget.refreshed.connect(self._on_folders_refresh)
         filters_widget.text_changed.connect(self._on_filter_change)
         filters_widget.my_tasks_changed.connect(self._on_my_tasks_change)
         current_context_btn.clicked.connect(self._on_current_context_click)
@@ -127,6 +128,8 @@ class FoldersDialog(QtWidgets.QDialog):
         self._folders_widget = folders_widget
 
         self._selected_folder_path: str | None = None
+        # Folder paths to select once folders are loaded
+        self._expected_folder_paths: list[str] | None = None
         # Soft refresh is enabled
         # - reset will happen at all cost if soft reset is enabled
         # - adds ability to call reset on multiple places without repeating
@@ -171,14 +174,7 @@ class FoldersDialog(QtWidgets.QDialog):
         self.reset(False)
         self._filters_widget.set_text("")
         self._filters_widget.set_my_tasks_checked(False)
-
-        folder_id = None
-        for folder_path in folder_paths:
-            folder_id = self._controller.get_folder_id_from_path(folder_path)
-            if folder_id:
-                break
-        if folder_id:
-            self._folders_widget.set_selected_folder(folder_id)
+        self._set_expected_folder_paths(folder_paths)
 
     def _on_first_show(self) -> None:
         center = self.rect().center()
@@ -215,9 +211,42 @@ class FoldersDialog(QtWidgets.QDialog):
 
     def _on_current_context_click(self) -> None:
         folder_path = self._controller.get_current_folder_path()
-        folder_id = self._controller.get_folder_id_from_path(folder_path)
-        if folder_id:
-            self._folders_widget.set_selected_folder(folder_id)
+        if folder_path:
+            self._set_expected_folder_paths([folder_path])
+
+    def _set_expected_folder_paths(
+        self, folder_paths: typing.Iterable[str]
+    ) -> None:
+        """Select first of folder paths that is available.
+
+        Folder paths are resolved from folders loaded by folders widget,
+        without querying server. While folders widget is refreshing the
+        selection waits for 'refreshed' signal.
+
+        Args:
+            folder_paths (Iterable[str]): Folder paths.
+
+        """
+        self._expected_folder_paths = list(folder_paths)
+        if not self._folders_widget.is_refreshing:
+            self._apply_expected_folder_paths()
+
+    def _apply_expected_folder_paths(self) -> None:
+        folder_paths = self._expected_folder_paths
+        self._expected_folder_paths = None
+        if not folder_paths:
+            return
+        for folder_path in folder_paths:
+            folder_id = self._folders_widget.get_folder_id_by_path(
+                folder_path
+            )
+            if folder_id and self._folders_widget.set_selected_folder(
+                folder_id
+            ):
+                return
+
+    def _on_folders_refresh(self) -> None:
+        self._apply_expected_folder_paths()
 
     def _on_my_tasks_change(self, enabled: bool) -> None:
         folder_ids = None

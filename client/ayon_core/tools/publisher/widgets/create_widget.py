@@ -424,9 +424,8 @@ class CreateWidget(QtWidgets.QWidget):
         #   data
         self._refresh_creators()
 
-        folder_id = self._controller.get_folder_id_from_path(folder_path)
         self._context_widget.update_current_context_btn()
-        self._context_widget.set_selected_context(folder_id, task_name)
+        self._context_widget.set_selected_context(folder_path, task_name)
 
         self._invalidate_prereq_deffered()
 
