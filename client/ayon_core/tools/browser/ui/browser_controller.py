@@ -2430,7 +2430,7 @@ class BrowserWidgetController(QtCore.QObject):
         self,
         identifier: str,
         project_name: str,
-        selected_ids: set[str],
+        selected_ids: list[str],
         selected_entity_type: str,
         data: dict[str, Any] | None,
         options: dict[str, Any],
@@ -2446,7 +2446,7 @@ class BrowserWidgetController(QtCore.QObject):
         Args:
             identifier: Action plugin identifier.
             project_name: AYON project name.
-            selected_ids: Set of selected entity IDs.
+            selected_ids: Selected entity IDs, in view order.
             selected_entity_type: Entity type string (e.g. ``"version"``).
             data: Optional action-specific payload.
             options: Loader option values.
@@ -3442,7 +3442,7 @@ class BrowserWidgetController(QtCore.QObject):
         )
         return _GroupVersionsFilter(version_filter, product_filter)
 
-    def get_group_version_ids(self, group_id: str) -> set[str]:
+    def get_group_version_ids(self, group_id: str) -> list[str]:
         """Return the ids of all versions listed under a group header.
 
         Queries only the ids, with the filters used when expanding the
@@ -3463,10 +3463,10 @@ class BrowserWidgetController(QtCore.QObject):
         """
         project_name = self._current_project
         if not project_name or not self._selected_folder_ids:
-            return set()
+            return []
         group_filter = self._get_group_versions_filter(group_id)
         if group_filter is None:
-            return set()
+            return []
 
         con = ayon_api.get_server_api_connection()
         if not con:
@@ -3511,7 +3511,7 @@ class BrowserWidgetController(QtCore.QObject):
             query = get_versions_query(provider_query_keys)
         else:
             query = get_version_ids_query()
-        version_ids: set[str] = set()
+        version_ids: list[str] = []
         while True:
             resp = con.query_graphql(query, variables)
             if resp.errors:
@@ -3529,9 +3529,9 @@ class BrowserWidgetController(QtCore.QObject):
                         for edge in edges
                     ]
                 rows = self._column_manager.filter_rows(column_context, rows)
-                version_ids.update(row["id"] for row in rows)
+                version_ids.extend(row["id"] for row in rows)
             else:
-                version_ids.update(edge["node"]["id"] for edge in edges)
+                version_ids.extend(edge["node"]["id"] for edge in edges)
             page_info = versions_block["pageInfo"]
             next_cursor = page_info["endCursor"]
             if (

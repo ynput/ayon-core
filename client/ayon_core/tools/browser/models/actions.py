@@ -41,6 +41,36 @@ LOADER_OPTIONS_LAUNCH_ID = "options"
 NOT_SET = object()
 
 
+def _sort_contexts_by_selection(
+    contexts: list[dict[str, Any]],
+    selected_ids: list[str],
+) -> list[dict[str, Any]]:
+    """Sort load contexts in the order of the selected entity ids.
+
+    The server returns entities in its own order. A representation of a
+        selected version takes the position of its version.
+
+    Args:
+        contexts (list[dict[str, Any]]): Load contexts.
+        selected_ids (list[str]): Selected entity ids, in the order the
+            tool lists them.
+
+    Returns:
+        list[dict[str, Any]]: Sorted load contexts.
+
+    """
+    order = {entity_id: idx for idx, entity_id in enumerate(selected_ids)}
+
+    def _get_order(context: dict[str, Any]) -> int:
+        for key in ("representation", "version"):
+            entity = context.get(key)
+            if entity and entity["id"] in order:
+                return order[entity["id"]]
+        return len(order)
+
+    return sorted(contexts, key=_get_order)
+
+
 def _format_traceback_if_needed(exc: Exception) -> Optional[str]:
     """Format the current exception's traceback, unless it's a LoadError.
 
@@ -212,7 +242,7 @@ class LoaderActionsModel:
         self,
         identifier: str,
         project_name: str,
-        selected_ids: set[str],
+        selected_ids: list[str],
         selected_entity_type: str,
         data: Optional[dict[str, Any]],
         options: dict[str, Any],
@@ -230,7 +260,8 @@ class LoaderActionsModel:
         Args:
             identifier (str): Plugin identifier.
             project_name (str): Project name.
-            selected_ids (set[str]): Selected entity ids.
+            selected_ids (list[str]): Selected entity ids, in the order
+                the tool lists them. Loaders run in this order.
             selected_entity_type (str): Selected entity type.
             data (Optional[dict[str, Any]]): Additional action item data.
             options (dict[str, Any]): Loader option values.
@@ -261,7 +292,7 @@ class LoaderActionsModel:
                     identifier=identifier,
                     selection=LoaderActionSelection(
                         project_name,
-                        selected_ids,
+                        set(selected_ids),
                         selected_entity_type,
                     ),
                     data=data,
@@ -298,6 +329,7 @@ class LoaderActionsModel:
                 options,
                 project_name,
                 entity_ids,
+                selected_ids,
             )
         elif entity_type == "representation":
             error_info = self._trigger_representation_loader(
@@ -305,6 +337,7 @@ class LoaderActionsModel:
                 options,
                 project_name,
                 entity_ids,
+                selected_ids,
             )
         else:
             raise NotImplementedError(
@@ -1043,6 +1076,7 @@ class LoaderActionsModel:
         options,
         project_name,
         version_ids,
+        selected_ids,
     ):
         """Trigger version loader.
 
@@ -1061,6 +1095,8 @@ class LoaderActionsModel:
             options (dict): Option values for loader.
             project_name (str): Project name.
             version_ids (Iterable[str]): Version ids.
+            selected_ids (list[str]): Selected entity ids, in the order
+                to load the versions.
         """
 
         project_entity = ayon_api.get_project(project_name)
@@ -1092,7 +1128,9 @@ class LoaderActionsModel:
             })
 
         return self._load_products_by_loader(
-            loader, product_contexts, options
+            loader,
+            _sort_contexts_by_selection(product_contexts, selected_ids),
+            options,
         )
 
     def _trigger_representation_loader(
@@ -1101,6 +1139,7 @@ class LoaderActionsModel:
         options,
         project_name,
         representation_ids,
+        selected_ids,
     ):
         """Trigger representation loader.
 
@@ -1113,6 +1152,8 @@ class LoaderActionsModel:
             options (dict): Option values for loader.
             project_name (str): Project name.
             representation_ids (Iterable[str]): Representation ids.
+            selected_ids (list[str]): Selected entity ids, in the order
+                to load the representations.
         """
 
         project_entity = ayon_api.get_project(project_name)
@@ -1153,7 +1194,9 @@ class LoaderActionsModel:
             })
 
         return self._load_representations_by_loader(
-            loader, repre_contexts, options
+            loader,
+            _sort_contexts_by_selection(repre_contexts, selected_ids),
+            options,
         )
 
     def _load_representations_by_loader(

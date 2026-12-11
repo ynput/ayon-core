@@ -680,7 +680,7 @@ class AbstractBrowserController(ABC):
         self,
         identifier: str,
         project_name: str,
-        selected_ids: set[str],
+        selected_ids: list[str],
         selected_entity_type: str,
         data: dict[str, Any] | None,
         options: dict[str, Any],
@@ -705,7 +705,8 @@ class AbstractBrowserController(ABC):
         Args:
             identifier (sttr): Plugin identifier.
             project_name (str): Project name.
-            selected_ids (set[str]): Selected entity ids.
+            selected_ids (list[str]): Selected entity ids, in the order
+                the tool lists them. Loaders run in this order.
             selected_entity_type (str): Selected entity type.
             data (dict[str, Any] | None): Additional action item data.
             options (dict[str, Any]): Action option values from UI.
