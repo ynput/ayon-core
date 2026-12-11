@@ -293,6 +293,36 @@ def test_thumbnails_are_fetched_for_visible_versions(qtbot, view, tmp_path):
     assert len(fetched_ids) < 100
 
 
+def test_thumbnails_are_fetched_again_after_fail(qtbot, view, tmp_path):
+    thumbnail_path = str(tmp_path / "thumbnail.png")
+    queries = []
+
+    def get_thumbnail_paths(version_ids):
+        queries.append(version_ids)
+        if len(queries) == 1:
+            raise RuntimeError("Server is not reachable")
+        return {version_id: thumbnail_path for version_id in version_ids}
+
+    popup = _popup(view, get_thumbnail_paths)
+    popup.show_versions(VERSIONS, ICON_RECT)
+    qtbot.waitUntil(
+        lambda: bool(queries) and not popup._requested_thumbnail_ids,
+        timeout=5000,
+    )
+
+    popup.hide()
+    popup.show_versions(VERSIONS, ICON_RECT)
+    items_by_id = popup._items_by_id
+    qtbot.waitUntil(
+        lambda: all(
+            item.data(THUMBNAIL_PATH_ROLE) == thumbnail_path
+            for item in items_by_id.values()
+        ),
+        timeout=5000,
+    )
+    assert queries == [{"1", "2", "3"}, {"1", "2", "3"}]
+
+
 def test_hovered_popup_hides_when_cursor_leaves(qtbot, view, monkeypatch):
     cursor = {"pos": QtCore.QPoint()}
 

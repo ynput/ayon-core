@@ -631,15 +631,23 @@ class PublishedVersionsPopup(AYFrame):
         get_task_queue().enqueue(AsyncTask(
             name="fetch_published_versions_thumbnails",
             function=lambda: self._get_thumbnail_paths(version_ids),
-            callback=self._on_thumbnails_fetched,
+            callback=lambda result: self._on_thumbnails_fetched(
+                version_ids, result
+            ),
             context_id=self._context_id,
             cancellable=True,
         ))
 
     def _on_thumbnails_fetched(
-        self, result: Optional[dict[str, Optional[str]]]
+        self,
+        version_ids: set[str],
+        result: Optional[dict[str, Optional[str]]],
     ) -> None:
-        for version_id, path in (result or {}).items():
+        # Fetching failed, thumbnails are fetched again when shown
+        if result is None:
+            self._requested_thumbnail_ids -= version_ids
+            return
+        for version_id, path in result.items():
             item = self._items_by_id.get(version_id)
             # Versions changed meanwhile
             if item is not None and path:
