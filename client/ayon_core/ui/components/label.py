@@ -211,6 +211,11 @@ class AYLabel(StyleMixin, QtWidgets.QLabel):
         self._configure_palette()
         self.repaint()
 
+    def set_rel_text_size(self, size: float) -> None:
+        """Set text size in points relative to the style font."""
+        self._rel_text_size = size
+        self.set_font(QFont(self._style.model.base_font))
+
     def _configure_font(self, font: QFont) -> QFont:
         """Return a freshly configured font derived from the base font."""
         if self._rel_text_size != 0:

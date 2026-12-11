@@ -26,6 +26,7 @@ from .publish_plugins import (
 from .report import (
     PublishReportMaker,
     PublishReport,
+    ReportLog,
 )
 if typing.TYPE_CHECKING:
     from ayon_core.pipeline.create import CreateContext
@@ -316,11 +317,13 @@ class PublishActionResult:
         action (ActionType): Triggered action.
         exception (Exception | None): Exception that happened if success is
             'False'.
+        logs (list[ReportLog]): Logs emitted by the action.
 
     """
     success: bool
     action: ActionType
     exception: Exception | None = None
+    logs: list[ReportLog] = field(default_factory=list)
 
 
 # def _plugin_is_hosts_compatible(
@@ -777,10 +780,11 @@ class PublishLogic:
         )
         self._publish_report.add_action_result(action, result)
 
+        logs = ReportLog.log_items_from_result(result)
         exception = result.get("error")
         if not exception:
-            return PublishActionResult(True, action)
-        return PublishActionResult(False, action, exception)
+            return PublishActionResult(True, action, logs=logs)
+        return PublishActionResult(False, action, exception, logs)
 
     def _reset(
         self,

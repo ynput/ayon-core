@@ -195,6 +195,19 @@ def test_optional_menu_uses_ayon_style(qtbot) -> None:
     assert AYOptionalMenu.paintEvent is AYMenu.paintEvent
 
 
+def test_menu_is_frameless_popup(qtbot) -> None:
+    # Windows keeps the corners outside of the rounded menu transparent
+    #   only for frameless windows, they are black otherwise.
+    menu = AYMenu()
+    qtbot.addWidget(menu)
+
+    flags = menu.windowFlags()
+    assert flags & QtCore.Qt.WindowType.FramelessWindowHint
+    assert flags & QtCore.Qt.WindowType.NoDropShadowWindowHint
+    assert menu.windowType() == QtCore.Qt.WindowType.Popup
+    assert menu.testAttribute(QtCore.Qt.WA_TranslucentBackground)
+
+
 def test_menu_rows_fit_ayon_painting_with_parent_stylesheet(qtbot) -> None:
     # A stylesheet on the parent makes Qt measure the rows with the
     # stylesheet's 'QMenu::item' rules instead of the AYON style.

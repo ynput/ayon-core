@@ -466,16 +466,23 @@ class TasksWidget(QtWidgets.QWidget):
         controller (AbstractWorkfilesFrontend): Workfiles controller.
         parent (QtWidgets.QWidget): Parent widget.
         handle_expected_selection (Optional[bool]): Handle expected selection.
+        view_variant (QTreeViewVariants): Style variant of tasks view.
     """
     log = Logger.get_logger("TasksWidget")
 
     refreshed = QtCore.Signal()
     selection_changed = QtCore.Signal()
 
-    def __init__(self, controller, parent, handle_expected_selection=False):
+    def __init__(
+        self,
+        controller,
+        parent,
+        handle_expected_selection=False,
+        view_variant=QTreeViewVariants.Default,
+    ):
         super().__init__(parent)
 
-        tasks_view = AYTreeView(self)
+        tasks_view = AYTreeView(self, variant=view_variant)
         tasks_view.setIndentation(0)
         tasks_view.setHeaderHidden(False)
         tasks_view.setSelectionMode(

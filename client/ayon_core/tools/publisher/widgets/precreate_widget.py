@@ -10,11 +10,10 @@ from ayon_core.tools.attribute_defs import (
     create_widget_for_attr_def,
 )
 from ayon_core.tools.publisher.abstract import AbstractPublisherFrontend
-from ayon_core.tools.publisher.constants import (
-    INPUTS_LAYOUT_HSPACING,
-    INPUTS_LAYOUT_VSPACING,
-)
+from ayon_core.tools.utils import SeparatorWidget
+from ayon_core.ui.components import AYLabel
 
+from .product_attributes import align_attr_label, setup_attr_grid_layout
 from .utils import PreCreateButtonCallback
 
 
@@ -26,8 +25,12 @@ class PreCreateWidget(QtWidgets.QWidget):
     ) -> None:
         super().__init__(parent)
 
+        # Separates the settings from widgets above them
+        separator_widget = SeparatorWidget(1, parent=self)
+
         # Precreate attribute defininitions of Creator
         scroll_area = QtWidgets.QScrollArea(self)
+        scroll_area.setFrameShape(QtWidgets.QFrame.NoFrame)
         contet_widget = QtWidgets.QWidget(scroll_area)
         scroll_area.setWidget(contet_widget)
         scroll_area.setWidgetResizable(True)
@@ -35,7 +38,7 @@ class PreCreateWidget(QtWidgets.QWidget):
         attributes_widget = AttributesWidget(controller, contet_widget)
         contet_layout = QtWidgets.QVBoxLayout(contet_widget)
         contet_layout.setSpacing(6)
-        contet_layout.setContentsMargins(0, 0, 0, 0)
+        contet_layout.setContentsMargins(0, 0, 4, 0)
         contet_layout.addWidget(attributes_widget, 0)
         contet_layout.addStretch(1)
 
@@ -44,16 +47,18 @@ class PreCreateWidget(QtWidgets.QWidget):
         empty_widget.setVisible(False)
 
         # Label showed when creator is not selected
-        no_creator_label = QtWidgets.QLabel(
+        no_creator_label = AYLabel(
             "Creator is not selected",
-            empty_widget
+            parent=empty_widget,
+            dim=True,
         )
         no_creator_label.setWordWrap(True)
 
         # Creator does not have precreate attributes
-        empty_label = QtWidgets.QLabel(
+        empty_label = AYLabel(
             "This creator has no configurable options",
-            empty_widget
+            parent=empty_widget,
+            dim=True,
         )
         empty_label.setWordWrap(True)
         empty_label.setVisible(False)
@@ -64,9 +69,10 @@ class PreCreateWidget(QtWidgets.QWidget):
         empty_layout.addWidget(empty_label, 0, QtCore.Qt.AlignCenter)
         empty_layout.addWidget(no_creator_label, 0, QtCore.Qt.AlignCenter)
 
-        main_layout = QtWidgets.QHBoxLayout(self)
-        main_layout.setSpacing(6)
+        main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.setSpacing(12)
         main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.addWidget(separator_widget, 0)
         main_layout.addWidget(scroll_area, 1)
         main_layout.addWidget(empty_widget, 1)
 
@@ -104,10 +110,7 @@ class PreCreateWidget(QtWidgets.QWidget):
         attr_defs = self._get_pre_create_attr_defs(identifier)
 
         self._attributes_widget.set_attr_defs(identifier, attr_defs)
-
-        attr_defs_available = len(attr_defs) > 0
-        self._scroll_area.setVisible(attr_defs_available)
-        self._empty_widget.setVisible(not attr_defs_available)
+        self._set_attr_defs_available(len(attr_defs) > 0)
 
         self._empty_label.setVisible(creator_selected)
         self._no_creator_label.setVisible(not creator_selected)
@@ -124,10 +127,11 @@ class PreCreateWidget(QtWidgets.QWidget):
         attr_defs = self._get_pre_create_attr_defs(identifier)
 
         self._attributes_widget.set_attr_defs(identifier, attr_defs)
+        self._set_attr_defs_available(len(attr_defs) > 0)
 
-        attr_defs_available = len(attr_defs) > 0
-        self._scroll_area.setVisible(attr_defs_available)
-        self._empty_widget.setVisible(not attr_defs_available)
+    def _set_attr_defs_available(self, available: bool) -> None:
+        self._scroll_area.setVisible(available)
+        self._empty_widget.setVisible(not available)
 
     def _get_pre_create_attr_defs(self, identifier):
         if identifier is None:
@@ -150,11 +154,7 @@ class AttributesWidget(QtWidgets.QWidget):
         super().__init__(parent)
 
         layout = QtWidgets.QGridLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setHorizontalSpacing(INPUTS_LAYOUT_HSPACING)
-        layout.setVerticalSpacing(INPUTS_LAYOUT_VSPACING)
-        layout.setColumnStretch(0, 0)
-        layout.setColumnStretch(1, 1)
+        setup_attr_grid_layout(layout)
 
         self._controller: AbstractPublisherFrontend = controller
         self._layout: QtWidgets.QGridLayout = layout
@@ -218,11 +218,7 @@ class AttributesWidget(QtWidgets.QWidget):
                 tooltip = attr_def.tooltip
                 if tooltip:
                     label_widget.setToolTip(tooltip)
-                if attr_def.is_label_horizontal:
-                    label_widget.setAlignment(
-                        QtCore.Qt.AlignRight
-                        | QtCore.Qt.AlignVCenter
-                    )
+                align_attr_label(label_widget)
                 self._layout.addWidget(
                     label_widget, row, 0, 1, expand_cols
                 )

@@ -21,72 +21,69 @@ from ayon_core.tools.publisher.constants import (
     PRODUCT_BASE_TYPE_ROLE,
     CREATOR_THUMBNAIL_ENABLED_ROLE,
     CREATOR_SORT_ROLE,
-    INPUTS_LAYOUT_HSPACING,
-    INPUTS_LAYOUT_VSPACING,
 )
 from ayon_core.tools.utils import HintedLineEdit
+from ayon_core.ui.components import (
+    AYButton,
+    AYContainer,
+    AYLabel,
+    AYTreeView,
+)
 
-from .thumbnail_widget import ThumbnailWidget
+from .thumbnail_widget import IDENTITY_THUMBNAIL_SIZE, ThumbnailWidget
 from .widgets import (
     IconValuePixmapLabel,
     CreateBtn,
+    SectionWidget,
+    get_creator_qt_icon,
 )
 from .create_context_widgets import CreateContextWidget
 from .precreate_widget import PreCreateWidget
+from .product_attributes import align_attr_label, setup_attr_grid_layout
 
 if typing.TYPE_CHECKING:
     from ayon_core.tools.publisher.abstract import CreatorItem
 
 
-class ResizeControlWidget(QtWidgets.QWidget):
-    resized = QtCore.Signal()
+class CreatorTitleWidget(QtWidgets.QWidget):
+    """Label and product type of selected creator.
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self.resized.emit()
-
-
-# TODO add creator identifier/label to details
-class CreatorShortDescWidget(QtWidgets.QWidget):
+    ┌───────────────────────────────────────────┐
+    │ <icon> Creator label  [type]              │
+    └───────────────────────────────────────────┘
+    """
     def __init__(self, parent: QtWidgets.QWidget) -> None:
         super().__init__(parent=parent)
 
-        # --- Short description widget ---
         icon_widget = IconValuePixmapLabel(None, self)
         icon_widget.setObjectName("ProductTypeIconLabel")
-
-        # --- Short description inputs ---
-        short_desc_input_widget = QtWidgets.QWidget(self)
-
-        product_base_type_label = QtWidgets.QLabel(short_desc_input_widget)
-        product_base_type_label.setAlignment(
-            QtCore.Qt.AlignBottom | QtCore.Qt.AlignLeft
+        title_label = AYLabel(
+            parent=self,
+            bold=True,
+            rel_text_size=3,
+            elide_mode=QtCore.Qt.ElideRight,
         )
-
-        description_label = QtWidgets.QLabel(short_desc_input_widget)
-        description_label.setAlignment(
-            QtCore.Qt.AlignTop | QtCore.Qt.AlignLeft
+        type_label = AYLabel(
+            parent=self,
+            variant=AYLabel.Variants.Entity_Label,
+            rel_text_size=-1,
         )
+        type_label.setVisible(False)
 
-        short_desc_input_layout = QtWidgets.QVBoxLayout(
-            short_desc_input_widget
-        )
-        short_desc_input_layout.setContentsMargins(9, 9, 9, 9)
-        short_desc_input_layout.setSpacing(0)
-        short_desc_input_layout.addWidget(product_base_type_label)
-        short_desc_input_layout.addWidget(description_label)
-        # --------------------------------
+        # Same height as other title rows to align lists below them
+        self.setFixedHeight(SectionWidget.title_height)
 
         layout = QtWidgets.QHBoxLayout(self)
-        layout.setSpacing(6)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
         layout.addWidget(icon_widget, 0)
-        layout.addWidget(short_desc_input_widget, 1)
-        # --------------------------------
+        layout.addWidget(title_label, 0)
+        layout.addWidget(type_label, 0)
+        layout.addStretch(1)
 
         self._icon_widget = icon_widget
-        self._product_base_type_label = product_base_type_label
-        self._description_label = description_label
+        self._title_label = title_label
+        self._type_label = type_label
 
     def set_creator_item(
         self,
@@ -95,24 +92,73 @@ class CreatorShortDescWidget(QtWidgets.QWidget):
     ) -> None:
         if not creator_item:
             self._icon_widget.set_icon_def(None)
-            self._product_base_type_label.setText("")
-            self._description_label.setText("")
+            self._title_label.setText("")
+            self._type_label.setVisible(False)
             return
 
-        plugin_icon = creator_item.icon
-        description = creator_item.description or ""
+        label = next(
+            (
+                ui_item.label
+                for ui_item in creator_item.ui_items
+                if ui_item.product_type == product_type
+            ),
+            creator_item.label,
+        )
         product_base_type = creator_item.product_base_type
-        product_base_label = ""
-        if product_base_type != product_type:
-            product_base_label = f" [<i>{product_base_type}</i>]"
-        self._icon_widget.set_icon_def(plugin_icon)
-        self._product_base_type_label.setText(
-            f"<b>{product_type}{product_base_label}</b>"
+        type_text = product_type or product_base_type or ""
+        if product_type and product_base_type not in (None, product_type):
+            type_text = f"{product_type} ({product_base_type})"
+        self._icon_widget.set_icon_def(get_creator_qt_icon(creator_item.icon))
+        self._title_label.setText(label)
+        self._type_label.setText(type_text)
+        self._type_label.setVisible(bool(type_text))
+
+
+class CreatorShortDescWidget(QtWidgets.QWidget):
+    """Short description of selected creator next to thumbnail.
+
+    Hidden when the creator has no description and does not allow thumbnail.
+
+    Short description ┌───────────┐
+                      │ Thumbnail │
+                      └───────────┘
+    """
+    def __init__(self, parent: QtWidgets.QWidget) -> None:
+        super().__init__(parent=parent)
+
+        description_label = QtWidgets.QLabel(self)
+        description_label.setWordWrap(True)
+        description_label.setAlignment(
+            QtCore.Qt.AlignTop | QtCore.Qt.AlignLeft
         )
-        self._product_base_type_label.setTextInteractionFlags(
-            QtCore.Qt.NoTextInteraction
+
+        layout = QtWidgets.QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 4)
+        layout.setSpacing(12)
+        layout.addWidget(description_label, 1)
+
+        self._layout = layout
+        self._description_label = description_label
+        self._thumbnail_widget = None
+
+    def set_thumbnail_widget(self, widget: QtWidgets.QWidget) -> None:
+        """Show thumbnail widget on the right side of description."""
+        self._layout.addWidget(
+            widget, 0, QtCore.Qt.AlignTop | QtCore.Qt.AlignRight
         )
+        self._thumbnail_widget = widget
+
+    def set_creator_item(self, creator_item: CreatorItem | None) -> None:
+        description = ""
+        allow_thumbnail = False
+        if creator_item:
+            description = creator_item.description or ""
+            allow_thumbnail = creator_item.create_allow_thumbnail
         self._description_label.setText(description)
+        self._description_label.setVisible(bool(description))
+        if self._thumbnail_widget is not None:
+            self._thumbnail_widget.setVisible(allow_thumbnail)
+        self.setVisible(bool(description) or allow_thumbnail)
 
 
 class CreatorsProxyModel(QtCore.QSortFilterProxyModel):
@@ -130,6 +176,9 @@ class CreatorsProxyModel(QtCore.QSortFilterProxyModel):
 
 
 class CreateWidget(QtWidgets.QWidget):
+    # Global position above which the guide should be shown
+    help_requested = QtCore.Signal(QtCore.QPoint)
+
     def __init__(
         self,
         controller: AbstractPublisherFrontend,
@@ -151,121 +200,118 @@ class CreateWidget(QtWidgets.QWidget):
         self._compiled_name_pattern = re.compile(name_pattern)
 
         main_splitter_widget = QtWidgets.QSplitter(self)
+        main_splitter_widget.setHandleWidth(2)
 
         context_widget = CreateContextWidget(controller, main_splitter_widget)
 
         # --- Creators view ---
+        # Title of selected creator is above product types and its settings
         creators_widget = QtWidgets.QWidget(main_splitter_widget)
-
-        creator_short_desc_widget = CreatorShortDescWidget(creators_widget)
-
-        attr_separator_widget = QtWidgets.QWidget(creators_widget)
-        attr_separator_widget.setObjectName("Separator")
-        attr_separator_widget.setMinimumHeight(1)
-        attr_separator_widget.setMaximumHeight(1)
-
+        creator_title_widget = CreatorTitleWidget(creators_widget)
         creators_splitter = QtWidgets.QSplitter(creators_widget)
+        creators_splitter.setHandleWidth(2)
 
-        creators_view_widget = QtWidgets.QWidget(creators_splitter)
-
-        creator_view_label = QtWidgets.QLabel(
-            "Choose publish type", creators_view_widget
+        creators_view = AYTreeView(
+            creators_splitter, variant=AYTreeView.Variants.Dark_Header
         )
-
-        creators_view = QtWidgets.QListView(creators_view_widget)
+        creators_view.setIndentation(0)
+        creators_view.setSelectionMode(
+            AYTreeView.SelectionMode.SingleSelection
+        )
         creators_model = QtGui.QStandardItemModel()
+        creators_model.setHorizontalHeaderLabels(["Product type"])
         creators_sort_model = CreatorsProxyModel()
         creators_sort_model.setSourceModel(creators_model)
         creators_view.setModel(creators_sort_model)
 
-        creators_view_layout = QtWidgets.QVBoxLayout(creators_view_widget)
-        creators_view_layout.setSpacing(6)
-        creators_view_layout.setContentsMargins(0, 0, 0, 0)
-        creators_view_layout.addWidget(creator_view_label, 0)
-        creators_view_layout.addWidget(creators_view, 1)
-
         # --- Creator attr defs ---
-        creators_attrs_widget = QtWidgets.QWidget(creators_splitter)
-
-        # Top part - variant / product name + thumbnail
-        creators_attrs_top = QtWidgets.QWidget(creators_attrs_widget)
-
-        # Basics - variant / product name
-        creator_basics_widget = ResizeControlWidget(creators_attrs_top)
-
-        product_variant_label = QtWidgets.QLabel(
-            "Create options", creator_basics_widget
+        creators_attrs_widget = AYContainer(
+            creators_splitter,
+            layout=AYContainer.Layout.VBox,
+            variant=AYContainer.Variants.Low_Raised,
+            layout_spacing=8,
         )
+        creators_attrs_widget.setObjectName("PublisherPanel")
 
-        product_variant_widget = QtWidgets.QWidget(creator_basics_widget)
-        # Variant and product input
+        # Identity - thumbnail, product type, product name and description
+        creator_short_desc_widget = CreatorShortDescWidget(
+            creators_attrs_widget
+        )
+        thumbnail_widget = ThumbnailWidget(
+            controller, creator_short_desc_widget
+        )
+        thumbnail_widget.setFixedSize(*IDENTITY_THUMBNAIL_SIZE)
+        thumbnail_widget.set_buttons_on_hover(True)
+        creator_short_desc_widget.set_thumbnail_widget(thumbnail_widget)
+
+        # Same columns as create settings below
+        product_variant_widget = QtWidgets.QWidget(creators_attrs_widget)
+        variant_label = AYLabel(
+            "Variant", parent=product_variant_widget, dim=True
+        )
         variant_widget = HintedLineEdit(parent=product_variant_widget)
         variant_widget.set_text_widget_object_name("VariantInput")
         variant_widget.setToolTip(VARIANT_TOOLTIP)
 
-        product_name_input = QtWidgets.QLineEdit(product_variant_widget)
-        product_name_input.setEnabled(False)
-
-        product_variant_layout = QtWidgets.QFormLayout(product_variant_widget)
-        product_variant_layout.setContentsMargins(0, 0, 0, 0)
-        product_variant_layout.setHorizontalSpacing(INPUTS_LAYOUT_HSPACING)
-        product_variant_layout.setVerticalSpacing(INPUTS_LAYOUT_VSPACING)
-        # Explicit policies, macOS style defaults differ
-        product_variant_layout.setFieldGrowthPolicy(
-            QtWidgets.QFormLayout.AllNonFixedFieldsGrow
+        # Product name may be unresolved, e.g. when task is missing
+        product_name_title = AYLabel(
+            "Product name", parent=product_variant_widget, dim=True
         )
-        product_variant_layout.setLabelAlignment(QtCore.Qt.AlignLeft)
-        product_variant_layout.setFormAlignment(
-            QtCore.Qt.AlignLeft | QtCore.Qt.AlignTop
+        product_name_input = AYLabel(
+            parent=product_variant_widget,
+            elide_mode=QtCore.Qt.ElideRight,
         )
-        product_variant_layout.addRow("Variant", variant_widget)
-        product_variant_layout.addRow("Product", product_name_input)
 
-        creator_basics_layout = QtWidgets.QVBoxLayout(creator_basics_widget)
-        creator_basics_layout.setSpacing(6)
-        creator_basics_layout.setContentsMargins(0, 0, 0, 0)
-        creator_basics_layout.addWidget(product_variant_label, 0)
-        creator_basics_layout.addWidget(product_variant_widget, 0)
-
-        thumbnail_widget = ThumbnailWidget(controller, creators_attrs_top)
-
-        creators_attrs_top_layout = QtWidgets.QHBoxLayout(creators_attrs_top)
-        creators_attrs_top_layout.setSpacing(6)
-        creators_attrs_top_layout.setContentsMargins(0, 0, 0, 0)
-        creators_attrs_top_layout.addWidget(creator_basics_widget, 1)
-        creators_attrs_top_layout.addWidget(thumbnail_widget, 0)
+        product_variant_layout = QtWidgets.QGridLayout(product_variant_widget)
+        setup_attr_grid_layout(product_variant_layout)
+        for row, (label_widget, widget) in enumerate((
+            (variant_label, variant_widget),
+            (product_name_title, product_name_input),
+        )):
+            align_attr_label(label_widget)
+            product_variant_layout.addWidget(label_widget, row, 0)
+            product_variant_layout.addWidget(widget, row, 1)
 
         # Precreate attributes widget
         pre_create_widget = PreCreateWidget(controller, creators_attrs_widget)
 
-        # Create button
+        # Guide and create button
         create_btn_wrapper = QtWidgets.QWidget(creators_attrs_widget)
+        help_btn = AYButton(
+            "Guide",
+            create_btn_wrapper,
+            variant=AYButton.Variants.Text,
+            icon="menu_book",
+            tooltip="Show the guide of this product type",
+        )
+        help_btn.setVisible(False)
         create_btn = CreateBtn(create_btn_wrapper)
         create_btn.setEnabled(False)
 
         create_btn_wrap_layout = QtWidgets.QHBoxLayout(create_btn_wrapper)
         create_btn_wrap_layout.setSpacing(6)
         create_btn_wrap_layout.setContentsMargins(0, 0, 0, 0)
+        create_btn_wrap_layout.addWidget(help_btn, 0)
         create_btn_wrap_layout.addStretch(1)
         create_btn_wrap_layout.addWidget(create_btn, 0)
 
-        creators_attrs_layout = QtWidgets.QVBoxLayout(creators_attrs_widget)
-        creators_attrs_layout.setSpacing(6)
-        creators_attrs_layout.setContentsMargins(0, 0, 0, 0)
-        creators_attrs_layout.addWidget(creators_attrs_top, 0)
+        creators_attrs_layout = creators_attrs_widget.layout()
+        creators_attrs_layout.setContentsMargins(12, 12, 12, 12)
+        creators_attrs_layout.addWidget(creator_short_desc_widget, 0)
+        creators_attrs_layout.addWidget(product_variant_widget, 0)
+        creators_attrs_layout.addSpacing(4)
         creators_attrs_layout.addWidget(pre_create_widget, 1)
         creators_attrs_layout.addWidget(create_btn_wrapper, 0)
 
-        creators_splitter.addWidget(creators_view_widget)
+        creators_splitter.addWidget(creators_view)
         creators_splitter.addWidget(creators_attrs_widget)
         creators_splitter.setStretchFactor(0, 1)
         creators_splitter.setStretchFactor(1, 2)
 
         creators_layout = QtWidgets.QVBoxLayout(creators_widget)
-        creators_layout.setSpacing(6)
         creators_layout.setContentsMargins(0, 0, 0, 0)
-        creators_layout.addWidget(creator_short_desc_widget, 0)
-        creators_layout.addWidget(attr_separator_widget, 0)
+        creators_layout.setSpacing(8)
+        creators_layout.addWidget(creator_title_widget, 0)
         creators_layout.addWidget(creators_splitter, 1)
         # ------------
 
@@ -279,9 +325,10 @@ class CreateWidget(QtWidgets.QWidget):
         main_splitter_widget.setStretchFactor(0, 1)
         main_splitter_widget.setStretchFactor(1, 3)
 
+        # Same top offset as titles in panels on publish page
         layout = QtWidgets.QVBoxLayout(self)
         layout.setSpacing(6)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(0, 10, 0, 0)
         layout.addWidget(main_splitter_widget, 1)
 
         prereq_timer = QtCore.QTimer()
@@ -291,7 +338,7 @@ class CreateWidget(QtWidgets.QWidget):
         prereq_timer.timeout.connect(self._invalidate_prereq)
 
         create_btn.clicked.connect(self._on_create)
-        creator_basics_widget.resized.connect(self._on_creator_basics_resize)
+        help_btn.clicked.connect(self._on_help_click)
         variant_widget.returnPressed.connect(self._on_create)
         variant_widget.textChanged.connect(self._on_variant_change)
         creators_view.selectionModel().currentChanged.connect(
@@ -323,12 +370,12 @@ class CreateWidget(QtWidgets.QWidget):
         self._creators_sort_model = creators_sort_model
         self._creators_view = creators_view
         self._create_btn = create_btn
+        self._help_btn = help_btn
 
+        self._creator_title_widget = creator_title_widget
         self._creator_short_desc_widget = creator_short_desc_widget
-        self._creator_basics_widget = creator_basics_widget
         self._thumbnail_widget = thumbnail_widget
         self._pre_create_widget = pre_create_widget
-        self._attr_separator_widget = attr_separator_widget
 
         self._prereq_timer = prereq_timer
         self._first_show = True
@@ -503,6 +550,7 @@ class CreateWidget(QtWidgets.QWidget):
             if creator_item.creator_type != "artist":
                 continue
 
+            icon = get_creator_qt_icon(creator_item.icon)
             # TODO add details about creator
             for ui_item in creator_item.ui_items:
                 if ui_item.filtered:
@@ -520,6 +568,7 @@ class CreateWidget(QtWidgets.QWidget):
                     )
 
                 item.setData(ui_item.label, QtCore.Qt.DisplayRole)
+                item.setData(icon, QtCore.Qt.DecorationRole)
                 item.setData(creator_item.show_order, CREATOR_SORT_ROLE)
                 item.setData(identifier, CREATOR_IDENTIFIER_ROLE)
                 item.setData(
@@ -590,17 +639,23 @@ class CreateWidget(QtWidgets.QWidget):
     def _set_creator_detailed_text(
         self, creator_item: CreatorItem | None
     ) -> None:
-        # TODO implement
         description = ""
+        creator_label = None
         if creator_item is not None:
             description = creator_item.detailed_description or description
+            creator_label = creator_item.label
+        self._help_btn.setVisible(bool(description.strip()))
         self._controller.emit_event(
             "show.detailed.help",
             {
-                "message": description
+                "message": description,
+                "creator_label": creator_label,
             },
             "create.widget"
         )
+
+    def _on_help_click(self) -> None:
+        self.help_requested.emit(self._help_btn.mapToGlobal(QtCore.QPoint()))
 
     def _set_creator_by_identifier(
         self,
@@ -625,9 +680,10 @@ class CreateWidget(QtWidgets.QWidget):
             product_type (str): Product type of creator item.
 
         """
-        self._creator_short_desc_widget.set_creator_item(
+        self._creator_title_widget.set_creator_item(
             creator_item, product_type
         )
+        self._creator_short_desc_widget.set_creator_item(creator_item)
         self._set_creator_detailed_text(creator_item)
         self._pre_create_widget.set_creator_item(creator_item)
 
@@ -646,10 +702,6 @@ class CreateWidget(QtWidgets.QWidget):
         ):
             self._set_context_enabled(creator_item.create_allow_context_change)
             self._refresh_product_name()
-
-        self._thumbnail_widget.setVisible(
-            creator_item.create_allow_thumbnail
-        )
 
         default_variants = creator_item.default_variants
         if not default_variants:
@@ -784,11 +836,6 @@ class CreateWidget(QtWidgets.QWidget):
         if self._first_show:
             self._first_show = False
             self._on_first_show()
-
-    def _on_creator_basics_resize(self) -> None:
-        self._thumbnail_widget.set_height(
-            self._creator_basics_widget.sizeHint().height()
-        )
 
     def _on_create(self) -> None:
         indexes = self._creators_view.selectedIndexes()

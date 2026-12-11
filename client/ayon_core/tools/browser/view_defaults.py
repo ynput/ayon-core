@@ -84,7 +84,6 @@ BROWSER_VIEW_DEFAULTS = BrowserViewDefaults(
         "thumb",
         "product/version",
         "productType",
-        "version",
         "status",
         "createdAt",
         "author",

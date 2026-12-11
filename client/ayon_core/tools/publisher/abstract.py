@@ -83,30 +83,33 @@ class UIFailInfo:
     message: str
     # Error caused by 'PublishError' exception.
     is_publish_error: bool
+    # Message of the error is written for artists, e.g. 'KnownPublishError'
+    is_known_error: bool = False
+    plugin_id: str | None = None
+    plugin_label: str | None = None
+    instance_id: str | None = None
+    instance_label: str | None = None
 
     @classmethod
-    def from_exception(cls, exc) -> "UIFailInfo":
+    def from_exception(cls, exc, **kwargs) -> "UIFailInfo":
         if isinstance(exc, PublishError):
-            return cls(exc.message, True)
+            return cls(exc.message, True, **kwargs)
 
         if isinstance(exc, KnownPublishError):
-            msg = str(exc)
-        else:
-            msg = (
-                "Something went wrong. Send report"
-                " to your supervisor or Ynput team."
-            )
-        return cls(msg, False)
+            return cls(str(exc), False, is_known_error=True, **kwargs)
+
+        msg = (
+            "Something went wrong. Send the report"
+            " to your pipeline support."
+        )
+        return cls(msg, False, **kwargs)
 
     def to_data(self) -> dict[str, Any]:
-        return dict(
-            message=self.message,
-            is_publish_error=self.is_publish_error,
-        )
+        return asdict(self)
 
     @classmethod
     def from_data(cls, data: dict[str, Any]) -> "UIFailInfo":
-        return cls(data["message"], data["is_publish_error"])
+        return cls(**data)
 
 
 @dataclass
@@ -937,6 +940,16 @@ class AbstractPublisherFrontend(AbstractPublisherCommon):
     @abstractmethod
     def remove_instances(self, instance_ids: Iterable[str]) -> None:
         """Remove list of instances from create context."""
+        pass
+
+    @abstractmethod
+    def has_unsaved_changes(self) -> bool:
+        """Values changed since last reset or save of changes.
+
+        Returns:
+            bool: There are changes to save.
+
+        """
         pass
 
     @abstractmethod

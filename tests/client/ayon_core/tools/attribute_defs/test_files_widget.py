@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 
+from qtpy import QtWidgets
+
 from ayon_core.tools.attribute_defs.files_widget import FilesWidget
 
 FILENAMES = [
@@ -74,3 +76,94 @@ def test_empty_label_keeps_dots_inside_extensions(qtbot):
 
     label = widget._empty_widget._items_label_widget.text()
     assert label.endswith("abc, bgeo.sc")
+
+
+LONG_EXTENSIONS = [
+    ".avi", ".dng", ".dpx", ".exr", ".jpeg", ".jpg",
+    ".mov", ".mp4", ".png", ".sxr", ".tif", ".tiff",
+]
+
+
+def _one_line_width(drop_widget):
+    """Width in which drop row and label fit on one line, font independent."""
+    label = drop_widget._items_label_widget
+    margins = label.contentsMargins()
+    label_width = (
+        label.fontMetrics().horizontalAdvance(label.text())
+        + margins.left()
+        + margins.right()
+    )
+    row_width = drop_widget._drop_layout.sizeHint().width()
+    return max(label_width, row_width) + 40
+
+
+def _show_widget(qtbot, widget, width=None):
+    widget.show()
+    if width is None:
+        width = _one_line_width(widget._empty_widget)
+    widget.resize(width, 300)
+    qtbot.waitUntil(lambda: widget._empty_widget.width() > width - 20)
+
+
+def _assert_one_line_label(qtbot, widget):
+    label = widget._empty_widget._items_label_widget
+    line_height = label.fontMetrics().lineSpacing()
+    qtbot.waitUntil(lambda: label.height() < line_height * 2)
+
+
+def test_drop_label_uses_full_width(qtbot):
+    """Centered word wrapped label wrapped at its narrow size hint."""
+    widget = FilesWidget(True, True, "Single reviewable item", None)
+    qtbot.addWidget(widget)
+    widget.set_filters(False, [".mov"])
+    _show_widget(qtbot, widget)
+
+    drop_widget = widget._empty_widget
+    label = drop_widget._items_label_widget
+    assert label.width() == drop_widget.width()
+    _assert_one_line_label(qtbot, widget)
+
+
+def test_drop_label_shrinks_after_hidden_creation(qtbot):
+    """Label laid out while hidden at default narrow width kept its height.
+
+    Happens when settings are created while their tab is not visible.
+    """
+    widget = _create_widget(qtbot, LONG_EXTENSIONS)
+    qtbot.wait(50)
+    _show_widget(qtbot, widget)
+    _assert_one_line_label(qtbot, widget)
+
+
+def test_drop_row_is_stacked_when_narrow(qtbot):
+    widget = _create_widget(qtbot, [".mov"])
+    _show_widget(qtbot, widget)
+    drop_layout = widget._empty_widget._drop_layout
+    assert drop_layout.direction() == QtWidgets.QBoxLayout.LeftToRight
+
+    widget.setFixedWidth(120)
+    qtbot.waitUntil(
+        lambda: drop_layout.direction() == QtWidgets.QBoxLayout.TopToBottom
+    )
+
+
+def test_files_view_grows_up_to_max_rows(qtbot, tmp_path):
+    paths = []
+    for name in ("alpha", "bravo", "charlie", "delta", "echo", "foxtrot"):
+        path = tmp_path / f"{name}.mov"
+        path.write_text("")
+        paths.append(str(path))
+
+    widget = _create_widget(qtbot, [".mov"])
+    _show_widget(qtbot, widget, 360)
+    view = widget._files_view
+    max_rows = view.max_visible_rows
+
+    heights = []
+    for count in (1, max_rows, len(paths)):
+        widget.set_value(paths[:count], False)
+        qtbot.wait(10)
+        heights.append(widget.sizeHint().height())
+
+    assert heights[0] < heights[1]
+    assert heights[1] == heights[2]

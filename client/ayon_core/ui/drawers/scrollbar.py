@@ -192,7 +192,10 @@ class ScrollBarDrawer:
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
 
-        painter.setBrush(QBrush(QColor(style["background-color"])))
+        track_color = getattr(widget, "track_color", None)
+        if track_color is None:
+            track_color = QColor(style["background-color"])
+        painter.setBrush(QBrush(track_color))
         painter.drawRect(option.rect)
 
         if not option.subControls & QStyle.SubControl.SC_ScrollBarSlider:

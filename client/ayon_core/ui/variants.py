@@ -71,6 +71,7 @@ class QScrollAreaVariants(Enum):
 class QFrameVariants(Enum):
     Default = "default"
     Low = "low"
+    Low_Raised = "low-raised"
     Low_Square = "low-square"
     Low_Framed = "low-framed"
     Low_Framed_Thin = "low-framed-thin"
@@ -121,10 +122,21 @@ class QTreeViewVariants(Enum):
     Default = "default"
     Low = "low"
     High = "high"
+    # On the window background, header darker than the rows.
+    Dark_Header = "dark-header"
 
 
 class QStyledItemDelegateVariants(Enum):
     Default = "default"
+
+
+class AYEmptyPlaceholderVariants(Enum):
+    Default = "default"
+    # Narrow columns and side panels
+    Compact = "compact"
+    # Prompt that waits for something, e.g. a selection elsewhere
+    Muted = "muted"
+    Compact_Muted = "compact-muted"
 
 
 class AYHeaderViewVariants(Enum):

@@ -113,27 +113,34 @@ class DropEmpty(QtWidgets.QWidget):
         super(DropEmpty, self).__init__(parent)
 
         drop_label_widget = QtWidgets.QLabel("Drag & Drop here or", self)
+        # Row is stacked when it does not fit, don't force minimum width
+        drop_label_widget.setMinimumWidth(1)
 
         browse_btn = QtWidgets.QPushButton("Browse...", self)
         browse_btn.setCursor(QtCore.Qt.PointingHandCursor)
 
         items_label_widget = SupportLabel(self)
         items_label_widget.setWordWrap(True)
+        items_label_widget.setContentsMargins(8, 0, 8, 0)
 
+        drop_layout = QtWidgets.QHBoxLayout()
+        drop_layout.setContentsMargins(8, 0, 8, 0)
+        drop_layout.setSpacing(6)
+        drop_layout.addStretch(1)
+        drop_layout.addWidget(drop_label_widget, 0)
+        drop_layout.addWidget(browse_btn, 0, QtCore.Qt.AlignCenter)
+        drop_layout.addStretch(1)
+
+        # Label without alignment uses the full width, a centered word
+        #   wrapped label gets its narrow size hint and wraps too early
         layout = QtWidgets.QVBoxLayout(self)
-        layout.setSpacing(6)
+        layout.setSpacing(4)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addSpacing(20)
-        layout.addWidget(
-            drop_label_widget, 0, alignment=QtCore.Qt.AlignCenter
-        )
-        layout.addSpacing(5)
-        layout.addWidget(browse_btn, 0, alignment=QtCore.Qt.AlignCenter)
-        layout.addSpacing(20)
+        layout.addSpacing(10)
         layout.addStretch(1)
-        layout.addWidget(
-            items_label_widget, 0, alignment=QtCore.Qt.AlignCenter
-        )
+        layout.addLayout(drop_layout, 0)
+        layout.addWidget(items_label_widget, 0)
+        layout.addStretch(1)
         layout.addSpacing(10)
 
         for widget in (
@@ -143,14 +150,7 @@ class DropEmpty(QtWidgets.QWidget):
             widget.setAlignment(QtCore.Qt.AlignCenter)
             widget.setAttribute(QtCore.Qt.WA_TranslucentBackground)
 
-        update_size_timer = QtCore.QTimer()
-        update_size_timer.setInterval(10)
-        update_size_timer.setSingleShot(True)
-
-        update_size_timer.timeout.connect(self._on_update_size_timer)
         browse_btn.clicked.connect(self.browse_requested)
-
-        self._update_size_timer = update_size_timer
 
         if extensions_label and not extensions_label.startswith(" "):
             extensions_label = " " + extensions_label
@@ -161,6 +161,7 @@ class DropEmpty(QtWidgets.QWidget):
         self._allowed_extensions = set()
         self._allow_folders = None
 
+        self._drop_layout = drop_layout
         self._drop_label_widget = drop_label_widget
         self._browse_btn = browse_btn
         self._items_label_widget = items_label_widget
@@ -228,7 +229,7 @@ class DropEmpty(QtWidgets.QWidget):
         items_label += allowed_items_label
         label_tooltip = None
         if self._allowed_extensions:
-            items_label += " of\n{}".format(
+            items_label += " of {}".format(
                 ", ".join(sorted(self._allowed_extensions))
             )
 
@@ -241,24 +242,25 @@ class DropEmpty(QtWidgets.QWidget):
 
         self._items_label_widget.setToolTip(label_tooltip)
         self._items_label_widget.setText(items_label)
-        self._update_size_timer.start()
 
     def resizeEvent(self, event):
         super(DropEmpty, self).resizeEvent(event)
-        self._update_size_timer.start()
+        self._update_drop_direction()
 
-    def _on_update_size_timer(self):
-        """Recalculate height of label with extensions.
-
-        Dynamic QLabel with word wrap does not handle properly it's sizeHint
-        calculations on show. This way it is recalculated. It is good practice
-        to trigger this method with small offset using '_update_size_timer'.
-        """
-
-        width = self._items_label_widget.width()
-        height = self._items_label_widget.heightForWidth(width)
-        self._items_label_widget.setMinimumHeight(height)
-        self._items_label_widget.updateGeometry()
+    def _update_drop_direction(self):
+        margins = self._drop_layout.contentsMargins()
+        row_width = (
+            margins.left()
+            + margins.right()
+            + self._drop_layout.spacing()
+            + self._drop_label_widget.sizeHint().width()
+            + self._browse_btn.sizeHint().width()
+        )
+        direction = QtWidgets.QBoxLayout.LeftToRight
+        if self.width() < row_width:
+            direction = QtWidgets.QBoxLayout.TopToBottom
+        if self._drop_layout.direction() != direction:
+            self._drop_layout.setDirection(direction)
 
     def paintEvent(self, event):
         super(DropEmpty, self).paintEvent(event)
@@ -730,6 +732,8 @@ class FilesView(QtWidgets.QListView):
     remove_requested = QtCore.Signal()
     context_menu_requested = QtCore.Signal(QtCore.QPoint, bool)
 
+    max_visible_rows = 4
+
     def __init__(self, *args, **kwargs):
         super(FilesView, self).__init__(*args, **kwargs)
 
@@ -752,6 +756,26 @@ class FilesView(QtWidgets.QListView):
         )
 
         self.customContextMenuRequested.connect(self._on_context_menu_request)
+
+    def sizeHint(self):
+        """Grow with items up to 'max_visible_rows', then scroll."""
+        size = super().sizeHint()
+        model = self.model()
+        rows = 0
+        if model is not None:
+            rows = min(model.rowCount(), self.max_visible_rows)
+        height = 2 * self.frameWidth() + self._bottom_space
+        for row in range(rows):
+            height += self.sizeHintForRow(row)
+        return QtCore.QSize(size.width(), height)
+
+    def hasHeightForWidth(self):
+        # Stacked layout with the drop widget, which has word wrapped
+        #   label, sizes by height for width of its widgets
+        return True
+
+    def heightForWidth(self, width):
+        return self.sizeHint().height()
 
     def set_bottom_space(self, space):
         """Extra scroll space so buttons over viewport don't cover items."""
@@ -1804,5 +1828,6 @@ class FilesWidget(QtWidgets.QFrame):
         self._wrapper_layout.setCurrentWidget(current_widget)
         self._update_overlay_visibility()
         self._update_overlay_geometry()
+        self._files_view.updateGeometry()
         if self._message_label.isVisible():
             self._message_label.raise_()

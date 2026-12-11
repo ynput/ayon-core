@@ -498,6 +498,7 @@ class CreateModel:
         )
         # State flags to prevent executing method which is already in progress
         self._creator_items = None
+        self._has_unsaved_changes = False
 
     @property
     def log(self) -> logging.Logger:
@@ -553,6 +554,7 @@ class CreateModel:
 
         self._reset_instances()
 
+        self._has_unsaved_changes = False
         self._emit_event("create.model.reset")
 
         self._create_context.add_instances_added_callback(
@@ -829,6 +831,14 @@ class CreateModel:
                 CardMessageTypes.error
             )
 
+    def has_unsaved_changes(self) -> bool:
+        """Values changed since last reset or save.
+
+        Values filled with defaults during collection are not counted,
+            they are saved with the next save anyway.
+        """
+        return self._has_unsaved_changes
+
     def save_changes(self, show_message: Optional[bool] = True) -> bool:
         """Save changes happened during creation.
 
@@ -853,6 +863,7 @@ class CreateModel:
 
         try:
             self._create_context.save_changes()
+            self._has_unsaved_changes = False
             if show_message:
                 self._controller.emit_card_message("Saved changes..")
             return True
@@ -1271,6 +1282,8 @@ class CreateModel:
         )
 
     def _cc_value_changed(self, event):
+        self._has_unsaved_changes = True
+        self._emit_event("create.model.value.changed")
         if event.source == CREATE_EVENT_SOURCE:
             return
 

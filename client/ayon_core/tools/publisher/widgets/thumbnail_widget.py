@@ -1,9 +1,12 @@
+from __future__ import annotations
+
 import os
 import uuid
 
 from qtpy import QtWidgets, QtCore, QtGui
 
 from ayon_core.style import get_objected_colors
+from ayon_core.ui.style_types import get_ayon_style
 from ayon_core.lib import (
     run_subprocess,
     is_oiio_supported,
@@ -39,8 +42,11 @@ class ThumbnailPainterWidget(QtWidgets.QWidget):
     def __init__(self, parent):
         super().__init__(parent)
 
-        border_color = get_objected_colors("bg-buttons").get_qcolor()
-        thumbnail_bg_color = get_objected_colors("bg-view").get_qcolor()
+        palette = get_ayon_style().model.palette()
+        border_color = QtGui.QColor(palette["--md-ref-palette-neutral35"])
+        thumbnail_bg_color = QtGui.QColor(
+            palette["--md-sys-color-surface-container-low-dark"]
+        )
         overlay_color = get_objected_colors("font").get_qcolor()
 
         default_image = get_image("thumbnail")
@@ -112,8 +118,8 @@ class ThumbnailPainterWidget(QtWidgets.QWidget):
         width = pix_width - full_border_width
         height = pix_height - full_border_width
         if width > 100:
-            width = int(width * 0.6)
-            height = int(height * 0.6)
+            width = int(width * 0.45)
+            height = int(height * 0.45)
 
         scaled_pix = self._default_pix.scaled(
             width,
@@ -184,18 +190,6 @@ class ThumbnailPainterWidget(QtWidgets.QWidget):
             backgrounded_images.append(new_pix)
         return backgrounded_images
 
-    def _paint_dash_line(self, painter, rect):
-        pen = QtGui.QPen()
-        pen.setWidth(1)
-        pen.setBrush(QtCore.Qt.darkGray)
-        pen.setStyle(QtCore.Qt.DashLine)
-
-        new_rect = rect.adjusted(1, 1, -1, -1)
-        painter.setPen(pen)
-        painter.setBrush(QtCore.Qt.transparent)
-        # painter.drawRect(rect)
-        painter.drawRect(new_rect)
-
     def _cache_pix(self):
         rect = self.rect()
         rect_width = rect.width()
@@ -251,10 +245,6 @@ class ThumbnailPainterWidget(QtWidgets.QWidget):
         final_pix = QtGui.QPixmap(rect_width, rect_height)
         final_pix.fill(QtCore.Qt.transparent)
 
-        bg_pen = QtGui.QPen()
-        bg_pen.setWidth(self.border_width)
-        bg_pen.setColor(self.border_color)
-
         final_painter = QtGui.QPainter()
         final_painter.begin(final_pix)
         render_hints = (
@@ -265,17 +255,13 @@ class ThumbnailPainterWidget(QtWidgets.QWidget):
         final_painter.setRenderHints(render_hints)
 
         final_painter.setBrush(QtGui.QBrush(self.thumbnail_bg_color))
-        final_painter.setPen(bg_pen)
-        final_painter.drawRect(rect)
+        final_painter.setPen(QtCore.Qt.NoPen)
+        final_painter.drawRoundedRect(rect, 4, 4)
 
         for idx, pix in enumerate(thumbnail_images):
             x_offset = full_width_offset - (width_offset_part * idx)
             y_offset = (height_offset_part * idx) + pix_y_offset
             final_painter.drawPixmap(x_offset, y_offset, pix)
-
-        # Draw drop enabled dashes
-        if used_default_pix:
-            self._paint_dash_line(final_painter, rect)
 
         final_painter.end()
 
@@ -288,6 +274,10 @@ class ThumbnailPainterWidget(QtWidgets.QWidget):
         part_width = width / self.offset_sep
         part_height = height / self.offset_sep
         return part_width, part_height
+
+
+# Thumbnail next to identity fields of create and publish options
+IDENTITY_THUMBNAIL_SIZE = (120, 80)
 
 
 class ThumbnailWidget(QtWidgets.QWidget):
@@ -361,12 +351,12 @@ class ThumbnailWidget(QtWidgets.QWidget):
 
         self._review_extensions = set(IMAGE_EXTENSIONS) | set(VIDEO_EXTENSIONS)
 
-        self._height = None
         self._width = None
         self._adapted_to_size = True
         self._last_width = None
         self._last_height = None
         self._hide_on_finish = False
+        self._buttons_on_hover = False
 
         self._buttons_widget = buttons_widget
         self._thumbnail_painter = thumbnail_painter
@@ -426,15 +416,26 @@ class ThumbnailWidget(QtWidgets.QWidget):
                 CardMessageTypes.error
             )
 
+    def set_buttons_on_hover(self, enabled: bool) -> None:
+        """Show action buttons only while mouse is over the thumbnail."""
+        self._buttons_on_hover = enabled
+        self._buttons_widget.setVisible(not enabled or self.underMouse())
+
+    def enterEvent(self, event):
+        super().enterEvent(event)
+        if self._buttons_on_hover:
+            self._buttons_widget.setVisible(True)
+
+    def leaveEvent(self, event):
+        super().leaveEvent(event)
+        if self._buttons_on_hover:
+            self._buttons_widget.setVisible(False)
+
     def set_adapted_to_hint(self, enabled):
         self._adapted_to_size = enabled
         if self._width is not None:
             self.setMinimumHeight(0)
             self._width = None
-
-        if self._height is not None:
-            self.setMinimumWidth(0)
-            self._height = None
 
     def set_width(self, width):
         if self._width == width:
@@ -445,24 +446,6 @@ class ThumbnailWidget(QtWidgets.QWidget):
         self.setMinimumHeight(int(
             (width / self.width_ratio) * self.height_ratio
         ))
-        if self._height is not None:
-            self.setMinimumWidth(0)
-            self._height = None
-        self._thumbnail_painter.clear_cache()
-
-    def set_height(self, height):
-        if self._height == height:
-            return
-
-        self._height = height
-        self._adapted_to_size = False
-        self.setMinimumWidth(int(
-            (height / self.height_ratio) * self.width_ratio
-        ))
-        if self._width is not None:
-            self.setMinimumHeight(0)
-            self._width = None
-
         self._thumbnail_painter.clear_cache()
 
     def _set_current_thumbails(self, thumbnail_paths):

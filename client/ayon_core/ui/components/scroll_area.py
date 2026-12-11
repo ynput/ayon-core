@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from qtpy.QtCore import Qt, QPoint, QSize
-from qtpy.QtGui import QPainter, QPaintEvent
+from qtpy.QtGui import QColor, QPainter, QPaintEvent
 from qtpy.QtWidgets import (
     QFrame,
     QScrollArea,
@@ -37,6 +37,9 @@ class AYScrollBar(StyleMixin, QScrollBar):
     # Delays (ms) before and between repeated page steps while pressed.
     _repeat_threshold = 500
     _repeat_time = 50
+    # Colour behind the slider, e.g. background of the scrolled view.
+    #   Style colour is used when not set.
+    track_color: QColor | None = None
 
     def __init__(self, *args, **kwargs) -> None:
         # Set before 'super().__init__' so overrides like 'sliderChange' are

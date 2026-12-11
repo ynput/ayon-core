@@ -887,6 +887,7 @@ class FoldersWidget(QtWidgets.QWidget):
         parent (QtWidgets.QWidget): The parent widget.
         handle_expected_selection (bool): If True, the widget will handle
             the expected selection. Defaults to False.
+        view_variant (QTreeViewVariants): Style variant of folders view.
     """
 
     double_clicked = QtCore.Signal(QtGui.QMouseEvent)
@@ -898,10 +899,11 @@ class FoldersWidget(QtWidgets.QWidget):
         controller,
         parent,
         handle_expected_selection=False,
+        view_variant=QTreeViewVariants.Default,
     ):
         super().__init__(parent)
 
-        folders_view = AYTreeView(self)
+        folders_view = AYTreeView(self, variant=view_variant)
         folders_view.setSelectionMode(AYTreeView.SelectionMode.SingleSelection)
 
         folders_model = FoldersQtModel(controller)
