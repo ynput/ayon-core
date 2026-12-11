@@ -45,7 +45,7 @@ class ThumbnailPainterWidget(QtWidgets.QWidget):
         palette = get_ayon_style().model.palette()
         border_color = QtGui.QColor(palette["--md-ref-palette-neutral35"])
         thumbnail_bg_color = QtGui.QColor(
-            palette["--md-sys-color-surface-container-dark"]
+            palette["--md-sys-color-surface-container-low-dark"]
         )
         overlay_color = get_objected_colors("font").get_qcolor()
 

@@ -962,6 +962,14 @@ SearchItemDisplayWidget #ValueWidget {
 #PublishWindow QComboBox {
     padding: 1px 1px 1px 0.2em;
 }
+#PublisherPanel QAbstractSpinBox, #PublisherPanel QLineEdit, #PublisherPanel QPlainTextEdit, #PublisherPanel QTextEdit,
+#PublisherPanel QComboBox, #PublisherPanel #FolderPathInputWidget, #PublisherPanel FilesView {
+    background: {color:publisher:bg-inputs};
+}
+#PublisherPanel QAbstractSpinBox:disabled, #PublisherPanel QLineEdit:disabled, #PublisherPanel QPlainTextEdit:disabled,
+#PublisherPanel QTextEdit:disabled, #PublisherPanel QComboBox:disabled, #PublisherPanel #FolderPathInputWidget:disabled {
+    background: {color:bg-inputs-disabled};
+}
 PixmapButton{
     border: 0px solid transparent;
     border-radius: 0.2em;

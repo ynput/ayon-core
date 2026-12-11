@@ -19,7 +19,7 @@
     },
     "color": {
         "font": "#D3D8DE",
-        "font-dim": "#71787e",
+        "font-dim": "#9aa0a7",
         "font-hover": "#F0F2F5",
         "font-disabled": "#5b6779",
         "font-view-selection": "#ffffff",
@@ -104,7 +104,8 @@
             "success": "#458056",
             "warning": "#ffc671",
             "progress": "rgb(194, 226, 236)",
-            "tab-bg": "#16191d"
+            "tab-bg": "#16191d",
+            "bg-inputs": "#1c2026"
         },
         "settings": {
             "invalid-light": "#C93636",

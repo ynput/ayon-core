@@ -228,9 +228,10 @@ class CreateWidget(QtWidgets.QWidget):
         creators_attrs_widget = AYContainer(
             creators_splitter,
             layout=AYContainer.Layout.VBox,
-            variant=AYContainer.Variants.Low,
+            variant=AYContainer.Variants.Low_Raised,
             layout_spacing=8,
         )
+        creators_attrs_widget.setObjectName("PublisherPanel")
 
         # Identity - thumbnail, product type, product name and description
         creator_short_desc_widget = CreatorShortDescWidget(

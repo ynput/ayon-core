@@ -52,9 +52,10 @@ class ProductInfoWidget(QtWidgets.QWidget):
         identity_widget = AYContainer(
             self,
             layout=AYContainer.Layout.VBox,
-            variant=AYContainer.Variants.Low,
+            variant=AYContainer.Variants.Low_Raised,
             layout_margin=16,
         )
+        identity_widget.setObjectName("PublisherPanel")
 
         global_attrs_widget = GlobalAttrsWidget(controller, identity_widget)
         thumbnail_widget = ThumbnailWidget(controller, global_attrs_widget)
@@ -72,10 +73,11 @@ class ProductInfoWidget(QtWidgets.QWidget):
         settings_widget = AYContainer(
             self,
             layout=AYContainer.Layout.VBox,
-            variant=AYContainer.Variants.Low,
+            variant=AYContainer.Variants.Low_Raised,
             layout_spacing=16,
             layout_margin=16,
         )
+        settings_widget.setObjectName("PublisherPanel")
 
         # Legacy products that must be converted before publishing
         convert_widget = QtWidgets.QWidget(settings_widget)
