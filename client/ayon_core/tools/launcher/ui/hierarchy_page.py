@@ -229,6 +229,11 @@ class HierarchyPage(QtWidgets.QWidget):
         tasks_widget.filtered_task_requested.connect(
             self._on_filtered_task_requested
         )
+        tasks_widget.refreshed.connect(self._on_tasks_refreshed)
+        controller.register_event_callback(
+            "selection.project.changed",
+            self._on_project_selection_change,
+        )
 
         self._is_visible = False
         self._controller = controller
@@ -239,8 +244,6 @@ class HierarchyPage(QtWidgets.QWidget):
         self._folders_widget = folders_widget
         self._tasks_widget = tasks_widget
         self._workfiles_page = workfiles_page
-
-        self._project_name = None
 
         # Post init
         projects_combobox.set_listen_to_selection_change(self._is_visible)
@@ -261,7 +264,6 @@ class HierarchyPage(QtWidgets.QWidget):
         self._projects_combobox.set_listen_to_selection_change(visible)
         if visible and project_name:
             self._projects_combobox.set_selection(project_name)
-        self._project_name = project_name
 
     def set_selected_project(self, project_name):
         """Show project in the header when it was selected elsewhere.
@@ -272,7 +274,6 @@ class HierarchyPage(QtWidgets.QWidget):
         shown there too.
         """
         self._projects_combobox.set_selection(project_name)
-        self._project_name = project_name
 
     def refresh(self):
         self._folders_widget.refresh()
@@ -292,12 +293,18 @@ class HierarchyPage(QtWidgets.QWidget):
     def _on_filter_text_changed(self, text):
         self._folders_widget.set_name_filter(text)
 
+    def _on_project_selection_change(self, event) -> None:
+        self._on_my_tasks_checkbox_state_changed(
+            self._filters_widget.is_my_tasks_checked()
+        )
+
     def _on_my_tasks_checkbox_state_changed(self, enabled: bool) -> None:
         folder_ids = None
         task_ids = None
-        if enabled:
+        project_name = self._controller.get_selected_project_name()
+        if enabled and project_name:
             entity_ids = self._controller.get_my_tasks_entity_ids(
-                self._project_name
+                project_name
             )
             folder_ids = entity_ids["folder_ids"]
             task_ids = entity_ids["task_ids"]
@@ -331,3 +338,8 @@ class HierarchyPage(QtWidgets.QWidget):
 
     def _on_tasks_focus(self):
         self._workfiles_page.deselect()
+
+    def _on_tasks_refreshed(self):
+        self._workfiles_page.set_folder_has_tasks(
+            self._tasks_widget.has_content
+        )
