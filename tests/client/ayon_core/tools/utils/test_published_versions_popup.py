@@ -269,6 +269,8 @@ def test_thumbnails_are_fetched_for_visible_versions(qtbot, view, tmp_path):
 
     # Scrolled to the end
     popup._view.scrollToBottom()
+    # Scroll position does not change the delay
+    assert popup._thumbnails_timer.interval() == 50
     qtbot.waitUntil(
         lambda: items_by_id["99"].data(THUMBNAIL_PATH_ROLE) is not None,
         timeout=5000,

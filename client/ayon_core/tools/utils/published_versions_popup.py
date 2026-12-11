@@ -427,7 +427,9 @@ class PublishedVersionsPopup(AYFrame):
 
         hide_timer.timeout.connect(self._on_hide_timer)
         thumbnails_timer.timeout.connect(self._fetch_visible_thumbnails)
-        view.verticalScrollBar().valueChanged.connect(thumbnails_timer.start)
+        view.verticalScrollBar().valueChanged.connect(
+            lambda: thumbnails_timer.start()
+        )
         filter_input.textChanged.connect(self._on_filter_change)
         avatar_cache.avatar_updated.connect(view.viewport().update)
         # Hovered icon moves away with the content
