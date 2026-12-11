@@ -574,12 +574,13 @@ class ExtractReview(pyblish.api.InstancePlugin):
                         os.path.join(
                             new_repre["stagingDir"], file
                         ).replace("\\", "/")
-                        for file in files
+                        for file in collection
                     ]
                     frame_start = min(collection.indexes)
                     frame_end = max(collection.indexes)
                     temp_data.frame_start = frame_start
                     temp_data.frame_end = frame_end
+                    new_repre["frames"] = list(collection.indexes)
 
             temp_data.filled_files = new_frame_files
 
