@@ -225,7 +225,7 @@ class CreatorItem:
             "product_base_type": self.product_base_type,
             "label": self.label,
             "group_label": self.group_label,
-            "icon": self.icon,
+            "icon": icon,
             "description": self.description,
             "detailed_description": self.detailed_description,
             "default_variant": self.default_variant,
