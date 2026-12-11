@@ -45,6 +45,9 @@ class _Controller:
         self.grouped_host_names = grouped_host_names or []
         self.users_thread_ids: list[int] = []
         self.published_versions: dict[str, list] = {}
+        # Cleared to hold the query until the test sets it
+        self.published_versions_ready = threading.Event()
+        self.published_versions_ready.set()
         self.published_queries: list[
             tuple[int, str, str, list[str]]
         ] = []
@@ -68,6 +71,7 @@ class _Controller:
     def get_published_version_items(
         self, project_name, folder_id, rootless_paths
     ):
+        self.published_versions_ready.wait(5)
         self.published_queries.append((
             threading.get_ident(),
             project_name,
@@ -446,11 +450,13 @@ def test_published_icon_left_of_description_icon(
         "{root}/sh010_comp_v001.nk": versions,
         "{root}/sh010_comp_v002.nk": versions,
     }
+    controller.published_versions_ready.clear()
     model = workfiles_page.WorkfilesModel(controller)
     _refresh(qtbot, model)
     published_index = _index_by_filename(model, "sh010_comp_v001.nk", 0)
     # Workfiles are shown without waiting for the published versions
     assert published_index.data(workfiles_page.PUBLISHED_VERSIONS_ROLE) is None
+    controller.published_versions_ready.set()
     qtbot.waitUntil(
         lambda: bool(
             published_index.data(workfiles_page.PUBLISHED_VERSIONS_ROLE)
