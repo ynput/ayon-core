@@ -277,6 +277,8 @@ class AttributeValues:
             origin_data = copy.deepcopy(values)
         self._origin_data = origin_data
 
+        attr_defs = list(attr_defs)
+
         attr_defs_by_key = {}
         button_defs_by_key = {}
         for attr_def in attr_defs:
