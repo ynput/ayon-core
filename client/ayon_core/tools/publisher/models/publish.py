@@ -160,11 +160,17 @@ class PublishModel:
     def get_publish_report(self) -> PublishReport:
         return self._logic.get_publish_report()
 
-    def get_publish_instance_icons(self) -> dict[str, str | dict[str, Any]]:
+    def get_publish_instance_icons(
+        self
+    ) -> dict[str, str | dict[str, Any] | None]:
         return {
-            instance.id: instance.data["icon"]
+            instance.id: (
+                instance.data.get("icon")
+                or self._controller.get_creator_icon(
+                    instance.data.get("creator_identifier")
+                )
+            )
             for instance in self._logic.get_pyblish_context()
-            if instance.data.get("icon")
         }
 
     def get_publish_report_data(self) -> dict[str, Any]:

@@ -22,15 +22,29 @@ def _make_instance(context, **data):
 def test_publish_model_instance_icons():
     context = pyblish.api.Context()
     runtime = _make_instance(context, label="usdShot", icon="link")
-    _make_instance(context, label="modelMain")
+    created = _make_instance(
+        context, label="modelMain", creator_identifier="io.test.model"
+    )
+    overridden = _make_instance(
+        context, label="modelAlt", creator_identifier="io.test.model",
+        icon="star",
+    )
     model = PublishModel.__new__(PublishModel)
+    model._controller = mock.Mock()
+    model._controller.get_creator_icon.side_effect = (
+        lambda identifier: {"io.test.model": "cube"}.get(identifier)
+    )
     model._logic = mock.Mock()
     model._logic.get_pyblish_context.return_value = context
 
-    assert model.get_publish_instance_icons() == {runtime.id: "link"}
+    assert model.get_publish_instance_icons() == {
+        runtime.id: "link",
+        created.id: "cube",
+        overridden.id: "star",
+    }
 
 
-def test_report_page_prefers_instance_icon(qapp):
+def test_report_page_uses_controller_icons(qapp):
     context = pyblish.api.Context()
     runtime = PublishInstanceInfo.from_instance(
         _make_instance(context, label="usdShot", family="usd")
@@ -46,10 +60,10 @@ def test_report_page_prefers_instance_icon(qapp):
     report.instances_by_id = {runtime.id: runtime, created.id: created}
     report.get_logs_summary.return_value = LogsSummary(set(), set(), set())
     controller = mock.Mock()
-    controller.get_creator_icon.side_effect = (
-        lambda identifier: {"io.test.model": "cube"}.get(identifier)
-    )
-    controller.get_publish_instance_icons.return_value = {runtime.id: "link"}
+    controller.get_publish_instance_icons.return_value = {
+        runtime.id: "link",
+        created.id: "cube",
+    }
     controller.publish_can_continue.return_value = True
 
     icons_by_label = {}
