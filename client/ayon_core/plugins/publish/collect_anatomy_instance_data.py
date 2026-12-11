@@ -126,23 +126,17 @@ class CollectAnatomyInstanceData(pyblish.api.ContextPlugin):
                 )
             }
 
-        not_found_folder_paths = []
+        not_found_instances_by_path = {}
         for folder_path, instances in instances_missing_folder.items():
             folder_entity = folder_entities_by_path.get(folder_path)
             if not folder_entity:
-                not_found_folder_paths.append(folder_path)
+                not_found_instances_by_path[folder_path] = instances
                 continue
 
             for _instance in instances:
                 _instance.data["folderEntity"] = folder_entity
 
-        if not_found_folder_paths:
-            joined_folder_paths = ", ".join(
-                [f"\"{path}\"" for path in not_found_folder_paths]
-            )
-            self.log.warning(
-                f"Not found folder entities with paths {joined_folder_paths}."
-            )
+        self._log_not_found_entities("folder", not_found_instances_by_path)
 
     def fill_missing_task_entities(self, context, project_name):
         self.log.debug("Querying task entities for instances.")
@@ -229,7 +223,7 @@ class CollectAnatomyInstanceData(pyblish.api.ContextPlugin):
             _by_folder_id = task_entity_by_ids.setdefault(folder_id, {})
             _by_folder_id[task_name] = task_entity
 
-        not_found_task_paths = []
+        not_found_instances_by_path = {}
         for folder_id, by_task in instances_missing_task.items():
             for task_name, instances in by_task.items():
                 task_entity = (
@@ -239,19 +233,56 @@ class CollectAnatomyInstanceData(pyblish.api.ContextPlugin):
                 )
                 if task_name and not task_entity:
                     folder_path = folder_path_by_id[folder_id]
-                    not_found_task_paths.append(
-                        "/".join([folder_path, task_name])
-                    )
+                    task_path = "/".join([folder_path, task_name])
+                    not_found_instances_by_path[task_path] = instances
 
                 for instance in instances:
                     instance.data["taskEntity"] = task_entity
 
-        if not_found_task_paths:
-            joined_paths = ", ".join(
-                ["\"{}\"".format(path) for path in not_found_task_paths]
-            )
+        self._log_not_found_entities("task", not_found_instances_by_path)
+
+    def _log_not_found_entities(
+        self,
+        entity_type: str,
+        instances_by_path: dict[str, list[pyblish.api.Instance]],
+    ) -> None:
+        """Log paths of entities that were not found.
+
+        Entities of instances with promised context may not exist yet,
+            e.g. editorial creates them during publishing, so those are
+            logged as debug instead of a warning.
+
+        Args:
+            entity_type (str): Entity type used in the message.
+            instances_by_path (dict[str, list[pyblish.api.Instance]]):
+                Instances by path of entity that was not found.
+
+        """
+        missing_paths = []
+        promised_paths = []
+        for path, instances in instances_by_path.items():
+            if all(
+                instance.data.get("transientData", {}).get(
+                    "has_promised_context", False
+                )
+                for instance in instances
+            ):
+                promised_paths.append(path)
+            else:
+                missing_paths.append(path)
+
+        if missing_paths:
+            joined_paths = ", ".join(f"\"{path}\"" for path in missing_paths)
             self.log.warning(
-                f"Not found task entities with paths {joined_paths}.")
+                f"Not found {entity_type} entities with paths {joined_paths}."
+            )
+
+        if promised_paths:
+            joined_paths = ", ".join(f"\"{path}\"" for path in promised_paths)
+            self.log.debug(
+                f"Not found {entity_type} entities with paths {joined_paths}"
+                " (instances have promised context)."
+            )
 
     def _get_create_context_task_entities(
         self,
