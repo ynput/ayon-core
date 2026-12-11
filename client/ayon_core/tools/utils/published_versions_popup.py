@@ -480,6 +480,7 @@ class PublishedVersionsPopup(AYFrame):
         self._set_pinned(pinned)
         QtWidgets.QToolTip.hideText()
         self._move_to_anchor()
+        self._view.scrollToTop()
         self.show()
         if pinned:
             self._filter_input.setFocus()

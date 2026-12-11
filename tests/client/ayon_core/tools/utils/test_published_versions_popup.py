@@ -168,6 +168,14 @@ def test_hovered_popup_shows_first_versions_of_many(view):
     assert popup._view.height() > first_rows_height
     assert not popup._more_label.isVisible()
 
+    # Hovered again after scrolling the pinned popup shows first versions
+    scroll_bar = popup._view.verticalScrollBar()
+    popup._view.scrollToBottom()
+    assert scroll_bar.value() > 0
+    popup.hide()
+    popup.show_versions(version_items, ICON_RECT)
+    assert scroll_bar.value() == 0
+
 
 def test_pinned_popup_filters_versions(view):
     popup = _popup(view)
