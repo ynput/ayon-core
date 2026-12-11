@@ -203,10 +203,12 @@ class WorkfilesModel(QtGui.QStandardItemModel):
         if refresh_id != self._refresh_id:
             return
         # 'None' means fetching failed
+        workfile_items = []
         if result is None:
             self._fill([], {}, "Failed to load workfiles")
         else:
-            self._fill(*result)
+            workfile_items, user_items_by_name = result
+            self._fill(workfile_items, user_items_by_name)
         self._set_loading(False)
         self._refresh_published_versions(refresh_id, workfile_items)
 
