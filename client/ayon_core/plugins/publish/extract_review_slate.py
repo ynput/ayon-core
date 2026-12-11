@@ -16,6 +16,7 @@ from ayon_core.lib import (
 )
 from ayon_core.pipeline import publish
 from ayon_core.pipeline.publish import PublishError
+from ayon_core.pipeline.publish.lib import add_repre_files_for_cleanup
 
 
 class ExtractReviewSlate(publish.Extractor):
@@ -371,6 +372,9 @@ class ExtractReviewSlate(publish.Extractor):
                 "tags": [x for x in repre["tags"] if x != "delete"]
             }
             inst_data["representations"][idx].update(repre_update)
+            add_repre_files_for_cleanup(
+                instance, inst_data["representations"][idx]
+            )
             self.log.debug(
                 "_ representation {}: `{}`".format(
                     idx, inst_data["representations"][idx]))
