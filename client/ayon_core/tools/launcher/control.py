@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import typing
-from typing import Optional, Iterable
+from typing import Optional, Iterable, Any
 
 from ayon_core.lib import Logger, LocalPreferences
 from ayon_core.lib.events import QueuedEventSystem
@@ -15,6 +15,7 @@ from ayon_core.tools.common_models import (
     WSEventsModel,
     ThumbnailsModel,
     UserItem,
+    ViewPreferencesModel,
 )
 
 from .abstract import (
@@ -45,6 +46,9 @@ class BaseLauncherController(
         # Name of the registry the launcher used before, so its file
         #   'tools/launcher.json' is imported on first use.
         self._launcher_preferences = LocalPreferences("launcher")
+        self._view_preferences_model = ViewPreferencesModel(
+            "io.ynput.core.launcher"
+        )
 
         self._addons_manager = None
 
@@ -135,6 +139,22 @@ class BaseLauncherController(
         # JSON string, as in the imported registry of previous versions
         value = json.dumps(host_names)
         self._launcher_preferences.set_item("grouped_hosts", value)
+
+    def get_view_preferences(self, view_name: str) -> dict[str, Any]:
+        return self._view_preferences_model.get_view_preferences(view_name)
+
+    def set_view_preference(
+        self, view_name: str, key: str, value: Any
+    ) -> None:
+        self._view_preferences_model.set_view_preference(
+            view_name, key, value
+        )
+
+    def get_window_state(self) -> dict[str, Any]:
+        return self._launcher_preferences.get_item("window_state", default={})
+
+    def set_window_state(self, state: dict[str, Any]) -> None:
+        self._launcher_preferences.set_item("window_state", state)
 
     # Entity items for UI
     def get_project_items(self, sender=None):

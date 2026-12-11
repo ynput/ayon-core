@@ -9,6 +9,7 @@ from ayon_core.style import (
 )
 from ayon_core.ui.components import AYContainer, AYMenu, AYTreeView
 from ayon_core.ui.style_types import get_ayon_style
+from ayon_core.tools.utils.view_preferences import ViewPreferences
 
 from .utils import (
     USERNAME_ROLE,
@@ -324,6 +325,14 @@ class WorkAreaFilesWidget(AYContainer):
         # Default to a wider first filename column it is what we mostly care
         # about and the date modified is relatively small anyway.
         view.setColumnWidth(0, 330)
+        view_preferences = ViewPreferences(
+            view,
+            controller,
+            "files",
+            columns={"author": 1, "date_modified": 2},
+            # Right click on files shows their actions
+            header_only=True,
+        )
 
         self.add_widget(view, stretch=1)
 
@@ -342,6 +351,7 @@ class WorkAreaFilesWidget(AYContainer):
         self._model = model
         self._proxy_model = proxy_model
         self._work_files_delegate = work_files_delegate
+        self._view_preferences = view_preferences
         self._controller = controller
 
         self._published_mode = False

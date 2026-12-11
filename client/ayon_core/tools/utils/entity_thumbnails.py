@@ -159,6 +159,15 @@ class EntityThumbnailsLoader(QtCore.QObject):
     def get_thumbnail_size(self) -> QtCore.QSize:
         return self._thumbnail_size
 
+    def set_thumbnail_size(self, size: QtCore.QSize) -> None:
+        """Change size of thumbnails, loaded thumbnails are loaded again."""
+        if size == self._thumbnail_size:
+            return
+        self._thumbnail_size = QtCore.QSize(size)
+        self._path_by_entity_id = {}
+        self._pixmap_by_path = {}
+        self.set_outdated()
+
     def set_project_name(self, project_name: Optional[str]) -> None:
         """Change project, forget everything about the previous one."""
         if project_name == self._project_name:
@@ -415,8 +424,23 @@ class EntityThumbnailsPainter(QtCore.QObject):
         # Where fading thumbnails were painted, to repaint only them
         self._fade_rect_by_id: dict[str, QtCore.QRect] = {}
 
+    def is_available(self) -> bool:
+        """Controller is able to provide thumbnails."""
+        return self._loader.is_available()
+
     def is_enabled(self) -> bool:
         return self._enabled
+
+    def get_thumbnail_height(self) -> int:
+        return self._loader.get_thumbnail_size().height()
+
+    def set_thumbnail_height(self, height: int) -> None:
+        """Change height of thumbnails, e.g. when rows are higher."""
+        self._loader.set_thumbnail_size(
+            QtCore.QSize(round(height * self.aspect_ratio), height)
+        )
+        self._requested = {}
+        self._view.viewport().update()
 
     def set_enabled(self, enabled: bool) -> None:
         """Show or hide thumbnails.

@@ -104,7 +104,7 @@ class HierarchyPage(QtWidgets.QWidget):
         content_body.setOrientation(QtCore.Qt.Horizontal)
 
         # - filters
-        filters_widget = FoldersFiltersWidget(self)
+        filters_widget = FoldersFiltersWidget(self, controller)
 
         # - Folders widget
         folders_widget = LauncherFoldersWidget(
@@ -154,6 +154,7 @@ class HierarchyPage(QtWidgets.QWidget):
         self._controller = controller
 
         self._filters_widget = filters_widget
+        self._content_body = content_body
         self._btn_back = btn_back
         self._projects_combobox = projects_combobox
         self._folders_widget = folders_widget
@@ -162,6 +163,10 @@ class HierarchyPage(QtWidgets.QWidget):
 
         # Post init
         projects_combobox.set_listen_to_selection_change(self._is_visible)
+
+    def get_splitter(self) -> QtWidgets.QSplitter:
+        """Splitter of folders, tasks and workfiles."""
+        return self._content_body
 
     def set_folders_loading_delay(self, delay: int) -> None:
         """Delay before loading placeholder shows in folders.
