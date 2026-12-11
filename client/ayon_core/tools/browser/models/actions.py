@@ -177,7 +177,7 @@ class LoaderActionsModel:
     def get_action_items(
         self,
         project_name: str,
-        entity_ids: set[str],
+        entity_ids: list[str],
         entity_type: str,
         loaders_grouping: LoadersGrouping,
     ) -> list[ActionItem]:
@@ -185,7 +185,8 @@ class LoaderActionsModel:
 
         Args:
             project_name (str): Project name.
-            entity_ids (set[str]): Selected entity ids.
+            entity_ids (list[str]): Selected entity ids, in the order
+                the tool lists them.
             entity_type (str): Selected entity type.
             loaders_grouping (LoadersGrouping): Whether the items of a
                 loader that loads per representation are grouped under
@@ -205,7 +206,7 @@ class LoaderActionsModel:
     def _get_action_items(
         self,
         project_name: str,
-        entity_ids: set[str],
+        entity_ids: list[str],
         entity_type: str,
         loaders_grouping: LoadersGrouping,
     ) -> list[ActionItem]:
@@ -292,7 +293,7 @@ class LoaderActionsModel:
                     identifier=identifier,
                     selection=LoaderActionSelection(
                         project_name,
-                        set(selected_ids),
+                        selected_ids,
                         selected_entity_type,
                     ),
                     data=data,
@@ -967,7 +968,7 @@ class LoaderActionsModel:
     def _get_loader_action_items(
         self,
         project_name: str,
-        entity_ids: set[str],
+        entity_ids: list[str],
         entity_type: str,
         version_context_by_id: dict[str, dict[str, Any]],
         repre_context_by_id: dict[str, dict[str, Any]],
@@ -976,7 +977,8 @@ class LoaderActionsModel:
 
         Args:
             project_name (str): Project name.
-            entity_ids (set[str]): Selected entity ids.
+            entity_ids (list[str]): Selected entity ids, in the order
+                the tool lists them.
             entity_type (str): Selected entity type.
             version_context_by_id (dict[str, dict[str, Any]]): Version context
                 by id.

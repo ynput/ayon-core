@@ -482,7 +482,7 @@ class BrowserWidget(AYContainer):
 
         action_items = self._controller.get_action_items(
             project_name,
-            set(version_ids),
+            list(version_ids),
             "version",
             loaders_grouping=self._controller.loaders_grouping,
         )
