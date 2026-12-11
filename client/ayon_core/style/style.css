@@ -1453,6 +1453,14 @@ CreateNextPageOverlay {
     padding: 4px 4px 4px 4px;
 }
 
+#IconButton[highlighted="1"] {
+    background: {color:settings:modified-dark};
+}
+
+#IconButton[highlighted="1"]:hover {
+    background: {color:settings:modified-mid};
+}
+
 #NiceCheckbox {
     /* Default size hint of NiceCheckbox is defined by font size. */
     font-size: 7pt;

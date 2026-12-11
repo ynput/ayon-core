@@ -202,6 +202,9 @@ class PublisherController(
     def host_context_has_changed(self):
         return self._create_model.host_context_has_changed()
 
+    def has_unsaved_changes(self):
+        return self._create_model.has_unsaved_changes()
+
     def get_creator_items(self):
         """Creators that can be shown in create dialog."""
         return self._create_model.get_creator_items()

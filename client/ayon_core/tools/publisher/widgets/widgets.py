@@ -223,6 +223,20 @@ class SaveBtn(PublishIconBtn):
                 QtGui.QKeySequence(QtGui.QKeySequence.Save).toString()
             )
         )
+        self._highlighted = False
+
+    def set_highlighted(self, highlighted: bool) -> None:
+        """Highlight button, e.g. when there are unsaved changes.
+
+        Args:
+            highlighted (bool): Button should be highlighted.
+
+        """
+        if highlighted is self._highlighted:
+            return
+        self._highlighted = highlighted
+        self.setProperty("highlighted", "1" if highlighted else "")
+        self.style().polish(self)
 
 
 class ResetBtn(PublishIconBtn):
