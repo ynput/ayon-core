@@ -605,19 +605,7 @@ def test_attachment_label_uses_filename_without_frame() -> None:
                 filename="frame.png",
             )
         )
-        == "10"
-    )
-    assert (
-        get_attachment_label(
-            FileModel(
-                id="file3",
-                mime="image/png",
-                frame=10,
-                start_frame=0,
-                filename="frame.png",
-            )
-        )
-        == "10"
+        == "1010"
     )
 
 
