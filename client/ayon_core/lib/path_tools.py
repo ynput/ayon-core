@@ -201,7 +201,7 @@ def get_version_from_path(file):
     try:
         return pattern.findall(file)[-1]
     except IndexError:
-        log.error(
+        log.debug(
             "templates:get_version_from_workfile:"
             "`{}` missing version string."
             "Example `v004`".format(file)

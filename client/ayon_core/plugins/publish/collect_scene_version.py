@@ -2,7 +2,6 @@ import os
 import pyblish.api
 
 from ayon_core.lib import get_version_from_path, is_in_tests
-from ayon_core.pipeline import PublishError
 
 
 class CollectSceneVersion(pyblish.api.ContextPlugin):
@@ -47,9 +46,12 @@ class CollectSceneVersion(pyblish.api.ContextPlugin):
 
         version = get_version_from_path(filename)
         if version is None:
-            raise PublishError(
-                f"Unable to retrieve version number from filename: {filename}"
+            self.log.warning(
+                "Unable to collect scene version because the filename does"
+                f" not contain a version number: {filename}"
             )
+            context.data["workfileVersionMissing"] = True
+            return
 
         context.data['version'] = int(version)
         self.log.debug(
