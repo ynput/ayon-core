@@ -11,6 +11,7 @@ from ayon_core.pipeline.create import (
     PRE_CREATE_THUMBNAIL_KEY,
     DEFAULT_VARIANT_VALUE,
     TaskNotSetError,
+    TemplateFillError,
 )
 
 from ayon_core.tools.publisher.abstract import AbstractPublisherFrontend
@@ -671,6 +672,7 @@ class CreateWidget(QtWidgets.QWidget):
             self._variant_widget.setText(variant_text)
 
     def _on_variant_change(self, variant_value: str | None = None) -> None:
+        self.product_name_input.setToolTip("")
         if not self._prereq_available:
             return
 
@@ -710,6 +712,14 @@ class CreateWidget(QtWidgets.QWidget):
             self._create_btn.setEnabled(False)
             self._set_variant_state_property("invalid")
             self.product_name_input.setText("< Missing task >")
+            return
+        except TemplateFillError as exc:
+            self._create_btn.setEnabled(False)
+            self._set_variant_state_property("invalid")
+            self.product_name_input.setText(
+                "< Invalid product name template >"
+            )
+            self.product_name_input.setToolTip(str(exc))
             return
 
         self.product_name_input.setText(product_name)
