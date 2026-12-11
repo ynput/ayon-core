@@ -345,6 +345,65 @@ class LoaderToolModel(BaseSettingsModel):
     )
 
 
+class BrowserDefaultActionProfile(BaseSettingsModel):
+    _layout = "expanded"
+    # TODO this should use hosts enum
+    host_names: list[str] = SettingsField(
+        default_factory=list,
+        title="Host names",
+    )
+    task_types: list[str] = SettingsField(
+        default_factory=list,
+        title="Task types",
+        enum_resolver=task_types_enum
+    )
+    task_names: list[str] = SettingsField(
+        default_factory=list,
+        title="Task names"
+    )
+    product_base_types: list[str] = SettingsField(
+        default_factory=list,
+        title="Product base types"
+    )
+    double_click_actions: list[str] = SettingsField(
+        default_factory=list,
+        title="Double click actions",
+        section="Default actions",
+        description=(
+            "Actions to try when a version is double clicked. The first"
+            " one available for that version runs. Type the action as it"
+            " reads in the version's right-click menu, e.g. 'Open file'."
+            " For one entry of a submenu type 'Submenu / Entry', e.g."
+            " 'Open file / h264_mp4' or 'Load image / exr'; the submenu"
+            " name alone uses its first entry. Not case sensitive. Leave"
+            " empty to do nothing."
+        ),
+    )
+    spacebar_actions: list[str] = SettingsField(
+        default_factory=list,
+        title="Space bar actions",
+        description=(
+            "Actions to try when the space bar is pressed on a selected"
+            " version. Takes the same values as 'Double click actions'."
+            " Leave empty to do nothing."
+        ),
+    )
+
+
+class BrowserToolModel(BaseSettingsModel):
+    default_action_profiles: list[BrowserDefaultActionProfile] = (
+        SettingsField(
+            default_factory=list,
+            title="Default action profiles",
+            description=(
+                "Define which action runs on double click and on space bar"
+                " press. The profile is matched against the host and"
+                " the task and product of the version."
+            ),
+        )
+    )
+
+
 class PublishTemplateNameProfile(BaseSettingsModel):
     _layout = "expanded"
     product_base_types: list[str] = SettingsField(
@@ -583,6 +642,10 @@ class GlobalToolsModel(BaseSettingsModel):
         default_factory=LoaderToolModel,
         title="Loader"
     )
+    browser: BrowserToolModel = SettingsField(
+        default_factory=BrowserToolModel,
+        title="Browser"
+    )
     publish: PublishToolModel = SettingsField(
         default_factory=PublishToolModel,
         title="Publish"
@@ -774,6 +837,26 @@ DEFAULT_TOOLS_VALUES = {
             "create_hero_version": True
         },
         "product_type_filter_profiles": []
+    },
+    "browser": {
+        "default_action_profiles": [
+            {
+                "host_names": [],
+                "task_types": [],
+                "task_names": [],
+                "product_base_types": [
+                    "image",
+                    "plate",
+                    "prerender",
+                    "render",
+                    "review",
+                    "texture",
+                    "textures"
+                ],
+                "double_click_actions": [],
+                "spacebar_actions": ["Open file"]
+            }
+        ]
     },
     "publish": {
         "template_name_profiles": [
