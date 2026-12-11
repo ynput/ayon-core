@@ -1649,11 +1649,11 @@ class RepresentationColorspace:
         config_template (Optional[str]): OCIO config path template.
 
     """
-    colorspace: Optional[str] = None
-    display: Optional[str] = None
-    view: Optional[str] = None
-    config_path: Optional[str] = None
-    config_template: Optional[str] = None
+    colorspace: Optional[str]
+    display: Optional[str]
+    view: Optional[str]
+    config_path: Optional[str]
+    config_template: Optional[str]
 
     @property
     def label(self) -> str:

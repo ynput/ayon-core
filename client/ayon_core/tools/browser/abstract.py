@@ -44,8 +44,8 @@ class RepreItem:
     representation_icon: IconBase
     product_name: str
     folder_label: str
-    colorspace: str | None = None
-    ocio_config: str | None = None
+    colorspace: str | None
+    ocio_config: str | None
 
     def to_data(self) -> dict[str, Any]:
         return dict(

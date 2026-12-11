@@ -98,7 +98,11 @@ def test_inspector_colorspace_column(qapp):
             colorspace="ACEScg",
             ocio_config="{root[work]}/ocio/config.ocio",
         ),
-        RepreItem("repre-abc", "abc", icon, "renderMain", "sh010"),
+        RepreItem(
+            "repre-abc", "abc", icon, "renderMain", "sh010",
+            colorspace=None,
+            ocio_config=None,
+        ),
     ]
     widget = Representations(mock.MagicMock())
     widget.set_items(repre_items)
