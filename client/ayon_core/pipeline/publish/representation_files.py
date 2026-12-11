@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 import copy
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Any, Iterable, Optional, Union
 
@@ -23,6 +23,14 @@ _DATA_VERSION = 1
 # UDIM tiles are 1001-1999 (10 tiles wide, up to 100 rows)
 _UDIM_RANGE = range(1001, 2000)
 _DIGITS_RE = re.compile(r"(?<![0-9])([0-9]+)")
+
+
+class RepresentationFilesError(ValueError):
+    """Files can't be described without guessing.
+
+    Raised instead of guessing so the producer declares the files
+    explicitly, or the plugin that changed them updates the description.
+    """
 
 
 class FilesKind(str, Enum):
@@ -88,7 +96,6 @@ class RepresentationFiles:
     template: Optional[str] = None
     frame_padding: Optional[int] = None
     explicit: bool = False
-    inference_notes: list[str] = field(default_factory=list)
 
     # ---- construction ----------------------------------------------------
     @classmethod
@@ -156,11 +163,22 @@ class RepresentationFiles:
         """Infer description from legacy 'files' value.
 
         This is the single place where guessing happens, instead of each
-        plugin calling 'clique.assemble' with its own assumptions.
+        plugin calling 'clique.assemble' with its own assumptions. Only
+        unambiguous cases are inferred, anything else raises.
+
+        Raises:
+            RepresentationFilesError: Files are not a single file, one
+                frame sequence, one UDIM set or one animated UDIM set,
+                or the slate and handle counts don't fit the frames.
         """
         if isinstance(names, str):
             if is_udim:
                 udim = _last_udim_in_name(names)
+                if udim is None:
+                    raise RepresentationFilesError(
+                        f"Representation is marked as UDIM but '{names}'"
+                        " has no UDIM number."
+                    )
                 return cls(
                     FilesKind.udim,
                     [RepresentationFile(names, udim=udim)],
@@ -168,20 +186,22 @@ class RepresentationFiles:
             return cls(FilesKind.single, [RepresentationFile(names)])
 
         names = list(names)
-        if len(names) == 1:
-            obj = cls.from_filenames(names[0], is_udim=is_udim)
-            obj.inference_notes.append(
-                "List with one file, treated as single file."
+        if not names:
+            raise RepresentationFilesError("Representation has no files.")
+        if len(set(names)) != len(names):
+            raise RepresentationFilesError(
+                f"Representation has duplicated files: {names}"
             )
-            return obj
+        if len(names) == 1:
+            return cls.from_filenames(names[0], is_udim=is_udim)
 
         parsed = [_split_digits(name) for name in names]
         shapes = {tuple(p[0]) for p in parsed}
         if len(shapes) != 1:
-            return cls(
-                FilesKind.bundle,
-                [RepresentationFile(n) for n in names],
-                inference_notes=["Non-numeric parts differ -> bundle."],
+            raise RepresentationFilesError(
+                "Files differ in more than numbers, they are not a"
+                " sequence. Declare them with 'RepresentationFiles.bundle'."
+                f" Files: {names}"
             )
 
         number_count = len(parsed[0][1])
@@ -189,19 +209,11 @@ class RepresentationFiles:
             idx for idx in range(number_count)
             if len({p[1][idx] for p in parsed}) > 1
         ]
-        if not varying:
-            return cls(
-                FilesKind.bundle,
-                [RepresentationFile(n) for n in names],
-                inference_notes=["No varying number -> bundle."],
-            )
         if len(varying) > 2:
-            return cls(
-                FilesKind.bundle,
-                [RepresentationFile(n) for n in names],
-                inference_notes=[
-                    f"{len(varying)} varying numbers -> bundle."
-                ],
+            raise RepresentationFilesError(
+                f"{len(varying)} numbers change between files, expected"
+                " a frame, a UDIM, or both. Declare the files"
+                f" explicitly. Files: {names}"
             )
 
         frame_idx = udim_idx = None
@@ -211,13 +223,21 @@ class RepresentationFiles:
             else:
                 frame_idx = varying[0]
         else:
-            # Two varying numbers: one must be UDIM. Prefer the one that
-            # is fully in UDIM range, otherwise the last one.
+            # Two varying numbers: one is the frame and one the UDIM.
+            #   Only infer it when the representation is marked as UDIM
+            #   and exactly one of the numbers is in UDIM range.
             in_range = [
                 idx for idx in varying
                 if all(int(p[1][idx]) in _UDIM_RANGE for p in parsed)
             ]
-            udim_idx = in_range[-1] if in_range else varying[-1]
+            if not is_udim or len(in_range) != 1:
+                raise RepresentationFilesError(
+                    "Two numbers change between files and it is not"
+                    " clear which one is the frame and which the UDIM."
+                    " Mark the representation as UDIM or declare the"
+                    f" files explicitly. Files: {names}"
+                )
+            udim_idx = in_range[0]
             frame_idx = next(idx for idx in varying if idx != udim_idx)
 
         static_parts = parsed[0][0]
@@ -254,8 +274,6 @@ class RepresentationFiles:
             obj._assign_roles_and_frames(
                 frame_start, handle_start, handle_end, slate_frames
             )
-        if kind is FilesKind.udim and not is_udim:
-            obj.inference_notes.append("UDIM detected without 'udim' key.")
         return obj
 
     # ---- queries ---------------------------------------------------------
@@ -296,9 +314,7 @@ class RepresentationFiles:
     def filtered(self, *roles: FileRole) -> "RepresentationFiles":
         """Copy with only files of given roles (e.g. without handles)."""
         return replace(
-            self,
-            files=[f for f in self.files if f.role in roles],
-            inference_notes=list(self.inference_notes),
+            self, files=[f for f in self.files if f.role in roles]
         )
 
     def main(self) -> "RepresentationFiles":
@@ -399,12 +415,11 @@ class RepresentationFiles:
             return
         expected = slate_frames + handle_start + handle_end
         if len(file_frames) <= expected:
-            self.inference_notes.append(
+            raise RepresentationFilesError(
                 f"{len(file_frames)} frames can't contain {slate_frames}"
-                f" slate + {handle_start}/{handle_end} handle frames;"
-                " roles not assigned."
+                f" slate and {handle_start}/{handle_end} handle frames"
+                " and at least one main frame."
             )
-            slate_frames = handle_start = handle_end = 0
 
         role_by_file_frame = {}
         for idx, file_frame in enumerate(file_frames):
@@ -440,20 +455,29 @@ def get_representation_files(
 ) -> RepresentationFiles:
     """Get description of representation files.
 
-    Uses side-car data when present and still matching 'files'. If another
-    plugin changed 'files' without updating the side-car, the side-car is
-    ignored and description is inferred again.
+    Uses side-car data when present, otherwise infers the description
+    from 'files'.
+
+    Raises:
+        RepresentationFilesError: Side-car doesn't match 'files' because
+            a plugin changed 'files' without
+            'set_representation_files', or the files can't be inferred.
     """
     legacy = repre["files"]
     legacy_names = [legacy] if isinstance(legacy, str) else list(legacy)
     data = repre.get(REPRE_FILES_INFO_KEY)
     if data:
         repre_files = RepresentationFiles.from_data(data)
-        if sorted(repre_files.names) == sorted(legacy_names):
-            return repre_files
-        stale_note = "Side-car is stale ('files' changed), re-inferred."
-    else:
-        stale_note = None
+        if sorted(repre_files.names) != sorted(legacy_names):
+            # Re-inferring would silently assign wrong frames and roles
+            #   (e.g. after a slate frame was removed from 'files').
+            raise RepresentationFilesError(
+                f"Representation '{repre.get('name')}' has"
+                f" '{REPRE_FILES_INFO_KEY}' that doesn't match its 'files'."
+                " A plugin changed 'files' without"
+                " 'set_representation_files'."
+            )
+        return repre_files
 
     instance_data = instance_data or {}
 
@@ -464,7 +488,7 @@ def get_representation_files(
         return value
 
     has_handles = "no-handles" not in (repre.get("tags") or [])
-    repre_files = RepresentationFiles.from_filenames(
+    return RepresentationFiles.from_filenames(
         copy.copy(legacy),
         is_udim=bool(repre.get("udim")),
         frame_start=_get("frameStart"),
@@ -472,9 +496,6 @@ def get_representation_files(
         handle_end=int(_get("handleEnd", 0) or 0) if has_handles else 0,
         slate_frames=int(_get("slateFrames", 0) or 0),
     )
-    if stale_note:
-        repre_files.inference_notes.insert(0, stale_note)
-    return repre_files
 
 
 # ---- parsing helpers ----------------------------------------------------
