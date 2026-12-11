@@ -50,6 +50,13 @@ LOG_ERROR_VISIBLE = 1 << 3
 LOG_CRITICAL_VISIBLE = 1 << 4
 ERROR_VISIBLE = 1 << 5
 INFO_VISIBLE = 1 << 6
+LOG_LEVEL_TO_FLAG = {
+    10: LOG_DEBUG_VISIBLE,
+    20: LOG_INFO_VISIBLE,
+    30: LOG_WARNING_VISIBLE,
+    40: LOG_ERROR_VISIBLE,
+    50: LOG_CRITICAL_VISIBLE,
+}
 
 
 @dataclass
@@ -1024,16 +1031,35 @@ class PublishInstancesViewWidget(QtWidgets.QWidget):
         self.selection_changed.emit()
 
 
-class LogIconFrame(QtWidgets.QFrame):
-    """Draw log item icon next to message.
+def _get_log_info(log: ReportLog) -> tuple[int, int | None]:
+    log_type = log.type
+    if log_type == "error":
+        return ERROR_VISIBLE, None
 
-    Todos:
-        Paint event could be slow, maybe we could cache the image into pixmaps
-            so each item does not have to redraw it again.
+    if log_type != "record":
+        return INFO_VISIBLE, None
+
+    level_n = log.levelno
+    if level_n is None:
+        return ERROR_VISIBLE, None
+
+    if level_n < 10:
+        level_n = 10
+    elif level_n % 10 != 0:
+        level_n -= (level_n % 10) + 10
+
+    flag = LOG_LEVEL_TO_FLAG.get(level_n, LOG_CRITICAL_VISIBLE)
+    return flag, level_n
+
+
+class LogsTextView(QtWidgets.QTextEdit):
+    """Read-only text with logs of publish instances.
+
+    Logs of all instances are in a single document, each log is one block
+    with a left margin where its icon is painted. The widget does not
+    scroll, its height follows the document height.
     """
 
-    info_color = QtGui.QColor("#ffffff")
-    error_color = QtGui.QColor("#ff4a4a")
     level_to_color = dict((
         (10, QtGui.QColor("#ff66e8")),
         (20, QtGui.QColor("#66abff")),
@@ -1044,71 +1070,8 @@ class LogIconFrame(QtWidgets.QFrame):
     _error_pix = None
     _validation_error_pix = None
 
-    def __init__(self, parent, log_type, log_level, is_validation_error):
+    def __init__(self, parent: QtWidgets.QWidget):
         super().__init__(parent)
-
-        self.setAttribute(QtCore.Qt.WA_TranslucentBackground)
-
-        self._is_record = log_type == "record"
-        self._is_error = log_type == "error"
-        self._is_validation_error = bool(is_validation_error)
-        self._log_color = self.level_to_color.get(log_level)
-
-    @classmethod
-    def get_validation_error_icon(cls):
-        if cls._validation_error_pix is None:
-            cls._validation_error_pix = get_pixmap("warning")
-        return cls._validation_error_pix
-
-    @classmethod
-    def get_error_icon(cls):
-        if cls._error_pix is None:
-            cls._error_pix = get_pixmap("error")
-        return cls._error_pix
-
-    def minimumSizeHint(self):
-        fm = self.fontMetrics()
-        size = fm.height()
-        return QtCore.QSize(size, size)
-
-    def paintEvent(self, event):
-        painter = QtGui.QPainter(self)
-        painter.setRenderHints(
-            QtGui.QPainter.Antialiasing
-            | QtGui.QPainter.SmoothPixmapTransform
-        )
-        painter.setPen(QtCore.Qt.NoPen)
-        rect = self.rect()
-        new_size = min(rect.width(), rect.height())
-        new_rect = QtCore.QRect(1, 1, new_size - 2, new_size - 2)
-        if self._is_error:
-            if self._is_validation_error:
-                error_icon = self.get_validation_error_icon()
-            else:
-                error_icon = self.get_error_icon()
-            scaled_error_icon = error_icon.scaled(
-                new_rect.size(),
-                QtCore.Qt.KeepAspectRatio,
-                QtCore.Qt.SmoothTransformation
-            )
-            painter.drawPixmap(new_rect, scaled_error_icon)
-
-        else:
-            if self._is_record:
-                color = self._log_color
-            else:
-                color = QtGui.QColor(255, 255, 255)
-            painter.setBrush(color)
-            painter.drawEllipse(new_rect)
-        painter.end()
-
-
-class LogItemMessage(QtWidgets.QTextEdit):
-    def __init__(self, msg, parent):
-        super().__init__(parent)
-
-        # Set as plain text to propagate new line characters
-        self.setPlainText(msg)
 
         self.setObjectName("PublishLogMessage")
         self.setReadOnly(True)
@@ -1138,11 +1101,78 @@ class LogItemMessage(QtWidgets.QTextEdit):
         self.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         document = self.document()
+        document.setUndoRedoEnabled(False)
         document.documentLayout().documentSizeChanged.connect(
             self._adjust_minimum_size
         )
         document.setDocumentMargin(0.0)
         self._height = None
+        self._icon_size: int = 0
+        self._log_wraps: list[ReportLogWrap] = []
+
+    @classmethod
+    def get_validation_error_icon(cls):
+        if cls._validation_error_pix is None:
+            cls._validation_error_pix = get_pixmap("warning")
+        return cls._validation_error_pix
+
+    @classmethod
+    def get_error_icon(cls):
+        if cls._error_pix is None:
+            cls._error_pix = get_pixmap("error")
+        return cls._error_pix
+
+    def set_logs(
+        self, instance_logs: list[tuple[str, list[ReportLogWrap]]]
+    ) -> None:
+        """Show logs grouped by instance.
+
+        Args:
+            instance_logs (list[tuple[str, list[ReportLogWrap]]]): Instance
+                label with logs to show under it.
+
+        """
+        self.ensurePolished()
+        parent = self.parentWidget()
+        label_font = QtGui.QFont(
+            parent.font() if parent is not None else self.font()
+        )
+        self._icon_size = QtGui.QFontMetrics(label_font).height()
+        label_font.setBold(True)
+        label_char_format = QtGui.QTextCharFormat()
+        label_char_format.setFont(label_font)
+        log_char_format = QtGui.QTextCharFormat()
+
+        label_block_format = QtGui.QTextBlockFormat()
+        label_block_format.setTopMargin(15)
+        log_block_format = QtGui.QTextBlockFormat()
+        log_block_format.setLeftMargin(self._icon_size + 8)
+        log_block_format.setTopMargin(4)
+        first_log_block_format = QtGui.QTextBlockFormat(log_block_format)
+        first_log_block_format.setTopMargin(6)
+
+        self._log_wraps = []
+        self.clear()
+        cursor = QtGui.QTextCursor(self.document())
+        cursor.beginEditBlock()
+        for idx, (label, log_wraps) in enumerate(instance_logs):
+            if idx == 0:
+                cursor.setBlockCharFormat(label_char_format)
+            else:
+                cursor.insertBlock(label_block_format, label_char_format)
+            cursor.insertText(label, label_char_format)
+
+            block_format = first_log_block_format
+            for log_wrap in log_wraps:
+                cursor.insertBlock(block_format, log_char_format)
+                block_format = log_block_format
+                cursor.insertText(
+                    "\u2028".join(log_wrap.log.message.rstrip().splitlines()),
+                    log_char_format
+                )
+                cursor.block().setUserState(len(self._log_wraps))
+                self._log_wraps.append(log_wrap)
+        cursor.endEditBlock()
 
     def _adjust_minimum_size(self, size):
         self._height = size.height() + (2 * self.frameWidth())
@@ -1157,222 +1187,64 @@ class LogItemMessage(QtWidgets.QTextEdit):
     def minimumSizeHint(self):
         return self.sizeHint()
 
-
-class LogItemWidget(QtWidgets.QWidget):
-    log_level_to_flag = {
-        10: LOG_DEBUG_VISIBLE,
-        20: LOG_INFO_VISIBLE,
-        30: LOG_WARNING_VISIBLE,
-        40: LOG_ERROR_VISIBLE,
-        50: LOG_CRITICAL_VISIBLE,
-    }
-
-    def __init__(
-        self,
-        log_wrap: ReportLogWrap,
-        parent: QtWidgets.QWidget,
-    ) -> None:
-        super().__init__(parent)
-
-        self.setAttribute(QtCore.Qt.WA_TranslucentBackground)
-        log = log_wrap.log
-        type_flag, level_n = self._get_log_info(log)
-        icon_label = LogIconFrame(
-            self,
-            log.type,
-            level_n,
-            log.is_validation_error
-        )
-        message_label = LogItemMessage(log.message.rstrip(), self)
-
-        main_layout = QtWidgets.QHBoxLayout(self)
-        main_layout.setContentsMargins(0, 0, 0, 0)
-        main_layout.setSpacing(8)
-        main_layout.addWidget(icon_label, 0)
-        main_layout.addWidget(message_label, 1)
-
-        self.type_flag = type_flag
-        self.plugin_id = log_wrap.plugin_id
-        self._log_type_filtered = False
-        self._plugin_filtered = False
-
-    def _get_log_info(
-        self, log: ReportLog
-    ) -> tuple[int, int | None]:
-        log_type = log.type
-        if log_type == "error":
-            return ERROR_VISIBLE, None
-
-        if log_type != "record":
-            return INFO_VISIBLE, None
-
-        level_n = log.levelno
-        if level_n is None:
-            return ERROR_VISIBLE, None
-
-        if level_n < 10:
-            level_n = 10
-        elif level_n % 10 != 0:
-            level_n -= (level_n % 10) + 10
-
-        flag = self.log_level_to_flag.get(level_n, LOG_CRITICAL_VISIBLE)
-        return flag, level_n
-
-    def _update_visibility(self) -> None:
-        self.setVisible(
-            not self._log_type_filtered
-            and not self._plugin_filtered
-        )
-
-    def set_log_type_filtered(self, filtered: bool) -> None:
-        if filtered is self._log_type_filtered:
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if not self._log_wraps:
             return
-        self._log_type_filtered = filtered
-        self._update_visibility()
 
-    def set_plugin_filtered(self, filtered: bool) -> None:
-        if filtered is self._plugin_filtered:
-            return
-        self._plugin_filtered = filtered
-        self._update_visibility()
+        rect = event.rect()
+        offset_x = self.horizontalScrollBar().value()
+        offset_y = self.verticalScrollBar().value()
+        doc_layout = self.document().documentLayout()
+        block = self.cursorForPosition(rect.topLeft()).block()
+        if block.previous().isValid():
+            block = block.previous()
 
-
-class LogsWithIconsView(QtWidgets.QWidget):
-    """Show logs in a grid with 2 columns.
-
-    First column is for icon second is for message.
-
-    Todos:
-        Add filtering by type (exception, debug, info, etc.).
-    """
-
-    def __init__(
-        self,
-        log_wraps: list[ReportLogWrap],
-        parent: QtWidgets.QWidget,
-    ):
-        super().__init__(parent)
-        self.setAttribute(QtCore.Qt.WA_TranslucentBackground)
-
-        logs_layout = QtWidgets.QVBoxLayout(self)
-        logs_layout.setContentsMargins(0, 0, 0, 0)
-        logs_layout.setSpacing(4)
-
-        widgets_by_flag = collections.defaultdict(list)
-        widgets_by_plugins_id = collections.defaultdict(list)
-
-        for log_wrap in log_wraps:
-            widget = LogItemWidget(log_wrap, self)
-            widgets_by_flag[widget.type_flag].append(widget)
-            widgets_by_plugins_id[widget.plugin_id].append(widget)
-            logs_layout.addWidget(widget, 0)
-
-        self._widgets_by_flag: dict[str, list[LogItemWidget]] = (
-            widgets_by_flag
+        painter = QtGui.QPainter(self.viewport())
+        painter.setRenderHints(
+            QtGui.QPainter.Antialiasing
+            | QtGui.QPainter.SmoothPixmapTransform
         )
-        self._widgets_by_plugins_id: dict[str, list[LogItemWidget]] = (
-            widgets_by_plugins_id
-        )
+        painter.setPen(QtCore.Qt.NoPen)
+        icon_x = int(self.document().documentMargin()) + 1 - offset_x
+        icon_size = self._icon_size - 2
+        while block.isValid():
+            top = int(doc_layout.blockBoundingRect(block).top()) - offset_y
+            if top > rect.bottom():
+                break
+            log_idx = block.userState()
+            if log_idx >= 0:
+                self._paint_log_icon(
+                    painter,
+                    QtCore.QRect(icon_x, top + 1, icon_size, icon_size),
+                    self._log_wraps[log_idx].log,
+                )
+            block = block.next()
+        painter.end()
 
-        self._visibility_by_flags = {
-            LOG_DEBUG_VISIBLE: True,
-            LOG_INFO_VISIBLE: True,
-            LOG_WARNING_VISIBLE: True,
-            LOG_ERROR_VISIBLE: True,
-            LOG_CRITICAL_VISIBLE: True,
-            ERROR_VISIBLE: True,
-            INFO_VISIBLE: True,
-        }
-        self._flags_filter: int = sum(self._visibility_by_flags.keys())
-        self._plugin_ids_filter: set[str] = set()
-
-    def set_log_filters(
-        self, visibility_filter: int, plugin_ids: set[str]
+    def _paint_log_icon(
+        self, painter: QtGui.QPainter, rect: QtCore.QRect, log: ReportLog
     ) -> None:
-        if self._flags_filter != visibility_filter:
-            self._flags_filter = visibility_filter
-            self._update_flags_filtering()
+        if log.type == "error":
+            if log.is_validation_error:
+                error_icon = self.get_validation_error_icon()
+            else:
+                error_icon = self.get_error_icon()
+            scaled_error_icon = error_icon.scaled(
+                rect.size(),
+                QtCore.Qt.KeepAspectRatio,
+                QtCore.Qt.SmoothTransformation
+            )
+            painter.drawPixmap(rect, scaled_error_icon)
+            return
 
-        if self._plugin_ids_filter != plugin_ids:
-            self._plugin_ids_filter = plugin_ids
-            self._update_plugin_filtering()
-
-    def _update_flags_filtering(self):
-        for flag in (
-            LOG_DEBUG_VISIBLE,
-            LOG_INFO_VISIBLE,
-            LOG_WARNING_VISIBLE,
-            LOG_ERROR_VISIBLE,
-            LOG_CRITICAL_VISIBLE,
-            ERROR_VISIBLE,
-            INFO_VISIBLE,
-        ):
-            visible = (self._flags_filter & flag) != 0
-            if visible is not self._visibility_by_flags[flag]:
-                self._visibility_by_flags[flag] = visible
-                for widget in self._widgets_by_flag[flag]:
-                    widget.set_log_type_filtered(not visible)
-
-    def _update_plugin_filtering(self):
-        if not self._plugin_ids_filter:
-            for widgets in self._widgets_by_plugins_id.values():
-                for widget in widgets:
-                    widget.set_plugin_filtered(False)
-
+        if log.type == "record":
+            _, level_n = _get_log_info(log)
+            color = self.level_to_color.get(level_n)
         else:
-            for plugin_id, widgets in self._widgets_by_plugins_id.items():
-                filtered = plugin_id not in self._plugin_ids_filter
-                for widget in widgets:
-                    widget.set_plugin_filtered(filtered)
-
-
-class InstanceLogsWidget(QtWidgets.QWidget):
-    """Widget showing logs of one publish instance.
-
-    Args:
-        label (str): Instance label.
-        logs (list[ReportLogWrap]): Logs to show.
-        parent (QtWidgets.QWidget): Parent widget.
-    """
-
-    def __init__(
-        self,
-        label: str,
-        logs: list[ReportLogWrap],
-        parent: QtWidgets.QWidget,
-    ):
-        super().__init__(parent)
-
-        self.setAttribute(QtCore.Qt.WA_TranslucentBackground)
-
-        label_widget = QtWidgets.QLabel(label, self)
-        label_widget.setObjectName("PublishInstanceLogsLabel")
-        label_widget.setWordWrap(True)
-        logs_grid = LogsWithIconsView(logs, self)
-
-        layout = QtWidgets.QVBoxLayout(self)
-        layout.setSpacing(6)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(label_widget, 0)
-        layout.addWidget(logs_grid, 0)
-
-        self._logs_grid = logs_grid
-        self._label_widget = label_widget
-
-    def set_log_filters(
-        self,
-        visibility_filter: int,
-        plugin_ids: set[str],
-    ) -> None:
-        """Change logs filter.
-
-        Args:
-            visibility_filter (int): Number contained of flags for each log
-                type and level.
-            plugin_ids (set[str]): Plugin ids to which are logs filtered.
-
-        """
-        self._logs_grid.set_log_filters(visibility_filter, plugin_ids)
+            color = QtGui.QColor(255, 255, 255)
+        painter.setBrush(color)
+        painter.drawEllipse(rect)
 
 
 class InstancesLogsView(QtWidgets.QFrame):
@@ -1396,19 +1268,14 @@ class InstancesLogsView(QtWidgets.QFrame):
         content_wrap_widget.setMinimumWidth(80)
         content_wrap_widget.setObjectName("InstancesLogsView")
 
-        content_widget = QtWidgets.QWidget(content_wrap_widget)
-        content_widget.setAttribute(QtCore.Qt.WA_TranslucentBackground)
-
-        content_layout = QtWidgets.QVBoxLayout(content_widget)
-        content_layout.setContentsMargins(8, 8, 8, 8)
-        content_layout.setSpacing(15)
+        logs_text = LogsTextView(content_wrap_widget)
 
         scroll_area.setWidget(content_wrap_widget)
 
         content_wrap_layout = QtWidgets.QVBoxLayout(content_wrap_widget)
         content_wrap_layout.setSpacing(6)
-        content_wrap_layout.setContentsMargins(0, 0, 0, 0)
-        content_wrap_layout.addWidget(content_widget, 0)
+        content_wrap_layout.setContentsMargins(8, 8, 8, 8)
+        content_wrap_layout.addWidget(logs_text, 0)
         content_wrap_layout.addStretch(1)
 
         layout = QtWidgets.QVBoxLayout(self)
@@ -1425,11 +1292,9 @@ class InstancesLogsView(QtWidgets.QFrame):
             | INFO_VISIBLE
         )
 
-        self._content_widget = content_widget
-        self._content_layout = content_layout
+        self._logs_text = logs_text
 
         self._instance_logs: list[tuple[str, str, list[ReportLogWrap]]] = []
-        self._views_by_instance_id: dict[str, InstanceLogsWidget] = {}
         self._is_showed: bool = False
         self._update_needed: bool = False
         self._instance_ids_filter: set[str] = set()
@@ -1506,54 +1371,46 @@ class InstancesLogsView(QtWidgets.QFrame):
             return
 
         self._instance_ids_filter = instance_ids
-        if not instance_ids:
-            for widget in self._views_by_instance_id.values():
-                widget.setVisible(True)
-        else:
-            for instance_id, widget in self._views_by_instance_id.items():
-                widget.setVisible(instance_id in self._instance_ids_filter)
+        self._update_needed = True
+        self._update_instances()
 
     def set_plugins_filter(self, plugin_ids: set[str]) -> None:
         if self._plugin_ids_filter == plugin_ids:
             return
         self._plugin_ids_filter = plugin_ids
-        for widget in self._views_by_instance_id.values():
-            widget.set_log_filters(
-                self._visible_filters, self._plugin_ids_filter
-            )
+        self._update_needed = True
+        self._update_instances()
 
     def _update_instances(self) -> None:
         if not self._is_showed or not self._update_needed:
             return
 
-        self._clear_widgets()
-
-        for instance_id, instance_label, logs in self._instance_logs:
-            widget = InstanceLogsWidget(
-                instance_label, logs, self._content_widget
-            )
+        self._update_needed = False
+        instance_logs: list[tuple[str, list[ReportLogWrap]]] = []
+        for instance_id, instance_label, log_wraps in self._instance_logs:
             if (
                 self._instance_ids_filter
                 and instance_id not in self._instance_ids_filter
             ):
-                widget.setVisible(False)
-            widget.set_log_filters(
-                self._visible_filters, self._plugin_ids_filter
-            )
+                continue
+            instance_logs.append((
+                instance_label,
+                [
+                    log_wrap
+                    for log_wrap in log_wraps
+                    if self._is_log_visible(log_wrap)
+                ]
+            ))
+        self._logs_text.set_logs(instance_logs)
 
-            self._views_by_instance_id[instance_id] = widget
-            self._content_layout.addWidget(widget, 0)
-
-    def _clear_widgets(self):
-        """Remove all widgets from layout and from cache."""
-
-        while self._content_layout.count():
-            item = self._content_layout.takeAt(0)
-            widget = item.widget()
-            if widget:
-                widget.setVisible(False)
-                widget.deleteLater()
-        self._views_by_instance_id = {}
+    def _is_log_visible(self, log_wrap: ReportLogWrap) -> bool:
+        if (
+            self._plugin_ids_filter
+            and log_wrap.plugin_id not in self._plugin_ids_filter
+        ):
+            return False
+        type_flag, _ = _get_log_info(log_wrap.log)
+        return (self._visible_filters & type_flag) != 0
 
 
 class ErrorDetailWidget(QtWidgets.QWidget):

@@ -2,9 +2,11 @@
 
 These cover the paths where a captured :class:`ViewSettings` has to
 survive its way to the manager and back: a view row taken straight from
-the listing endpoint, and the "reset to AYON defaults" action.
+the listing endpoint, the "reset to AYON defaults" action, and the
+working view a project switch starts from.
 """
 
+import uuid
 from unittest.mock import Mock
 
 import pytest
@@ -12,10 +14,15 @@ import pytest
 from ayon_core.ui.components.views.data_models import (
     ColumnState,
     GroupingDef,
+    Scope,
     View,
     ViewSettings,
 )
 from ayon_core.ui.components.views.view_bindings import ViewBindings
+from ayon_core.ui.components.views.view_manager import (
+    DEFAULT_VIEW_LABEL,
+    ViewManager,
+)
 from ayon_core.ui.components.views.view_selector import AYViewSelector
 
 
@@ -221,3 +228,128 @@ def test_reset_targets_the_working_view(reset_selector):
 
     assert selector._current_view.working is True
     assert selector._current_view.loaded is True
+
+
+# ---------------------------------------------------------------------------
+# Switching projects
+# ---------------------------------------------------------------------------
+
+class _ProjectViewManager(ViewManager):
+    """Keeps studio views and each project's views apart, as the server."""
+
+    def __init__(self, project_name: str, views: dict[str, list[View]]):
+        super().__init__()
+        self.project_name = project_name
+        # "" holds the studio views, every other key one project's views.
+        self._views = views
+
+    def set_project(self, project_name: str) -> None:
+        self.project_name = project_name
+        self.project_changed.emit(project_name)
+
+    def _bucket(self, scope: Scope) -> list[View]:
+        key = "" if scope == Scope.STUDIO else self.project_name
+        return self._views.setdefault(key, [])
+
+    def list_views(self, view_type: str) -> list[View]:
+        views = self._bucket(Scope.STUDIO) + self._bucket(Scope.PROJECT)
+        return [v for v in views if v.view_type == view_type]
+
+    def save_view(self, view: View) -> View:
+        view.id = view.id or uuid.uuid4().hex
+        bucket = self._bucket(view.scope)
+        bucket[:] = [v for v in bucket if v.id != view.id] + [view]
+        return view
+
+    def delete_view(self, view_id: str) -> None:
+        for bucket in self._views.values():
+            bucket[:] = [v for v in bucket if v.id != view_id]
+
+
+def _default_view(scope: Scope, row_height: int) -> View:
+    return View(
+        id=f"base-{scope.value}",
+        label=DEFAULT_VIEW_LABEL,
+        scope=scope,
+        view_type=VIEW_TYPE,
+        settings=ViewSettings(row_height=row_height),
+    )
+
+
+def _switching_selector(qtbot, views: dict[str, list[View]]):
+    """Open a selector in project "a", where the user has a working view."""
+    views.setdefault("a", []).append(
+        View(
+            id="working-a",
+            label="Working",
+            working=True,
+            view_type=VIEW_TYPE,
+            settings=ViewSettings(row_height=20),
+        )
+    )
+    manager = _ProjectViewManager("a", views)
+    table_view = _FakeTableView()
+    table_view.column_state_changed = Mock()
+    table_view.header = Mock()
+    filter_bar = Mock()
+    filter_bar.get_criteria.return_value = []
+    model = Mock()
+    model.capture_settings.side_effect = ViewSettings
+    bindings = ViewBindings(
+        model=model,
+        table_view=table_view,
+        filter_bar=filter_bar,
+        default_settings=_defaults,
+    )
+    selector = AYViewSelector(
+        bindings=bindings, manager=manager, view_type=VIEW_TYPE
+    )
+    qtbot.addWidget(selector)
+    assert table_view.row_height() == 20
+    return manager, table_view
+
+
+@pytest.mark.parametrize(
+    "project, expected_row_height",
+    [
+        ("b", 50),  # no project default: the studio default applies
+        ("c", 60),  # the project default wins over the studio default
+    ],
+)
+def test_switching_project_starts_from_its_default_view(
+    qtbot, project, expected_row_height
+):
+    manager, table_view = _switching_selector(
+        qtbot,
+        {
+            "": [_default_view(Scope.STUDIO, 50)],
+            "c": [_default_view(Scope.PROJECT, 60)],
+        },
+    )
+
+    manager.set_project(project)
+
+    assert table_view.row_height() == expected_row_height
+    working = manager.get_working_view(VIEW_TYPE)
+    assert working.settings.row_height == expected_row_height
+
+
+def test_switching_project_without_defaults_uses_builtin_defaults(qtbot):
+    manager, table_view = _switching_selector(qtbot, {})
+
+    manager.set_project("b")
+
+    assert table_view.row_height() == _defaults().row_height
+    working = manager.get_working_view(VIEW_TYPE)
+    assert working.settings.row_height == _defaults().row_height
+
+
+def test_switching_back_restores_the_project_working_view(qtbot):
+    manager, table_view = _switching_selector(
+        qtbot, {"": [_default_view(Scope.STUDIO, 50)]}
+    )
+
+    manager.set_project("b")
+    manager.set_project("a")
+
+    assert table_view.row_height() == 20
