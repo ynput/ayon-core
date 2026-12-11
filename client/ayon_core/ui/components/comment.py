@@ -588,10 +588,9 @@ class AYImageAttachment(QLabel):
         self._max_width = max_width
         self._max_height = max_height
         self._frame = frame
-        if label is not None:
-            self._label = label
-        elif not hasattr(self, "_label"):
-            self._label = str(frame if frame > 0 else "n/a")
+        if label is None:
+            label = str(frame if frame > 0 else "n/a")
+        self._label = label
         self._gallery_images = gallery_images or []
         self._gallery_index = gallery_index
 
@@ -1204,12 +1203,6 @@ class AYComment(AYContainer):
         """
         ic = ImageCache.get_instance()
         image_attachment = self._image_widgets.get(file_id)
-        file_model = next(
-            (file for file in self._data.files if file.id == file_id),
-            None,
-        )
-        if file_model is None:
-            return
 
         if image_attachment is None and file_id in self._image_widgets:
             # Widget placeholder registered but not yet created - build it
@@ -1227,6 +1220,12 @@ class AYComment(AYContainer):
             )
             if not image_path:
                 return  # Full-size not ready yet; thumbnail alone is enough
+            file_model = next(
+                (file for file in self._data.files if file.id == file_id),
+                None,
+            )
+            if file_model is None:
+                return
             image_attachment = AYImageAttachment(
                 parent=self,
                 image_path=image_path,

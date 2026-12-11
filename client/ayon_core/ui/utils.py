@@ -184,10 +184,7 @@ def _parse_files(act, ranges, nothing):
                 id=fid,
                 mime=file_info.get("mime", nothing),
                 frame=ranges.get(fid, (-1, -1))[0],
-                filename=(
-                    file_info.get("name")
-                    or file_info.get("filename", nothing)
-                ),
+                filename=file_info.get("name", nothing),
             )
         )
     return file_models
