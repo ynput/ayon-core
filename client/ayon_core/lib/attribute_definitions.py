@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import re
-import collections
+import collections.abc
 import uuid
 import json
 import copy
@@ -686,7 +686,10 @@ class EnumDef(AbstractAttrDef):
 
     def convert_value(self, value):
         if not self.multiselection:
-            if value in self._item_values:
+            if (
+                isinstance(value, collections.abc.Hashable)
+                and value in self._item_values
+            ):
                 return value
             return self.default
 
