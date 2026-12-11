@@ -7,10 +7,7 @@ import platform
 from qtpy import QtWidgets, QtCore, QtGui
 
 from ayon_core.lib import Logger
-from ayon_core.lib.icon_definitions import (
-    MaterialSymbolsIcon,
-    TransparentIcon,
-)
+from ayon_core.lib.icon_definitions import MaterialSymbolsIcon
 from ayon_core.pipeline.actions import webaction_fields_to_attribute_defs
 from ayon_core.tools.flickcharm import FlickCharm
 from ayon_core.tools.utils import get_qt_icon, prefetch_qt_icons
@@ -36,6 +33,8 @@ PLACEHOLDER_ITEM_ROLE = QtCore.Qt.UserRole + 9
 ANIMATION_START_ROLE = QtCore.Qt.UserRole + 10
 ANIMATION_STATE_ROLE = QtCore.Qt.UserRole + 11
 
+log = Logger.get_logger(__name__)
+
 
 def _variant_label_sort_getter(action_item):
     """Get variant label value for sorting.
@@ -50,6 +49,27 @@ def _variant_label_sort_getter(action_item):
     """
 
     return action_item.variant_label or ""
+
+
+def _get_action_tooltip(label: str, description: str | None) -> str:
+    if description:
+        return f"{label}\n{description}"
+    return label
+
+
+def _get_action_icon(icon_def) -> QtGui.QIcon:
+    """Get Qt icon of an action, neutral icon if it has none or is broken."""
+    fallback_icon = get_qt_icon(MaterialSymbolsIcon("category"))
+    if not icon_def:
+        return fallback_icon
+    try:
+        icon = get_qt_icon(icon_def, default=fallback_icon)
+    except Exception:
+        log.warning("Failed to parse icon definition", exc_info=True)
+        return fallback_icon
+    if icon.isNull():
+        return fallback_icon
+    return icon
 
 
 # --- Replacement for QAction for action variants ---
@@ -122,7 +142,6 @@ class ActionsQtModel(QtGui.QStandardItemModel):
     refreshed = QtCore.Signal()
 
     def __init__(self, controller):
-        self._log = Logger.get_logger(self.__class__.__name__)
         super().__init__()
 
         self._refresh_id = 0
@@ -284,29 +303,18 @@ class ActionsQtModel(QtGui.QStandardItemModel):
             all_action_items_info.append((first_item, len(action_items) > 1))
             groups_by_id[first_item.identifier] = action_items
 
-        transparent_icon = TransparentIcon(256)
         new_items = []
         items_by_id = {}
         for action_item_info in all_action_items_info:
             action_item, is_group = action_item_info
-            icon_def = action_item.icon
-            if not icon_def:
-                icon_def = transparent_icon
-
-            try:
-                icon = get_qt_icon(icon_def)
-            except Exception:
-                self._log.warning(
-                    "Failed to parse icon definition", exc_info=True
-                )
-                # Use empty icon if failed to parse definition
-                icon = get_qt_icon(transparent_icon)
-
+            icon = _get_action_icon(action_item.icon)
             if is_group:
                 has_configs = False
                 label = action_item.label
+                tooltip = label
             else:
                 label = action_item.full_label
+                tooltip = _get_action_tooltip(label, action_item.description)
                 has_configs = bool(action_item.config_fields)
 
             item = self._items_by_id.get(action_item.identifier)
@@ -317,7 +325,7 @@ class ActionsQtModel(QtGui.QStandardItemModel):
 
             item.setFlags(QtCore.Qt.ItemIsEnabled)
             item.setData(label, QtCore.Qt.DisplayRole)
-            item.setData(label, QtCore.Qt.ToolTipRole)
+            item.setData(tooltip, QtCore.Qt.ToolTipRole)
             item.setData(icon, QtCore.Qt.DecorationRole)
             item.setData(is_group, ACTION_IS_GROUP_ROLE)
             item.setData(has_configs, ACTION_HAS_CONFIGS_ROLE)
@@ -383,26 +391,18 @@ class ActionMenuPopupModel(QtGui.QStandardItemModel):
         root_item = self.invisibleRootItem()
         root_item.removeRows(0, root_item.rowCount())
 
-        transparent_icon = TransparentIcon(256)
         new_items = []
         for action_item in action_items:
-            icon_def = action_item.icon
-            if not icon_def:
-                icon_def = transparent_icon
-
-            try:
-                icon = get_qt_icon(icon_def)
-            except Exception:
-                self._log.warning(
-                    "Failed to parse icon definition", exc_info=True
-                )
-                # Use empty icon if failed to parse definition
-                icon = get_qt_icon(transparent_icon)
-
+            icon = _get_action_icon(action_item.icon)
             item = QtGui.QStandardItem()
             item.setFlags(QtCore.Qt.ItemIsEnabled)
             item.setData(action_item.variant_label, QtCore.Qt.DisplayRole)
-            item.setData(action_item.full_label, QtCore.Qt.ToolTipRole)
+            item.setData(
+                _get_action_tooltip(
+                    action_item.full_label, action_item.description
+                ),
+                QtCore.Qt.ToolTipRole
+            )
             item.setData(icon, QtCore.Qt.DecorationRole)
             item.setData(action_item.identifier, ACTION_ID_ROLE)
             item.setData(
@@ -519,6 +519,7 @@ class ActionMenuPopup(QtWidgets.QWidget):
         wrapper.setGraphicsEffect(effect)
 
         bg_layout = QtWidgets.QVBoxLayout(bg_frame)
+        bg_layout.setSpacing(6)
         bg_layout.setContentsMargins(sh_l, sh_t, sh_r, sh_b)
         bg_layout.addWidget(wrapper)
 

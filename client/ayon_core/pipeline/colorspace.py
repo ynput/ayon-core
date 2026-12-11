@@ -1068,8 +1068,7 @@ def _get_host_config_data(templates, template_data):
         template_data (dict): Template data used to format templates.
 
     Returns:
-        Union[dict, None]: Config data or 'None' if templates are empty
-            or any path exists.
+        ConfigData: Config data. Invalid if no path exists.
 
     """
     for template in templates:
@@ -1081,10 +1080,11 @@ def _get_host_config_data(templates, template_data):
 
         path = os.path.abspath(formatted_path)
         if os.path.exists(path):
-            return {
-                "path": os.path.normpath(path),
-                "template": template
-            }
+            return ConfigData(
+                path=os.path.normpath(path),
+                template=template,
+            )
+    return ConfigData()
 
 
 def get_imageio_file_rules(project_name, host_name, project_settings=None):
@@ -1631,6 +1631,64 @@ def get_imageio_config(
         project_settings=project_settings,
         template_data=anatomy_data,
         env=env,
+    )
+
+
+@dataclass(frozen=True)
+class RepresentationColorspace:
+    """Colorspace a representation was published with.
+
+    The pixels are described either by ``colorspace`` or, for outputs baked
+    to a display (e.g. transcoded reviews), by ``display`` and ``view``.
+
+    Attributes:
+        colorspace (Optional[str]): OCIO colorspace name.
+        display (Optional[str]): OCIO display name.
+        view (Optional[str]): OCIO view name.
+        config_path (Optional[str]): OCIO config path at publish time.
+        config_template (Optional[str]): OCIO config path template.
+
+    """
+    colorspace: Optional[str]
+    display: Optional[str]
+    view: Optional[str]
+    config_path: Optional[str]
+    config_template: Optional[str]
+
+    @property
+    def label(self) -> str:
+        """Colorspace name, or 'display / view' when baked to a display."""
+        if self.colorspace:
+            return self.colorspace
+        return " / ".join(
+            value for value in (self.display, self.view) if value
+        )
+
+
+def get_representation_colorspace(
+    representation: dict[str, Any],
+) -> Optional[RepresentationColorspace]:
+    """Return the colorspace a representation entity was published with.
+
+    Args:
+        representation (dict[str, Any]): Representation entity, queried
+            with its ``data``.
+
+    Returns:
+        Optional[RepresentationColorspace]: Colorspace, or None when the
+            representation was published without colorspace data.
+
+    """
+    colorspace_data = (representation.get("data") or {}).get("colorspaceData")
+    if not colorspace_data:
+        return None
+    config = colorspace_data.get("config") or {}
+    return RepresentationColorspace(
+        colorspace=colorspace_data.get("colorspace") or None,
+        display=colorspace_data.get("display") or None,
+        view=colorspace_data.get("view") or None,
+        config_path=config.get("path") or None,
+        config_template=config.get("template") or None,
     )
 
 

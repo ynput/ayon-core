@@ -13,3 +13,13 @@ class MissingMethodsError(ValueError):
         super().__init__(
             f"Host \"{host.name}\" miss methods {joined_missing}"
         )
+
+
+class WorkfileError(Exception):
+    """Workfile operation failed with a message for the artist.
+
+    Raise it from the workfile methods of a host when an operation can't be
+    done and the artist can do something about it, e.g. a project has to be
+    created before it can be saved. The Workfiles tool shows the message
+    in a dialog instead of a generic "failed" message.
+    """
