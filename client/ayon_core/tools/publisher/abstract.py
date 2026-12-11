@@ -1092,7 +1092,8 @@ class AbstractPublisherFrontend(AbstractPublisherCommon):
     ) -> dict[str, str | dict[str, Any] | None]:
         """Icons of publish instances.
 
-        Icon from instance data, or icon of the instance's creator.
+        Icon from instance data, or icon of the instance's creator. The
+            context icon is under 'CONTEXT_ID' from its data.
 
         Returns:
             dict[str, str | dict[str, Any] | None]: Icon by publish

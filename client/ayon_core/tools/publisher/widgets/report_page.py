@@ -962,7 +962,7 @@ class PublishInstancesViewWidget(QtWidgets.QWidget):
         context_widget = PublishInstanceCardWidget(
             CONTEXT_ID,
             report.context.label,
-            None,
+            icons_by_instance_id.get(CONTEXT_ID),
             logs_summary,
             publish_can_continue,
             self._instance_view

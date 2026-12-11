@@ -8,6 +8,7 @@ import pyblish.api
 from ayon_core.pipeline.publish.report import (
     PublishInstanceInfo,
     LogsSummary,
+    CONTEXT_ID,
 )
 from ayon_core.tools.publisher.models.publish import PublishModel
 from ayon_core.tools.publisher.widgets import report_page
@@ -21,6 +22,7 @@ def _make_instance(context, **data):
 
 def test_publish_model_instance_icons():
     context = pyblish.api.Context()
+    context.data["icon"] = "globe"
     runtime = _make_instance(context, label="usdShot", icon="link")
     created = _make_instance(
         context, label="modelMain", creator_identifier="io.test.model"
@@ -38,6 +40,7 @@ def test_publish_model_instance_icons():
     model._logic.get_pyblish_context.return_value = context
 
     assert model.get_publish_instance_icons() == {
+        CONTEXT_ID: "globe",
         runtime.id: "link",
         created.id: "cube",
         overridden.id: "star",
@@ -61,6 +64,7 @@ def test_report_page_uses_controller_icons(qapp):
     report.get_logs_summary.return_value = LogsSummary(set(), set(), set())
     controller = mock.Mock()
     controller.get_publish_instance_icons.return_value = {
+        CONTEXT_ID: "globe",
         runtime.id: "link",
         created.id: "cube",
     }
@@ -79,5 +83,6 @@ def test_report_page_uses_controller_icons(qapp):
     ):
         widget.set_report(report)
 
+    assert icons_by_label["Context"] == "globe"
     assert icons_by_label["usdShot"] == "link"
     assert icons_by_label["modelMain"] == "cube"
