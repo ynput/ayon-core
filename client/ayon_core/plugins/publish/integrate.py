@@ -1377,8 +1377,8 @@ class IntegrateAsset(pyblish.api.ContextPlugin):
             PublishError: When failed to find root for the path.
 
         """
-        path = self.get_rootless_path(anatomy, file_path)
-        if not path:
+        success, _ = anatomy.find_root_template_from_path(file_path)
+        if not success:
             raise PublishError(
                 f"Destination path '{file_path}' must be in project dir"
             )
