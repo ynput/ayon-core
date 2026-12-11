@@ -272,6 +272,8 @@ class WorkAreaFilesModel(QtGui.QStandardItemModel):
                 file_item.workfile_entity_id, WORKFILE_ENTITY_ID_ROLE
             )
             item.setData(file_item.filepath, FILEPATH_ROLE)
+            if item.data(ROOTLESS_PATH_ROLE) != file_item.rootless_path:
+                item.setData(None, PUBLISHED_VERSIONS_ROLE)
             item.setData(file_item.rootless_path, ROOTLESS_PATH_ROLE)
             item.setData(file_item.file_modified, DATE_MODIFIED_ROLE)
             item.setData(user_label, AUTHOR_ROLE)

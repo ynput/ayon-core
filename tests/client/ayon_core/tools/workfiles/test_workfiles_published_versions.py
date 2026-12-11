@@ -49,6 +49,7 @@ VERSIONS = [
 class _Controller:
     def __init__(self, published_versions) -> None:
         self.published_versions = published_versions
+        self.rootless_paths = [WORKFILE_V001, WORKFILE_V002]
         self.queries: list[tuple[int, str, list[str]]] = []
 
     def register_event_callback(self, topic, callback) -> None:
@@ -67,9 +68,7 @@ class _Controller:
                 workfile_entity_id=str(idx),
                 file_modified=1000.0 * idx,
             )
-            for idx, rootless_path in enumerate(
-                (WORKFILE_V001, WORKFILE_V002), 1
-            )
+            for idx, rootless_path in enumerate(self.rootless_paths, 1)
         ]
 
     def get_published_version_items(self, folder_id, rootless_paths):
@@ -132,6 +131,23 @@ def test_published_versions_of_previous_refresh_are_ignored(qtbot):
 
     # Versions were removed meanwhile
     model._on_published_versions_fetched(refresh_id, {})
+    assert _published_versions(model, 0) is None
+
+
+def test_published_versions_of_previous_task_are_not_shown(qtbot):
+    controller = _Controller({WORKFILE_V001: VERSIONS})
+    model = files_widget_workarea.WorkAreaFilesModel(controller)
+    model._on_task_changed({"folder_id": "f", "task_name": "comp"})
+    qtbot.waitUntil(
+        lambda: _published_versions(model, 0) is not None, timeout=5000
+    )
+
+    # Workfile with the same name in other task
+    controller.rootless_paths = [
+        "{root}/sh010/lighting/sh010_comp_v001.nk"
+    ]
+    model._on_task_changed({"folder_id": "f", "task_name": "lighting"})
+    assert model.rowCount() == 1
     assert _published_versions(model, 0) is None
 
 
