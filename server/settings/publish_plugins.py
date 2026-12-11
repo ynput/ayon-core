@@ -1106,7 +1106,7 @@ class ExtractOIIOTranscodeProfileModel(BaseSettingsModel):
         )
     )
     delete_original: bool = SettingsField(
-        True,
+        False,
         title="Delete Original Representation",
         description=(
             "Choose to preserve or remove the original representation.\n"
@@ -1215,7 +1215,7 @@ class ExtractOIIOPostProcessProfileModel(BaseSettingsModel):
         title="Representation extensions",
     )
     delete_original: bool = SettingsField(
-        True,
+        False,
         title="Delete Original Representation",
         description=(
             "Choose to preserve or remove the original representation.\n"
