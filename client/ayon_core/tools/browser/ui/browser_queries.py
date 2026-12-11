@@ -376,7 +376,8 @@ query GetProducts(
   $first: Int,
   $before: String,
   $last: Int,
-  $sortBy: String
+  $sortBy: String,
+  $withLatestVersion: Boolean = false
 ) {
   project(name: $projectName) {
     products(
@@ -418,6 +419,10 @@ query GetProducts(
             version
             featuredVersionType
             heroVersionId
+          }
+          latestVersion @include(if: $withLatestVersion) {
+            createdAt
+            updatedAt
           }
         }
         cursor
@@ -530,9 +535,12 @@ def get_sort_by(
 
 
 #: Version ``sortBy`` values that the products resolver names
-#: differently.
+#: differently. Products sort by the times of their latest version, their
+#: own times do not change when versions are published.
 VERSION_TO_PRODUCT_SORT_BY: dict[str, str] = {
     "productName": "name",
+    "createdAt": "latestVersionCreatedAt",
+    "updatedAt": "latestVersionUpdatedAt",
 }
 
 
