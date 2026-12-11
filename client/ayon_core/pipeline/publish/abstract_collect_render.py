@@ -9,8 +9,6 @@ from abc import abstractmethod
 import attr
 import pyblish.api
 
-from ayon_core.lib import get_ayon_username
-
 from .publish_plugins import AbstractMetaContextPlugin
 
 
@@ -214,7 +212,6 @@ class AbstractCollectRender(
                 "frameEndHandle": frame_end_handle,
                 "byFrameStep": int(render_instance.frameStep),
 
-                "author": get_ayon_username(),
                 # Add source to allow tracing back to the scene from
                 # which was submitted originally
                 "expectedFiles": exp_files,

@@ -1,8 +1,6 @@
 """AbstractCollectRender runs early, with only early context data."""
 from __future__ import annotations
 
-from unittest.mock import patch
-
 import pyblish.api
 
 from ayon_core.pipeline.publish import AbstractCollectRender, RenderInstance
@@ -78,15 +76,10 @@ def test_process_with_early_context_data_only():
         "frameEndHandle": 1010,
     })
 
-    with patch(
-        "ayon_core.lib.local_settings.get_ayon_user_entity",
-        return_value={"name": "artist"},
-    ):
-        _CollectRender().process(context)
+    _CollectRender().process(context)
 
     assert len(context) == 1
     instance_data = context[0].data
-    assert instance_data["author"] == "artist"
     assert instance_data["version"] == 3
     assert instance_data["frameStart"] == 1001
     assert instance_data["frameEnd"] == 1010
