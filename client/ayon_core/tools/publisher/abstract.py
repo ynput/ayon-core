@@ -1087,6 +1087,18 @@ class AbstractPublisherFrontend(AbstractPublisherCommon):
         pass
 
     @abstractmethod
+    def get_publish_instance_icons(
+        self
+    ) -> dict[str, str | dict[str, Any]]:
+        """Icons of publish instances that define one in their data.
+
+        Returns:
+            dict[str, str | dict[str, Any]]: Icon by publish instance id.
+
+        """
+        pass
+
+    @abstractmethod
     def get_publish_report_data(self) -> dict[str, Any]:
         pass
 

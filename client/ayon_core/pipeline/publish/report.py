@@ -340,7 +340,6 @@ class PublishInstanceInfo:
     creator_identifier: str | None
     create_instance_id: str | None
     exists: bool
-    icon: str | dict[str, Any] | None = None
 
     def to_data(self) -> dict[str, Any]:
         return {
@@ -354,7 +353,6 @@ class PublishInstanceInfo:
             "creator_identifier": self.creator_identifier,
             "instance_id": self.create_instance_id,
             "exists": self.exists,
-            "icon": self.icon,
         }
 
     @classmethod
@@ -372,7 +370,6 @@ class PublishInstanceInfo:
             creator_identifier=data.get("creator_identifier"),
             create_instance_id=data.get("instance_id"),
             exists=data.get("exists", False),
-            icon=data.get("icon"),
         )
 
     @classmethod
@@ -390,7 +387,6 @@ class PublishInstanceInfo:
             creator_identifier=instance.data.get("creator_identifier"),
             create_instance_id=instance.data.get("instance_id"),
             exists=instance in instance.context,
-            icon=instance.data.get("icon"),
         )
 
 

@@ -646,6 +646,9 @@ class PublisherController(
     def get_publish_report(self):
         return self._publish_model.get_publish_report()
 
+    def get_publish_instance_icons(self):
+        return self._publish_model.get_publish_instance_icons()
+
     def get_publish_report_data(self) -> dict[str, Any]:
         return self._publish_model.get_publish_report_data()
 

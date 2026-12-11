@@ -955,6 +955,7 @@ class PublishInstancesViewWidget(QtWidgets.QWidget):
             identifier: self._controller.get_creator_icon(identifier)
             for identifier in identifiers
         }
+        icons_by_instance_id = self._controller.get_publish_instance_icons()
 
         widgets: list[PublishInstanceCardWidget] = []
         group_widgets: list[FamilyGroupLabel] = []
@@ -993,10 +994,9 @@ class PublishInstancesViewWidget(QtWidgets.QWidget):
 
             instance_infos.sort(key=lambda i: i.label)
             for instance_info in instance_infos:
-                icon = (
-                    instance_info.icon
-                    or identifier_icons[instance_info.creator_identifier]
-                )
+                icon = icons_by_instance_id.get(instance_info.id)
+                if not icon:
+                    icon = identifier_icons[instance_info.creator_identifier]
 
                 widget = PublishInstanceCardWidget(
                     instance_info.id,

@@ -9,23 +9,35 @@ from ayon_core.pipeline.publish.report import (
     PublishInstanceInfo,
     LogsSummary,
 )
+from ayon_core.tools.publisher.models.publish import PublishModel
 from ayon_core.tools.publisher.widgets import report_page
 
 
-def _make_instance(**data):
-    context = pyblish.api.Context()
+def _make_instance(context, **data):
     instance = context.create_instance(name=data["label"])
     instance.data.update(data)
     return instance
 
 
+def test_publish_model_instance_icons():
+    context = pyblish.api.Context()
+    runtime = _make_instance(context, label="usdShot", icon="link")
+    _make_instance(context, label="modelMain")
+    model = PublishModel.__new__(PublishModel)
+    model._logic = mock.Mock()
+    model._logic.get_pyblish_context.return_value = context
+
+    assert model.get_publish_instance_icons() == {runtime.id: "link"}
+
+
 def test_report_page_prefers_instance_icon(qapp):
+    context = pyblish.api.Context()
     runtime = PublishInstanceInfo.from_instance(
-        _make_instance(label="usdShot", family="usd", icon="link")
+        _make_instance(context, label="usdShot", family="usd")
     )
     created = PublishInstanceInfo.from_instance(
         _make_instance(
-            label="modelMain", family="model",
+            context, label="modelMain", family="model",
             creator_identifier="io.test.model",
         )
     )
@@ -37,6 +49,7 @@ def test_report_page_prefers_instance_icon(qapp):
     controller.get_creator_icon.side_effect = (
         lambda identifier: {"io.test.model": "cube"}.get(identifier)
     )
+    controller.get_publish_instance_icons.return_value = {runtime.id: "link"}
     controller.publish_can_continue.return_value = True
 
     icons_by_label = {}
