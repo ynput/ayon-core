@@ -18,7 +18,11 @@ from qtpy import QtCore, QtGui, QtWidgets
 
 from ayon_core.lib import Logger
 from ayon_core.tools.utils.delegates import pretty_date
-from ayon_core.ui.color_utils import compute_color_for_contrast
+from ayon_core.ui.color_utils import (
+    compute_color_for_contrast,
+    get_pill_colors,
+)
+from ayon_core.ui.components.tag import paint_value_pill, value_pill_width
 from ayon_core.ui.components.user_avatars import UserAvatarCache
 from ayon_core.ui.style import get_ayon_style, get_ayon_style_data
 
@@ -410,6 +414,68 @@ class EntityLinkDelegate(QtWidgets.QStyledItemDelegate):
             )
 
 
+class StatusDelegate(QtWidgets.QStyledItemDelegate):
+    """Paint a status as a pill filled with its colour, like the web tables.
+
+    Rows without a status colour, such as group headers, keep the plain
+    text rendering.
+    """
+
+    PILL_HEIGHT = 22
+
+    def paint_content(
+        self,
+        painter: QtGui.QPainter,
+        option: QtWidgets.QStyleOptionViewItem,
+        index: QtCore.QModelIndex,
+        content_rect: QtCore.QRect,
+        styles: dict[str, dict],
+    ) -> None:
+        """Draw the status pill for one cell."""
+        text = str(index.data(QtCore.Qt.ItemDataRole.DisplayRole) or "")
+        if not text:
+            return
+        row_data = index.data(QtCore.Qt.ItemDataRole.UserRole) or {}
+        column_key = column_key_for(index)
+        color = row_data.get(f"{column_key}__color") or ""
+        font = option.font
+        painter.setFont(font)
+        if not QtGui.QColor(color).isValid():
+            painter.setPen(_text_color(index, styles))
+            painter.drawText(
+                content_rect,
+                QtCore.Qt.AlignmentFlag.AlignVCenter
+                | QtCore.Qt.AlignmentFlag.AlignLeft,
+                QtGui.QFontMetrics(font).elidedText(
+                    text,
+                    QtCore.Qt.TextElideMode.ElideRight,
+                    content_rect.width(),
+                ),
+            )
+            return
+
+        icon = row_data.get(f"{column_key}__icon") or None
+        metrics = QtGui.QFontMetricsF(font)
+        short_text = row_data.get(f"{column_key}__short")
+        # Fall back to the short name when the full one does not fit,
+        #   like the plain text cells do
+        if (
+            short_text
+            and value_pill_width(metrics, text, icon) > content_rect.width()
+        ):
+            text = str(short_text)
+        height = min(self.PILL_HEIGHT, content_rect.height())
+        pill = QtCore.QRect(
+            content_rect.left(),
+            content_rect.top() + (content_rect.height() - height) // 2,
+            min(value_pill_width(metrics, text, icon), content_rect.width()),
+            height,
+        )
+        paint_value_pill(
+            painter, pill, text, get_pill_colors(color, filled=True), icon
+        )
+
+
 class TagsDelegate(QtWidgets.QStyledItemDelegate):
     """Paint tags as coloured chips, wrapping to the available row height.
 
@@ -451,9 +517,7 @@ class TagsDelegate(QtWidgets.QStyledItemDelegate):
 
         font = option.font
         metrics = QtGui.QFontMetrics(font)
-        default_bg = QtGui.QColor(
-            styles["base"].get("border-color", "#4a4f57")
-        )
+        default_color = styles["base"].get("border-color", "#4a4f57")
         line_height = self.CHIP_HEIGHT + self.GAP
         max_lines = max(1, (content_rect.height() + self.GAP) // line_height)
         lines = self._layout_lines(
@@ -467,24 +531,23 @@ class TagsDelegate(QtWidgets.QStyledItemDelegate):
         )
 
         painter.setFont(font)
+        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
         for row, line in enumerate(lines):
             x = content_rect.left()
             y = top + row * line_height
             for label, color_name, width in line:
-                background = QtGui.QColor(color_name) if color_name else None
-                if background is None or not background.isValid():
-                    background = default_bg
+                if not color_name or not QtGui.QColor(color_name).isValid():
+                    color_name = default_color
+                colors = get_pill_colors(color_name)
                 rect = QtCore.QRect(x, y, width, self.CHIP_HEIGHT)
-                painter.setPen(QtCore.Qt.PenStyle.NoPen)
-                painter.setBrush(QtGui.QBrush(background))
+                painter.setPen(QtGui.QPen(QtGui.QColor(colors.border), 1))
+                painter.setBrush(QtGui.QColor(colors.background))
                 painter.drawRoundedRect(
-                    rect, self.CHIP_RADIUS, self.CHIP_RADIUS
+                    QtCore.QRectF(rect).adjusted(0.5, 0.5, -0.5, -0.5),
+                    self.CHIP_RADIUS,
+                    self.CHIP_RADIUS,
                 )
-                painter.setPen(
-                    compute_color_for_contrast(
-                        background.toTuple(), (0, 0, 0, 255)
-                    )
-                )
+                painter.setPen(QtGui.QColor(colors.text))
                 # A chip that was not clamped already fits its label, and
                 # eliding to its own width would still drop characters to
                 # make room for the ellipsis.
