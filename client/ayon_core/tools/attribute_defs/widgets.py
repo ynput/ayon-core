@@ -673,8 +673,7 @@ class BoolAttrWidget(BaseAttrDefWidget):
                 return
             value = tuple(set_value)[0]
 
-        if value != self.current_value():
-            self._input_widget.setChecked(value)
+        self._input_widget.setChecked(value)
 
 
 class EnumAttrWidget(BaseAttrDefWidget):
