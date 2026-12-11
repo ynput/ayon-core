@@ -1587,13 +1587,21 @@ class PublishFailWidget(QtWidgets.QWidget):
     def set_error_item(self, error_item):
         detail = ""
         description = ""
+        description_is_markdown = True
         if error_item:
             description = error_item.description or description
             detail = error_item.detail or detail
+            description_is_markdown = error_item.description_is_markdown
 
         self._error_details_widget.set_detail(detail)
 
-        if commonmark:
+        if not description_is_markdown:
+            self._error_description_input.setCurrentCharFormat(
+                QtGui.QTextCharFormat()
+            )
+            self._error_description_input.setPlainText(description)
+
+        elif commonmark:
             self._error_description_input.setHtml(
                 commonmark.commonmark(description)
             )
