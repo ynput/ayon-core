@@ -1272,6 +1272,8 @@ class SceneInventoryView(QtWidgets.QTreeView):
 
             repre_info_by_id = repres_info_by_project[project_name]
             repre_info = repre_info_by_id[repre_id]
+            if not repre_info.is_valid:
+                continue
 
             version_items_by_product_id = (
                 version_items_by_project[project_name]
@@ -1297,8 +1299,8 @@ class SceneInventoryView(QtWidgets.QTreeView):
             update_containers.append(container_item.item_id)
             update_versions.append(version)
 
-            # Specify version per item to update to
-            self._update_containers(update_containers, update_versions)
+        # Specify version per item to update to
+        self._update_containers(update_containers, update_versions)
 
     def _update_containers(self, item_ids, versions):
         """Helper to update items to given version (or version per item)

@@ -54,7 +54,6 @@ class ConsoleInterpreterWindow(QtWidgets.QWidget):
 
         output_widget = OutputTextWidget(self)
         output_widget.setObjectName("PythonInterpreterOutput")
-        output_widget.setLineWrapMode(QtWidgets.QTextEdit.NoWrap)
         output_widget.setTextInteractionFlags(QtCore.Qt.TextBrowserInteraction)
 
         tab_widget = QtWidgets.QTabWidget(self)
@@ -73,6 +72,8 @@ class ConsoleInterpreterWindow(QtWidgets.QWidget):
         widgets_splitter.setSizes([height, self.default_height - height])
 
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(11, 11, 11, 11)
+        layout.setSpacing(6)
         layout.addWidget(widgets_splitter)
 
         line_check_timer = QtCore.QTimer()

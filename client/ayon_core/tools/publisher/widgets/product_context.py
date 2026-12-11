@@ -644,6 +644,14 @@ class VariantInputWidget(PlaceholderLineEdit):
         self._ignore_value_change = False
 
 
+class ContextLabel(QtWidgets.QLabel):
+    """Label of folder or task, highlighted when not the current context."""
+
+    def set_overridden(self, overridden: bool, tooltip: str = "") -> None:
+        set_style_property(self, "overridden", "1" if overridden else "")
+        self.setToolTip(tooltip)
+
+
 class GlobalAttrsWidget(QtWidgets.QWidget):
     """Global attributes to define context and product name of instances.
 
@@ -697,11 +705,22 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
         product_value_widget.set_value()
 
         main_layout = QtWidgets.QFormLayout(self)
+        main_layout.setContentsMargins(9, 9, 9, 9)
         main_layout.setHorizontalSpacing(INPUTS_LAYOUT_HSPACING)
         main_layout.setVerticalSpacing(INPUTS_LAYOUT_VSPACING)
+        # Explicit policies, macOS style defaults differ
+        main_layout.setFieldGrowthPolicy(
+            QtWidgets.QFormLayout.AllNonFixedFieldsGrow
+        )
+        main_layout.setLabelAlignment(QtCore.Qt.AlignLeft)
+        main_layout.setFormAlignment(
+            QtCore.Qt.AlignLeft | QtCore.Qt.AlignTop
+        )
         main_layout.addRow("Variant", variant_input)
-        main_layout.addRow("Folder", folder_value_widget)
-        main_layout.addRow("Task", task_value_widget)
+        folder_label = ContextLabel("Folder", self)
+        task_label = ContextLabel("Task", self)
+        main_layout.addRow(folder_label, folder_value_widget)
+        main_layout.addRow(task_label, task_value_widget)
         main_layout.addRow(
             "Product base type",
             product_base_type_value_widget
@@ -718,6 +737,8 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
         )
 
         self.variant_input = variant_input
+        self._folder_label = folder_label
+        self._task_label = task_label
         self.folder_value_widget = folder_value_widget
         self.task_value_widget = task_value_widget
         self._product_base_type_value_widget = product_base_type_value_widget
@@ -810,6 +831,7 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
 
         self._controller.set_instances_context_info(changes_by_id)
         self._refresh_items()
+        self._update_context_labels()
 
     def _has_pending_changes(self) -> bool:
         return (
@@ -940,6 +962,41 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
 
         self.folder_value_widget.setToolTip(folder_tooltip)
         self.task_value_widget.setToolTip(task_tooltip)
+        self._update_context_labels()
+
+    def _update_context_labels(self) -> None:
+        """Highlight folder and task that differ from the current context.
+
+        Only hosts with a current context have something to compare to,
+        e.g. Tray Publisher has no current folder.
+        """
+        items = self._current_instances_by_id.values()
+        current_folder_path = None
+        if items:
+            current_folder_path = self._controller.get_current_folder_path()
+
+        folder_overridden = task_overridden = False
+        folder_tooltip = task_tooltip = ""
+        if current_folder_path:
+            current_task_name = self._controller.get_current_task_name() or ""
+            folder_overridden = any(
+                item.folder_path != current_folder_path for item in items
+            )
+            task_overridden = any(
+                (item.task_name or "") != current_task_name for item in items
+            )
+            if folder_overridden:
+                folder_tooltip = (
+                    f"Differs from the current folder: {current_folder_path}"
+                )
+            if task_overridden:
+                task_tooltip = (
+                    "Differs from the current task:"
+                    f" {current_task_name or '< none >'}"
+                )
+
+        self._folder_label.set_overridden(folder_overridden, folder_tooltip)
+        self._task_label.set_overridden(task_overridden, task_tooltip)
 
     def _on_instance_value_change(self, event):
         if not self._current_instances_by_id:

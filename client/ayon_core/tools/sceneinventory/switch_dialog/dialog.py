@@ -14,6 +14,7 @@ from ayon_core.pipeline.load import (
     LoaderNotFoundError
 )
 from ayon_core.lib import Logger
+from ayon_core.tools.utils import get_qt_icon
 
 from .widgets import (
     ButtonWithMenu,
@@ -82,6 +83,9 @@ class SwitchAssetDialog(QtWidgets.QDialog):
         accept_btn.setIcon(accept_icon)
 
         main_layout = QtWidgets.QGridLayout(self)
+        main_layout.setContentsMargins(11, 11, 11, 11)
+        main_layout.setHorizontalSpacing(6)
+        main_layout.setVerticalSpacing(6)
         # Project column
         main_layout.addWidget(project_combobox, 1, 0)
         main_layout.addWidget(project_label, 2, 0)
@@ -474,16 +478,14 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             # Support font-awesome icons using the `.icon` and `.color`
             # attributes on plug-ins.
             icon = getattr(loader, "icon", None)
+            if isinstance(icon, str):
+                icon = {
+                    "type": "awesome-font",
+                    "name": icon,
+                    "color": getattr(loader, "color", None) or "white",
+                }
             if icon is not None:
-                try:
-                    key = "fa.{0}".format(icon)
-                    color = getattr(loader, "color", "white")
-                    action.setIcon(qtawesome.icon(key, color=color))
-
-                except Exception as exc:
-                    print("Unable to set icon for loader {}: {}".format(
-                        loader, str(exc)
-                    ))
+                action.setIcon(get_qt_icon(icon))
 
             self._accept_btn.add_action(action)
 

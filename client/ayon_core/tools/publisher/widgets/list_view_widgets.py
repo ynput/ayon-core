@@ -151,6 +151,7 @@ class InstanceListItemWidget(QtWidgets.QWidget):
         active_checkbox = NiceCheckbox(parent=self)
 
         layout = QtWidgets.QHBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(2, 0, 2, 0)
         layout.addWidget(product_name_label)
         layout.addStretch(1)
@@ -314,6 +315,7 @@ class ListContextWidget(QtWidgets.QFrame):
         label_widget = QtWidgets.QLabel(CONTEXT_LABEL, self)
 
         layout = QtWidgets.QHBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(5, 0, 2, 0)
         layout.addWidget(
             label_widget, 1, QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter
@@ -348,6 +350,7 @@ class InstanceListGroupWidget(BaseClickableFrame):
         toggle_checkbox = NiceCheckbox(parent=self)
 
         layout = QtWidgets.QHBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(2, 0, 2, 0)
         layout.addWidget(
             name_label, 1, QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter
@@ -473,6 +476,7 @@ class InstanceListView(AbstractInstanceView):
         instance_view.setModel(proxy_model)
 
         layout = QtWidgets.QHBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(instance_view)
 
@@ -1164,10 +1168,6 @@ class InstanceListView(AbstractInstanceView):
 
         self._toggle_active_state(active, instance_ids=instance_ids)
 
-        proxy_index = self._proxy_model.mapFromSource(group_item.index())
-        if not self._instance_view.isExpanded(proxy_index):
-            self._instance_view.expand(proxy_index)
-
     def has_items(self) -> bool:
         if self._convertor_group_widget is not None:
             return True
@@ -1262,35 +1262,18 @@ class InstanceListView(AbstractInstanceView):
             selection_model.clear()
             return
 
-        if len(select_indexes) == 1:
-            proxy_index = proxy_model.mapFromSource(select_indexes[0])
-            selection_model.setCurrentIndex(
-                proxy_index,
-                QtCore.QItemSelectionModel.ClearAndSelect
-                | QtCore.QItemSelectionModel.Rows
-            )
-            return
-
-        first_index = proxy_model.mapFromSource(select_indexes.pop(0))
-        last_index = proxy_model.mapFromSource(select_indexes.pop(-1))
-
-        selection_model.setCurrentIndex(
-            first_index,
-            QtCore.QItemSelectionModel.ClearAndSelect
-            | QtCore.QItemSelectionModel.Rows
-        )
-
+        item_selection = QtCore.QItemSelection()
         for index in select_indexes:
             proxy_index = proxy_model.mapFromSource(index)
-            selection_model.select(
-                proxy_index,
-                QtCore.QItemSelectionModel.Select
-                | QtCore.QItemSelectionModel.Rows
-            )
+            item_selection.select(proxy_index, proxy_index)
 
         selection_model.setCurrentIndex(
-            last_index,
-            QtCore.QItemSelectionModel.Select
+            proxy_model.mapFromSource(select_indexes[-1]),
+            QtCore.QItemSelectionModel.NoUpdate
+        )
+        selection_model.select(
+            item_selection,
+            QtCore.QItemSelectionModel.ClearAndSelect
             | QtCore.QItemSelectionModel.Rows
         )
 

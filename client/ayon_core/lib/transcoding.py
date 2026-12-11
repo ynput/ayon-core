@@ -805,11 +805,18 @@ def convert_input_paths_for_ffmpeg(
         if isinstance(input_item, clique.Collection):
             frames = input_item.format("{ranges}")
             oiio_cmd.extend([
-                "--framepadding", str(input_item.padding),
                 "--frames", frames,
                 "--parallel-frames"
             ])
-            input_item: str = input_item.format("{head}#{tail}")
+            # Use printf-style token ('%04d' or '%d' for unpadded frames)
+            if input_item.padding != 0:
+                input_item: str = input_item.format("{head}{padding}{tail}")
+            else:
+                head = input_item.format("{head}")
+                tail = input_item.format("{tail}")
+                padding_l = len(str(min(input_item.indexes)))
+                padding = f"%{padding_l:0>2}d"
+                input_item = f"{head}{padding}{tail}"
         elif not isinstance(input_item, str):
             raise TypeError(
                 f"Input is not a string or Collection: {input_item}"
@@ -1568,7 +1575,8 @@ def oiio_color_convert(
             (must follow format of 'input_path', eg. single file or
              sequence in 'file.FRAMESTART-FRAMEEND#.ext', `output.1-3#.tif`)
         config_path (str): path to OCIO config file
-        source_colorspace (str): ocio valid color space of source files
+        source_colorspace (Optional[str]): ocio valid color space of source
+            files. Required unless source_display and source_view are set.
         source_display (str, optional): name for source display-referred
             reference space (ocio valid). If provided, source_view must also be
             provided, and source_colorspace will be ignored
