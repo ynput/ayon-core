@@ -152,12 +152,23 @@ class PluginLoadReportModel(QtGui.QStandardItemModel):
         return cls._blocking_icon
 
 
-class DetailWidget(QtWidgets.QTextEdit):
-    def __init__(self, text: str, *args, **kwargs):
+class PluginLoadDetailWidget(QtWidgets.QTextEdit):
+    def __init__(self, filepath: str, traceback_txt: str, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
         self.setReadOnly(True)
-        self.setHtml(text)
+        # 'insertText' is literal: no html parsing, nothing to escape
+        bold = QtGui.QTextCharFormat()
+        bold.setFontWeight(QtGui.QFont.Bold)
+        regular = QtGui.QTextCharFormat()
+        mono = QtGui.QTextCharFormat()
+        mono.setFontFixedPitch(True)
+        mono.setFontFamilies(["Noto Sans Mono"])
+        cursor = QtGui.QTextCursor(self.document())
+        cursor.insertText("Filepath:\n", bold)
+        cursor.insertText(f"{filepath}\n\n", regular)
+        cursor.insertText("Traceback:\n", bold)
+        cursor.insertText(traceback_txt.rstrip("\n"), mono)
         self.setTextInteractionFlags(QtCore.Qt.TextBrowserInteraction)
         self.setWordWrapMode(
             QtGui.QTextOption.WrapAtWordBoundaryOrAnywhere
@@ -189,6 +200,7 @@ class PluginLoadReportWidget(QtWidgets.QWidget):
         view.setModel(model)
 
         layout = QtWidgets.QHBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(view, 1)
 
@@ -235,14 +247,9 @@ class PluginLoadReportWidget(QtWidgets.QWidget):
         if filepath in self._widgets_by_filepath:
             return
 
-        traceback_txt = index.data(TRACEBACK_ROLE).replace("\n", "<br/>")
-        detail_text = (
-            "<b>Filepath:</b><br/>"
-            f"{filepath}<br/><br/>"
-            "<b>Traceback:</b><br/>"
-            f"{traceback_txt}"
+        widget = PluginLoadDetailWidget(
+            filepath, index.data(TRACEBACK_ROLE), self
         )
-        widget = DetailWidget(detail_text, self)
         self._view.setIndexWidget(index, widget)
         self._widgets_by_filepath[filepath] = (widget, index)
 
@@ -895,8 +902,10 @@ class DetailsWidget(QtWidgets.QWidget):
         timestamp_label = QtWidgets.QLabel("Show timestamps", header_widget)
 
         header_layout = QtWidgets.QHBoxLayout(header_widget)
+        header_layout.setSpacing(6)
         header_layout.setContentsMargins(5, 5, 5, 5)
         search_layout = QtWidgets.QHBoxLayout()
+        search_layout.setContentsMargins(0, 0, 0, 0)
         search_layout.setSpacing(2)
         search_layout.addWidget(search_mode_btn, 0)
         search_layout.addWidget(search_field, 1)
@@ -1499,6 +1508,8 @@ class PluginDetailsWidget(QtWidgets.QWidget):
         plugin_time_widget.setText(time_label)
 
         content_layout = QtWidgets.QGridLayout(content_widget)
+        content_layout.setHorizontalSpacing(6)
+        content_layout.setVerticalSpacing(6)
         content_layout.setContentsMargins(8, 8, 8, 8)
         content_layout.setColumnStretch(0, 0)
         content_layout.setColumnStretch(1, 1)
@@ -1529,6 +1540,7 @@ class PluginDetailsWidget(QtWidgets.QWidget):
             row += 1
 
         main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.setSpacing(6)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.addWidget(content_widget, 0)
 
@@ -1557,12 +1569,14 @@ class PluginsDetailsWidget(QtWidgets.QWidget):
         content_layout.setSpacing(10)
 
         scroll_content_layout = QtWidgets.QVBoxLayout(scroll_content_widget)
+        scroll_content_layout.setSpacing(6)
         scroll_content_layout.setContentsMargins(0, 0, 0, 0)
         scroll_content_layout.addWidget(empty_label, 0)
         scroll_content_layout.addWidget(content_widget, 0)
         scroll_content_layout.addStretch(1)
 
         main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.setSpacing(6)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.addWidget(scroll_area, 1)
 
@@ -1688,6 +1702,8 @@ class DetailsPopup(QtWidgets.QDialog):
         super().__init__(parent)
         self.setWindowTitle("Report Details")
         layout = QtWidgets.QHBoxLayout(self)
+        layout.setContentsMargins(11, 11, 11, 11)
+        layout.setSpacing(6)
 
         self._center_widget = center_widget
         self._first_show = True
@@ -1729,6 +1745,7 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
         )
 
         removed_instances_layout = QtWidgets.QHBoxLayout()
+        removed_instances_layout.setSpacing(6)
         removed_instances_layout.setContentsMargins(0, 0, 0, 0)
         removed_instances_layout.addWidget(removed_instances_check, 0)
         removed_instances_layout.addWidget(removed_instances_label, 1)
@@ -1752,6 +1769,7 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
         skipped_plugins_label = QtWidgets.QLabel("Hide skipped plugins", self)
 
         skipped_plugins_layout = QtWidgets.QHBoxLayout()
+        skipped_plugins_layout.setSpacing(6)
         skipped_plugins_layout.setContentsMargins(0, 0, 0, 0)
         skipped_plugins_layout.addWidget(skipped_plugins_check, 0)
         skipped_plugins_layout.addWidget(skipped_plugins_label, 1)
@@ -1785,11 +1803,13 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
         details_popup_btn.setToolTip("Pop Out")
 
         btns_layout = QtWidgets.QHBoxLayout(btns_widget)
+        btns_layout.setSpacing(6)
         btns_layout.setContentsMargins(0, 0, 0, 0)
         btns_layout.addStretch(1)
         btns_layout.addWidget(details_popup_btn, 0)
 
         details_layout = QtWidgets.QVBoxLayout(details_widget)
+        details_layout.setSpacing(6)
         details_layout.setContentsMargins(0, 0, 0, 0)
         details_layout.addWidget(details_tab_widget, 1)
         details_layout.addWidget(btns_widget, 0)
@@ -1811,12 +1831,14 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
 
         instances_widget = QtWidgets.QWidget(self)
         instances_layout = QtWidgets.QVBoxLayout(instances_widget)
+        instances_layout.setSpacing(6)
         instances_layout.setContentsMargins(0, 0, 0, 0)
         instances_layout.addLayout(removed_instances_layout, 0)
         instances_layout.addWidget(instances_view, 1)
 
         plugins_widget = QtWidgets.QWidget(self)
         plugins_layout = QtWidgets.QVBoxLayout(plugins_widget)
+        plugins_layout.setSpacing(6)
         plugins_layout.setContentsMargins(0, 0, 0, 0)
         plugins_layout.addLayout(skipped_plugins_layout, 0)
         plugins_layout.addWidget(plugins_view, 1)
@@ -1829,6 +1851,7 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
         splitter.setStretchFactor(2, 1)
 
         layout = QtWidgets.QHBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(splitter, 1)
 
