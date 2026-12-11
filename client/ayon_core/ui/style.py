@@ -221,13 +221,16 @@ class AYONStyle(QCommonStyle):
             widget.setAttribute(
                 Qt.WidgetAttribute.WA_TranslucentBackground, True
             )
-            # Add NoDropShadowWindowHint only once to avoid reinitialization of
-            # the window
+            # Windows draws the rounded corners transparent only for
+            #   frameless windows, otherwise they are black.
+            # Add flags only once to avoid reinitialization of the window
+            menu_flags = (
+                Qt.WindowType.FramelessWindowHint
+                | Qt.WindowType.NoDropShadowWindowHint
+            )
             flags = widget.windowFlags()
-            if not (flags & Qt.WindowType.NoDropShadowWindowHint):
-                widget.setWindowFlags(
-                    flags | Qt.WindowType.NoDropShadowWindowHint
-                )
+            if (flags & menu_flags) != menu_flags:
+                widget.setWindowFlags(flags | menu_flags)
 
             # make icons visible in menus (MacOS)
             def _setup_actions(menu):

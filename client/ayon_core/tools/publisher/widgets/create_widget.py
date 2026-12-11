@@ -116,6 +116,11 @@ class CreatorShortDescWidget(QtWidgets.QWidget):
 
 
 class CreatorsProxyModel(QtCore.QSortFilterProxyModel):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        self.setSortCaseSensitivity(QtCore.Qt.CaseInsensitive)
+
     def lessThan(self, left, right):
         l_show_order = left.data(CREATOR_SORT_ROLE)
         r_show_order = right.data(CREATOR_SORT_ROLE)
@@ -419,9 +424,8 @@ class CreateWidget(QtWidgets.QWidget):
         #   data
         self._refresh_creators()
 
-        folder_id = self._controller.get_folder_id_from_path(folder_path)
         self._context_widget.update_current_context_btn()
-        self._context_widget.set_selected_context(folder_id, task_name)
+        self._context_widget.set_selected_context(folder_path, task_name)
 
         self._invalidate_prereq_deffered()
 

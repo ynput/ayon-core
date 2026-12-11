@@ -1176,7 +1176,8 @@ class AbstractWorkfilesFrontend(AbstractWorkfilesCommon):
         """Action to copy published workfile representation to workarea.
 
         Triggers 'copy_representation.started' event on start and
-        'copy_representation.finished' event with '{"failed": bool}'.
+        'copy_representation.finished' event with '{"failed": bool,
+            "error_message": Optional[str]}'.
 
         Args:
             representation_id (str): Representation id.
