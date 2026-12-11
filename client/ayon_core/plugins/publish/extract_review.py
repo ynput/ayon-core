@@ -580,6 +580,8 @@ class ExtractReview(pyblish.api.InstancePlugin):
                     frame_end = max(collection.indexes)
                     temp_data.frame_start = frame_start
                     temp_data.frame_end = frame_end
+                    temp_data.output_frame_start = frame_start
+                    temp_data.output_frame_end = frame_end
 
             temp_data.filled_files = new_frame_files
 
@@ -887,7 +889,7 @@ class ExtractReview(pyblish.api.InstancePlugin):
                     "-to", "{:0.10f}".format(duration_seconds)
                 ])
 
-        if temp_data.output_is_sequence and not explicit_input_paths:
+        if temp_data.output_is_sequence:
             # Set start frame of output sequence (just frame in filename)
             # - this is definition of an output
             ffmpeg_output_args.extend([
