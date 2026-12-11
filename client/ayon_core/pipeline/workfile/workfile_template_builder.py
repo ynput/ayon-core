@@ -2433,7 +2433,12 @@ class PlaceholderCreateMixin(object):
                 active=active
             )
 
-        except:  # noqa: E722
+        except Exception:
+            self.log.warning(
+                f"Placeholder {placeholder.scene_identifier}: Failed to"
+                f" create '{product_name}' with {creator_name}",
+                exc_info=True
+            )
             failed = True
             self.create_failed(placeholder, creator_data)
 
