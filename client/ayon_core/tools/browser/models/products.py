@@ -10,6 +10,7 @@ from ayon_api.operations import OperationsSession
 
 from ayon_core.lib import NestedCacheItem
 from ayon_core.lib.icon_definitions import AwesomeFontIcon
+from ayon_core.pipeline.colorspace import get_representation_colorspace
 from ayon_core.style import get_default_entity_icon_color
 from ayon_core.tools.browser.abstract import ProductGroupsInfo, RepreItem
 
@@ -394,7 +395,7 @@ class ProductsModel:
         representations = list(ayon_api.get_representations(
             project_name,
             version_ids=version_ids,
-            fields={"id", "name", "versionId"}
+            fields={"id", "name", "versionId", "data"}
         ))
         if not representations:
             return repre_items_by_version_id
@@ -415,12 +416,18 @@ class ProductsModel:
             if product_item is None:
                 continue
             repre_id = representation["id"]
+            colorspace = get_representation_colorspace(representation)
             repre_item = RepreItem(
                 repre_id,
                 representation["name"],
                 repre_icon,
                 product_item.product_name,
                 product_item.folder_label,
+                colorspace=colorspace.label if colorspace else None,
+                ocio_config=(
+                    colorspace.config_template or colorspace.config_path
+                    if colorspace else None
+                ),
             )
             repre_items_by_version_id[version_id][repre_id] = repre_item
         return repre_items_by_version_id
