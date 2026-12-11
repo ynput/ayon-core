@@ -71,6 +71,7 @@ class QScrollAreaVariants(Enum):
 class QFrameVariants(Enum):
     Default = "default"
     Low = "low"
+    Low_Raised = "low-raised"
     Low_Square = "low-square"
     Low_Framed = "low-framed"
     Low_Framed_Thin = "low-framed-thin"

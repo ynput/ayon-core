@@ -658,6 +658,9 @@
                 "low": {
                     "background-color": "--md-sys-color-surface-container-low-dark"
                 },
+                "low-raised": {
+                    "background-color": "--color-table-row-high"
+                },
                 "low-square": {
                     "background-color": "--md-sys-color-surface-container-low-dark",
                     "border-radius": 0
