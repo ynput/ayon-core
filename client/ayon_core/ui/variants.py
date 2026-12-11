@@ -77,6 +77,7 @@ class QFrameVariants(Enum):
     Low_Table_Editor = "low-table-editor"
     High = "high"
     High_Dark = "high-dark"
+    Separator = "separator"
     Tag = "tag"
     Item_View = "item-view"
     Criterion = "criterion"
