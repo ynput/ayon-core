@@ -468,9 +468,13 @@ class ModifiedBurnins(ffmpeg_burnins.Burnins):
         if frame_end is None:
             frame_end = options["frame_end"]
 
-        fps = options.get("fps")
-        if not fps:
-            fps = self.frame_rate
+        fps = self.frame_rate
+        # ffmpeg shifts timestamps so the earliest stream starts at 0
+        format_data = self.ffprobe_data.get("format") or {}
+        start_offset = (
+            float(self._video_stream.get("start_time") or 0.0)
+            - float(format_data.get("start_time") or 0.0)
+        )
 
         text_for_size = text
         if CURRENT_FRAME_SPLITTER in text:
@@ -535,7 +539,9 @@ class ModifiedBurnins(ffmpeg_burnins.Burnins):
         # Create temp file with instructions for each frame of text
         lines = []
         for frame, value in enumerate(new_listed_keys):
-            seconds = float(frame) / fps
+            # Switch halfway before the frame so rounded frame timestamps
+            #   (e.g. milliseconds in mkv) still hit it
+            seconds = max(start_offset + (frame - 0.5) / fps, 0.0)
             # Escape special character
             new_text = text
             for _key, _value in value.items():
