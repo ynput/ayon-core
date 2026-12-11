@@ -98,7 +98,7 @@ def deprecated(new_destination):
 def _make_temp_json_file():
     """Wrapping function for json temp file
     """
-    temporary_json_file = None
+    temporary_json_filepath = None
     try:
         # Store dumped json to temporary file
         with tempfile.NamedTemporaryFile(
@@ -115,7 +115,10 @@ def _make_temp_json_file():
 
     finally:
         # Remove the temporary json
-        if temporary_json_file is not None:
+        if (
+            temporary_json_filepath is not None
+            and os.path.exists(temporary_json_filepath)
+        ):
             os.remove(temporary_json_filepath)
 
 
