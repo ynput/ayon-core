@@ -5,6 +5,7 @@ from .workfiles import (
     PublishedWorkfileInfo,
 
     OpenWorkfileOptionalData,
+    NewWorkfileOptionalData,
     ListWorkfilesOptionalData,
     ListPublishedWorkfilesOptionalData,
     SaveWorkfileOptionalData,
@@ -12,6 +13,7 @@ from .workfiles import (
     CopyPublishedWorkfileOptionalData,
 
     get_open_workfile_context,
+    get_new_workfile_context,
     get_list_workfiles_context,
     get_list_published_workfiles_context,
     get_save_workfile_context,
@@ -19,6 +21,7 @@ from .workfiles import (
     get_copy_repre_workfile_context,
 
     OpenWorkfileContext,
+    NewWorkfileContext,
     ListWorkfilesContext,
     ListPublishedWorkfilesContext,
     SaveWorkfileContext,
@@ -41,6 +44,7 @@ __all__ = (
     "PublishedWorkfileInfo",
 
     "OpenWorkfileOptionalData",
+    "NewWorkfileOptionalData",
     "ListWorkfilesOptionalData",
     "ListPublishedWorkfilesOptionalData",
     "SaveWorkfileOptionalData",
@@ -48,6 +52,7 @@ __all__ = (
     "CopyPublishedWorkfileOptionalData",
 
     "get_open_workfile_context",
+    "get_new_workfile_context",
     "get_list_workfiles_context",
     "get_list_published_workfiles_context",
     "get_save_workfile_context",
@@ -55,6 +60,7 @@ __all__ = (
     "get_copy_repre_workfile_context",
 
     "OpenWorkfileContext",
+    "NewWorkfileContext",
     "ListWorkfilesContext",
     "ListPublishedWorkfilesContext",
     "SaveWorkfileContext",

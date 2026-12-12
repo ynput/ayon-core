@@ -1,13 +1,15 @@
 """Tests of workfile actions api."""
 from __future__ import annotations
 
+import os
 import sys
 from unittest import mock
 
 import pytest
 
 from ayon_core.addon import IPluginPaths
-from ayon_core.host import IWorkfileHost
+from ayon_core.host import ContextChangeReason, HostBase, IWorkfileHost
+from ayon_core.host.interfaces import NewWorkfileOptionalData
 from ayon_core.pipeline.actions import (
     WorkfileAreaType,
     WorkfileActionItem,
@@ -95,6 +97,7 @@ def _create_host():
     host = mock.MagicMock(spec=IWorkfileHost)
     host.name = "testhost"
     host.get_current_project_name.return_value = "test_project"
+    host.supports_new_workfile = False
     return host
 
 
@@ -382,6 +385,162 @@ def test_set_context(tmp_path):
     args, kwargs = host.set_current_context.call_args
     assert args == (folder_entity, task_entity)
     assert kwargs["project_entity"] == {"name": "test_project"}
+    assert result.success is True
+    assert result.refresh is True
+    assert "Compositing" in result.message
+
+
+def test_create_new_workfile_with_context(monkeypatch):
+    class _Host(HostBase, IWorkfileHost):
+        name = "testhost"
+
+        def get_current_project_name(self):
+            return "test_project"
+
+        def save_workfile(self, dst_path=None):
+            pass
+
+        def open_workfile(self, filepath):
+            pass
+
+        def get_current_workfile(self):
+            return None
+
+    class _NewWorkfileHost(_Host):
+        supports_new_workfile = True
+
+        def __init__(self):
+            super().__init__()
+            self.calls = []
+
+        def set_current_context(self, folder_entity, task_entity, **kwargs):
+            self.calls.append(
+                ("context", kwargs["reason"], os.environ["AYON_WORKDIR"])
+            )
+
+        def create_new_workfile(self, new_workfile_context):
+            self.calls.append(("new", new_workfile_context))
+
+    folder_entity = {"id": "folder-1", "path": "/shots/sh020"}
+    task_entity = {"id": "task-1", "folderId": "folder-1", "name": "comp"}
+    prepared_data = NewWorkfileOptionalData(
+        project_entity={"name": "test_project"},
+        anatomy=mock.Mock(),
+        project_settings={},
+    )
+    monkeypatch.delenv("AYON_WORKDIR", raising=False)
+    get_workdir = mock.Mock(return_value="/work/sh020/comp")
+    monkeypatch.setattr(
+        "ayon_core.pipeline.workfile.path_resolving.get_workdir",
+        get_workdir,
+    )
+
+    # Not supported unless the integration says so
+    with pytest.raises(NotImplementedError):
+        _Host().create_new_workfile_with_context(
+            folder_entity, task_entity, prepared_data=prepared_data
+        )
+
+    # Context is changed first by default, the host gets the new context
+    host = _NewWorkfileHost()
+    host.create_new_workfile_with_context(
+        folder_entity, task_entity, prepared_data=prepared_data
+    )
+    assert [call[0] for call in host.calls] == ["context", "new"]
+    assert host.calls[0][1:] == (
+        ContextChangeReason.workfile_new, "/work/sh020/comp"
+    )
+    get_workdir.assert_called_once_with(
+        prepared_data.project_entity,
+        folder_entity,
+        task_entity,
+        "testhost",
+        anatomy=prepared_data.anatomy,
+        project_settings=prepared_data.project_settings,
+    )
+    new_workfile_context = host.calls[1][1]
+    assert new_workfile_context.folder_entity is folder_entity
+    assert new_workfile_context.task_entity is task_entity
+    assert new_workfile_context.project_entity == {"name": "test_project"}
+    assert new_workfile_context.workdir == "/work/sh020/comp"
+
+    # Hosts storing context in the workfile get the context after
+    host = _NewWorkfileHost()
+    host.change_context_before_workfile_open = False
+    host.create_new_workfile_with_context(
+        folder_entity, task_entity, prepared_data=prepared_data
+    )
+    assert [call[0] for call in host.calls] == ["new", "context"]
+
+    # Prepared workdir is used as is
+    get_workdir.reset_mock()
+    prepared_data.workdir = "/custom/workdir"
+    host = _NewWorkfileHost()
+    host.create_new_workfile_with_context(
+        folder_entity, task_entity, prepared_data=prepared_data
+    )
+    get_workdir.assert_not_called()
+    assert host.calls[1][1].workdir == "/custom/workdir"
+    assert os.environ["AYON_WORKDIR"] == "/custom/workdir"
+
+
+def test_new_workfile(tmp_path):
+    identifier = "core.new-workfile"
+    host = _create_host()
+    host.supports_new_workfile = True
+    host.workfile_has_unsaved_changes.return_value = False
+    folder_entity = {"id": "folder-1", "path": "/shots/sh020"}
+    task_entity = {
+        "id": "task-1", "folderId": "folder-1", "name": "comp",
+        "label": "Compositing",
+    }
+
+    def _selection(**kwargs):
+        return _create_selection(
+            folder_entity=folder_entity,
+            task_entity=task_entity,
+            project_entity={"name": "test_project"},
+            project_anatomy=mock.Mock(),
+            **kwargs
+        )
+
+    context = _create_context(tmp_path, host=host)
+
+    def _is_available(selection):
+        return any(
+            item.identifier == identifier
+            for item in context.get_action_items(selection)
+        )
+
+    # Enabled by default, available for a task if the host supports it
+    assert _is_available(_selection())
+    assert _is_available(_selection(filepath="/work/file_v001.ma"))
+    assert not _is_available(_selection(task_id=None))
+    assert not _is_available(_selection(project_settings={
+        "core": {
+            "workfile_actions": {"NewWorkfileAction": {"enabled": False}}
+        },
+    }))
+    host.supports_new_workfile = False
+    assert not _is_available(_selection())
+    host.supports_new_workfile = True
+
+    # Unsaved changes: a user is asked first and nothing happens yet
+    host.workfile_has_unsaved_changes.return_value = True
+    result = context.execute_action(identifier, _selection(), None, {})
+    assert result.show_save_changes_form is True
+    host.create_new_workfile_with_context.assert_not_called()
+
+    result = context.execute_action(
+        identifier,
+        _selection(),
+        None,
+        {workfile_actions.SAVE_CHANGES_FORM_KEY: False},
+    )
+    host.save_workfile.assert_not_called()
+    args, kwargs = host.create_new_workfile_with_context.call_args
+    assert args == (folder_entity, task_entity)
+    assert kwargs["prepared_data"].project_entity == {"name": "test_project"}
     assert result.success is True
     assert result.refresh is True
     assert "Compositing" in result.message

@@ -6,3 +6,4 @@ class ContextChangeReason(StrEnum):
     undefined = "undefined"
     workfile_open = "workfile.opened"
     workfile_save = "workfile.saved"
+    workfile_new = "workfile.created"
