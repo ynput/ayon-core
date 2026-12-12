@@ -53,6 +53,9 @@ class _Controller:
             for idx, name in enumerate(UNSORTED_NAMES, 1)
         ]
 
+    def get_published_version_items(self, folder_id, rootless_paths):
+        return {}
+
 
 def _proxy_values(proxy_model, column: int = 0) -> list:
     return [

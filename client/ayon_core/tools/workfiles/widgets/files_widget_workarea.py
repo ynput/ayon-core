@@ -7,11 +7,16 @@ from ayon_core.style import (
     get_default_entity_icon_color,
     get_disabled_entity_icon_color,
 )
+from ayon_core.tools.utils.published_versions_popup import (
+    PublishedVersionsPopup,
+)
 from ayon_core.ui.components import AYContainer, AYMenu, AYTreeView
+from ayon_core.ui.components.task_queue import AsyncTask, get_task_queue
 from ayon_core.ui.style_types import get_ayon_style
 
 from .utils import (
     USERNAME_ROLE,
+    PUBLISHED_VERSIONS_ROLE,
     NaturalSortProxyModel,
     WorkfilesDelegate,
     create_avatar_cache,
@@ -75,6 +80,8 @@ class WorkAreaFilesModel(QtGui.QStandardItemModel):
         self._published_mode = False
         self._selected_folder_id = None
         self._selected_task_name = None
+        self._published_versions_refresh_id = 0
+        self._context_id = f"workfiles_workarea_model_{id(self)}"
 
         self._add_missing_context_item()
 
@@ -177,6 +184,46 @@ class WorkAreaFilesModel(QtGui.QStandardItemModel):
             self._fill_items_impl()
         finally:
             self.refreshed.emit()
+        self._refresh_published_versions()
+
+    def _refresh_published_versions(self):
+        self._published_versions_refresh_id += 1
+        refresh_id = self._published_versions_refresh_id
+        task_queue = get_task_queue()
+        # Drop pending fetch of previous items
+        task_queue.clear_context_tasks(self._context_id)
+        folder_id = self._selected_folder_id
+        rootless_paths = [
+            item.data(ROOTLESS_PATH_ROLE)
+            for item in self._items_by_filename.values()
+            if item.data(ROOTLESS_PATH_ROLE)
+        ]
+        if not rootless_paths:
+            return
+        task_queue.enqueue(AsyncTask(
+            name="fetch_workfiles_published_versions",
+            function=lambda: self._controller.get_published_version_items(
+                folder_id, rootless_paths
+            ),
+            callback=lambda result: self._on_published_versions_fetched(
+                refresh_id, result
+            ),
+            context_id=self._context_id,
+            cancellable=True,
+        ))
+
+    def _on_published_versions_fetched(self, refresh_id, result):
+        # Items changed meanwhile, or fetching failed
+        if (
+            refresh_id != self._published_versions_refresh_id
+            or result is None
+        ):
+            return
+        for item in self._items_by_filename.values():
+            item.setData(
+                result.get(item.data(ROOTLESS_PATH_ROLE)),
+                PUBLISHED_VERSIONS_ROLE,
+            )
 
     def _fill_items_impl(self):
         folder_id = self._selected_folder_id
@@ -225,6 +272,8 @@ class WorkAreaFilesModel(QtGui.QStandardItemModel):
                 file_item.workfile_entity_id, WORKFILE_ENTITY_ID_ROLE
             )
             item.setData(file_item.filepath, FILEPATH_ROLE)
+            if item.data(ROOTLESS_PATH_ROLE) != file_item.rootless_path:
+                item.setData(None, PUBLISHED_VERSIONS_ROLE)
             item.setData(file_item.rootless_path, ROOTLESS_PATH_ROLE)
             item.setData(file_item.file_modified, DATE_MODIFIED_ROLE)
             item.setData(user_label, AUTHOR_ROLE)
@@ -314,10 +363,14 @@ class WorkAreaFilesWidget(AYContainer):
 
         view.setModel(proxy_model)
 
+        avatar_cache = create_avatar_cache(view)
         work_files_delegate = WorkfilesDelegate(
-            create_avatar_cache(view),
+            avatar_cache,
             parent=view,
-            style_model=get_ayon_style().model
+            style_model=get_ayon_style().model,
+            published_versions_popup=PublishedVersionsPopup(
+                avatar_cache, self._get_version_thumbnail_paths, view
+            ),
         )
         view.setItemDelegate(work_files_delegate)
 
@@ -367,6 +420,14 @@ class WorkAreaFilesWidget(AYContainer):
         """
 
         self._proxy_model.setFilterFixedString(text_filter)
+
+    def _get_version_thumbnail_paths(self, version_ids):
+        return self._controller.get_thumbnail_paths(
+            self._controller.get_current_project_name(),
+            "version",
+            version_ids,
+            use_server_fallback=False,
+        )
 
     def _get_selected_info(self):
         selection_model = self._view.selectionModel()
