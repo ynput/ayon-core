@@ -54,7 +54,6 @@ class ConsoleInterpreterWindow(QtWidgets.QWidget):
 
         output_widget = OutputTextWidget(self)
         output_widget.setObjectName("PythonInterpreterOutput")
-        output_widget.setLineWrapMode(QtWidgets.QTextEdit.NoWrap)
         output_widget.setTextInteractionFlags(QtCore.Qt.TextBrowserInteraction)
 
         tab_widget = QtWidgets.QTabWidget(self)

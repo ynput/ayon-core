@@ -1036,6 +1036,10 @@ class ProjectPushItemProcess:
             if value:
                 dst_attrib[key] = value
 
+        # Override the source comment only if the user set one
+        if comment := self._item.comment:
+            dst_attrib["comment"] = comment
+
         last_version_entity = ayon_api.get_last_version_by_product_id(
             project_name, product_id
         )

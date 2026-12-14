@@ -79,7 +79,7 @@ class PublisherController(
         "controller.reset.started" - Controller reset started.
         "controller.reset.finished" - Controller reset finished.
         "publish.process.started" - Publishing started. Can be started from
-            paused state.
+            paused state. Data contain 'stop_after_validation'.
         "publish.process.stopped" - Publishing stopped/paused process.
         "publish.process.plugin.changed" - Plugin state has changed.
         "publish.process.instance.changed" - Instance state has changed.
@@ -645,6 +645,9 @@ class PublisherController(
 
     def get_publish_report(self):
         return self._publish_model.get_publish_report()
+
+    def get_publish_instance_icons(self):
+        return self._publish_model.get_publish_instance_icons()
 
     def get_publish_report_data(self) -> dict[str, Any]:
         return self._publish_model.get_publish_report_data()
