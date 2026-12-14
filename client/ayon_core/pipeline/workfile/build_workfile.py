@@ -24,14 +24,11 @@ from ayon_core.lib import (
     Logger,
 )
 from ayon_core.host import AbstractHost
-from ayon_core.pipeline.load import (
-    discover_loader_plugins,
-    IncompatibleLoaderError,
-    load_container,
-)
+from ayon_core.pipeline.load import LoadContext
+from ayon_core.pipeline.load.plugins import LegacyLoadPlugin
 
 if typing.TYPE_CHECKING:
-    from ayon_core.pipeline import LoaderPlugin
+    from ayon_core.pipeline.load import LoadPlugin
 
 
 class BuildWorkfile:
@@ -257,15 +254,13 @@ class BuildWorkfile:
             return loaded_containers
 
         # Prepare available loaders
-        loaders_by_name = {}
-        for loader in discover_loader_plugins():
-            if not loader.enabled:
-                continue
-            loader_name = loader.__name__
-            if loader_name in loaders_by_name:
-                raise KeyError(f"Duplicated loader name {loader_name}!")
-
-            loaders_by_name[loader_name] = loader
+        loaders_by_name = {
+            identifier: plugin
+            for identifier, plugin in (
+                LoadContext(self.get_host()).get_plugins().items()
+            )
+            if plugin.enabled
+        }
 
         # Skip if there are any loaders
         if not loaders_by_name:
@@ -377,7 +372,7 @@ class BuildWorkfile:
 
         Args:
             build_profiles (Dict[str, Any]): Profiles for building workfile.
-            loaders_by_name (Dict[str, LoaderPlugin]): Available loaders
+            loaders_by_name (Dict[str, LoadPlugin]): Available loaders
                 per name.
 
         Returns:
@@ -540,7 +535,7 @@ class BuildWorkfile:
             linked_folder_data (Dict[str, Any]): Prepared data with products,
                 last versions and representations for specific folder.
             build_profiles (Dict[str, Any]): Build profiles.
-            loaders_by_name (Dict[str, LoaderPlugin]): Available loaders
+            loaders_by_name (Dict[str, LoadPlugin]): Available loaders
                 per name.
 
         Returns:
@@ -635,8 +630,8 @@ class BuildWorkfile:
         repres_by_product_id: dict[str, list[dict[str, Any]]],
         products_by_id: dict[str, dict[str, Any]],
         profiles_by_product_id: dict[str, list[dict[str, Any]]],
-        loaders_by_name: dict[str, LoaderPlugin],
-    ) -> list[dict[str, Any]]:
+        loaders_by_name: dict[str, LoadPlugin],
+    ) -> list[Any]:
         """Real load by collected data happens here.
 
         Loading of representations per product happens here. Each product can
@@ -655,11 +650,12 @@ class BuildWorkfile:
                 mapped by their id.
             profiles_by_product_id (dict[str, list[dict[str, Any]]]): Build
                 profiles mapped by product id.
-            loaders_by_name (dict[str, LoaderPlugin]): Available loaders
+            loaders_by_name (dict[str, LoadPlugin]): Available loaders
                 per name.
 
         Returns:
-            List[Dict[str, Any]]: Objects of loaded containers.
+            list[Any]: Return values of legacy loaders and
+                'ContainerItem' objects of load plugins.
         """
 
         loaded_containers = []
@@ -731,27 +727,23 @@ class BuildWorkfile:
                     loader = loaders_by_name.get(loader_name)
                     if not loader:
                         continue
-                    try:
-                        container = load_container(
-                            loader,
-                            repre["id"],
-                            name=product_name
-                        )
-                        loaded_containers.append(container)
+                    item_result = loader.load_context.load_representations(
+                        loader_name, [repre["id"]]
+                    ).items[0]
+                    if item_result.success:
+                        if isinstance(loader, LegacyLoadPlugin):
+                            loaded_containers.append(
+                                item_result.legacy_result
+                            )
+                        else:
+                            loaded_containers.extend(item_result.containers)
                         is_loaded = True
 
-                    except Exception as exc:
-                        if exc == IncompatibleLoaderError:
-                            self.log.info((
-                                "Loader `{}` is not compatible with"
-                                " representation `{}`"
-                            ).format(loader_name, repre["name"]))
-
-                        else:
-                            self.log.error(
-                                "Unexpected error happened during loading",
-                                exc_info=True
-                            )
+                    else:
+                        self.log.info(
+                            f"Loader '{loader_name}' failed to load"
+                            f" '{repre['name']}': {item_result.error}"
+                        )
 
                         msg = "Loading failed."
                         if loader_idx < loaders_last_idx:
