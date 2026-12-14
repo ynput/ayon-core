@@ -30,7 +30,6 @@ FILENAMES_ROLE = QtCore.Qt.UserRole + 4
 DIRPATH_ROLE = QtCore.Qt.UserRole + 5
 IS_DIR_ROLE = QtCore.Qt.UserRole + 6
 IS_SEQUENCE_ROLE = QtCore.Qt.UserRole + 7
-EXT_ROLE = QtCore.Qt.UserRole + 8
 PREVIEW_ROLE = QtCore.Qt.UserRole + 9
 
 
@@ -171,7 +170,7 @@ class DropEmpty(QtWidgets.QWidget):
     def set_extensions(self, extensions):
         if extensions:
             extensions = {
-                ext.replace(".", "")
+                ext.lstrip(".")
                 for ext in extensions
             }
         if extensions == self._allowed_extensions:
@@ -450,7 +449,6 @@ class FilesModel(QtGui.QStandardItemModel):
         item.setData(file_item.filenames, FILENAMES_ROLE)
         item.setData(file_item.directory, DIRPATH_ROLE)
         item.setData(icon_pixmap, ITEM_ICON_ROLE)
-        item.setData(file_item.lower_ext, EXT_ROLE)
         item.setData(file_item.is_dir, IS_DIR_ROLE)
         item.setData(file_item.is_sequence, IS_SEQUENCE_ROLE)
 
@@ -586,11 +584,15 @@ class FilesProxyModel(QtCore.QSortFilterProxyModel):
     def get_allowed_extensions(self):
         return set(self._allowed_extensions or [])
 
+    def _is_allowed_file(self, filename):
+        return filename.lower().endswith(
+            tuple(self._allowed_extensions or ())
+        )
+
     def are_valid_files(self, filepaths):
         for filepath in filepaths:
             if os.path.isfile(filepath):
-                _, ext = os.path.splitext(filepath)
-                if ext.lower() in self._allowed_extensions:
+                if self._is_allowed_file(filepath):
                     return True
 
             elif self._allow_folders:
@@ -601,8 +603,7 @@ class FilesProxyModel(QtCore.QSortFilterProxyModel):
         filtered_paths = []
         for filepath in filepaths:
             if os.path.isfile(filepath):
-                _, ext = os.path.splitext(filepath)
-                if ext.lower() in self._allowed_extensions:
+                if self._is_allowed_file(filepath):
                     filtered_paths.append(filepath)
 
             elif self._allow_folders:
@@ -625,13 +626,8 @@ class FilesProxyModel(QtCore.QSortFilterProxyModel):
                 return False
             return True
 
-        # Check if there are any allowed extensions
-        if self._allowed_extensions is None:
-            return False
-
-        if index.data(EXT_ROLE) not in self._allowed_extensions:
-            return False
-        return True
+        filenames = index.data(FILENAMES_ROLE)
+        return bool(filenames) and self._is_allowed_file(filenames[0])
 
     def lessThan(self, left, right):
         left_comparison = left.data(DIRPATH_ROLE)

@@ -2,23 +2,10 @@ from pydantic import validator
 from ayon_server.settings import (
     BaseSettingsModel,
     SettingsField,
-    normalize_name,
     ensure_unique_names,
     task_types_enum,
     anatomy_template_items_enum
 )
-
-
-class ProductTypeSmartSelectModel(BaseSettingsModel):
-    _layout = "expanded"
-    name: str = SettingsField("", title="Product type")
-    task_names: list[str] = SettingsField(
-        default_factory=list, title="Task names"
-    )
-
-    @validator("name")
-    def normalize_value(cls, value):
-        return normalize_name(value)
 
 
 class ProductNameProfile(BaseSettingsModel):
@@ -75,13 +62,6 @@ class FilterCreatorProfile(BaseSettingsModel):
 
 
 class CreatorToolModel(BaseSettingsModel):
-    # TODO this was dynamic dictionary '{name: task_names}'
-    product_types_smart_select: list[ProductTypeSmartSelectModel] = (
-        SettingsField(
-            default_factory=list,
-            title="Create Smart Select"
-        )
-    )
     # TODO: change to False in next releases
     use_legacy_product_names_for_renders: bool = SettingsField(
         True,
@@ -105,11 +85,6 @@ class CreatorToolModel(BaseSettingsModel):
             " profile matches the context."
         ),
     )
-
-    @validator("product_types_smart_select")
-    def validate_unique_name(cls, value):
-        ensure_unique_names(value)
-        return value
 
 
 class WorkfileTemplateProfile(BaseSettingsModel):
@@ -633,40 +608,6 @@ DEFAULT_TOOLS_VALUES = {
         "version_up_current_workfile": False
     },
     "creator": {
-        "product_types_smart_select": [
-            {
-                "name": "Render",
-                "task_names": [
-                    "light",
-                    "render"
-                ]
-            },
-            {
-                "name": "Model",
-                "task_names": [
-                    "model"
-                ]
-            },
-            {
-                "name": "Layout",
-                "task_names": [
-                    "layout"
-                ]
-            },
-            {
-                "name": "Look",
-                "task_names": [
-                    "look"
-                ]
-            },
-            {
-                "name": "Rig",
-                "task_names": [
-                    "rigging",
-                    "rig"
-                ]
-            }
-        ],
         "product_name_profiles": [
             {
                 "product_base_types": [],
