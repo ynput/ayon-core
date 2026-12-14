@@ -669,3 +669,84 @@ def test_switch_to_incompatible_representation_fails(load_context_factory):
     )
 
     assert "can't load" in result.items[0].error
+
+
+class OptionsPlugin(BatchLoadPlugin):
+    """Batch plugin with an option."""
+
+    def get_options(self, contexts):
+        from ayon_core.lib.attribute_definitions import NumberDef
+
+        return [NumberDef("count", default=1)]
+
+    def load_batch(self, items):
+        self.options = [item.options for item in items]
+        return super().load_batch(items)
+
+
+def _make_selection(contexts, selected_type="representation"):
+    from ayon_core.pipeline.actions import (
+        LoaderActionSelection,
+        SelectionEntitiesCache,
+    )
+
+    def by_id(entities):
+        return {entity["id"]: entity for entity in entities}
+
+    for context in contexts:
+        context.representation_entity["versionId"] = (
+            context.version_entity["id"]
+        )
+        context.version_entity["productId"] = context.product_entity["id"]
+        context.product_entity["folderId"] = context.folder_entity["id"]
+
+    cache = SelectionEntitiesCache(
+        PROJECT_NAME,
+        project_entity=contexts[0].project_entity,
+        folders_by_id=by_id(c.folder_entity for c in contexts),
+        products_by_id=by_id(c.product_entity for c in contexts),
+        versions_by_id=by_id(c.version_entity for c in contexts),
+        representations_by_id=by_id(
+            c.representation_entity for c in contexts
+        ),
+    )
+    selected_ids = {c.representation_id for c in contexts}
+    return LoaderActionSelection(
+        PROJECT_NAME, selected_ids, selected_type, entities_cache=cache
+    )
+
+
+def test_default_loader_action_loads_whole_selection(load_context_factory):
+    from ayon_core.pipeline.actions import LoaderActionTriggerInfo
+    from ayon_core.plugins.loader.load_plugins import LoadPluginsAction
+
+    load_context = load_context_factory([OptionsPlugin], [LegacyAbcLoader])
+    actions_context = SimpleNamespace(get_host=lambda: load_context.host)
+    action = LoadPluginsAction(actions_context)
+    action._load_context = load_context
+    contexts = [make_context() for _ in range(3)]
+    selection = _make_selection(contexts)
+
+    items = action.get_action_items(selection)
+
+    # Legacy loaders are listed by the loader tool itself
+    assert [item.label for item in items] == ["OptionsPlugin (abc)"]
+    item = items[0]
+    assert item.alternative_launch_items[0].identifier == "options"
+
+    form_result = action.execute_action(
+        selection,
+        item.data,
+        {},
+        LoaderActionTriggerInfo(alternative_identifier="options"),
+    )
+    assert form_result.form.fields[0].key == "count"
+
+    result = action.execute_action(
+        selection, item.data, {"count": 4}, LoaderActionTriggerInfo()
+    )
+
+    plugin = load_context.get_plugin("OptionsPlugin")
+    assert result.success
+    assert plugin.batches == [3]
+    assert plugin.options == [{"count": 4}] * 3
