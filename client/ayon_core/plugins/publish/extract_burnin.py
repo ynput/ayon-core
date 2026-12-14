@@ -255,7 +255,7 @@ class ExtractBurnin(publish.Extractor):
                     src_filepaths,
                     new_staging_dir,
                     review_layers=review_layers,
-                    log=self.log,
+                    logger=self.log,
                 )
 
             # Add anatomy keys to burnin_data.
@@ -264,10 +264,6 @@ class ExtractBurnin(publish.Extractor):
 
             custom_data = copy.deepcopy(
                 instance.data.get("customData") or {}
-            )
-            # Backwards compatibility (since 2022/04/07)
-            custom_data.update(
-                instance.data.get("custom_burnin_data") or {}
             )
 
             # Add context data burnin_data.
