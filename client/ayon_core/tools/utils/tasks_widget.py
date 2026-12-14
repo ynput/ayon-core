@@ -391,8 +391,7 @@ class TasksQtModel(QtGui.QStandardItemModel):
 
         self._fill_data_from_thread(thread)
 
-        root_item = self.invisibleRootItem()
-        self._has_content = root_item.rowCount() > 0
+        self._has_content = bool(self._items_by_name)
         self._current_refresh_thread = None
         self._is_refreshing = False
         self.refreshed.emit()
@@ -565,6 +564,15 @@ class TasksWidget(QtWidgets.QWidget):
         trigger query from server, that's based on controller's cache.
         """
         self._tasks_model.refresh()
+
+    @property
+    def has_content(self):
+        """Has at least one task.
+
+        Returns:
+            bool: True if model has at least one task.
+        """
+        return self._tasks_model.has_content
 
     def get_selected_task_info(self):
         """Get selected task info.
