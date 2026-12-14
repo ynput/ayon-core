@@ -26,7 +26,7 @@ from ayon_core.tools.common_models import (
     ProductTypeIconMapping,
     UsersModel,
     WSEventsModel,
-    ViewPreferencesModel,
+    PreferencesModel,
 )
 
 from .abstract import (
@@ -146,9 +146,7 @@ class LoaderController(BackendLoaderController, FrontendLoaderController):
         self._settings_model = SettingsModel()
         self._ws_events_model = WSEventsModel(self)
         self._local_preferences = LocalPreferences("io.ynput.core.loader")
-        self._view_preferences_model = ViewPreferencesModel(
-            "io.ynput.core.loader"
-        )
+        self._preferences_model = PreferencesModel()
 
     @property
     def log(self):
@@ -333,15 +331,11 @@ class LoaderController(BackendLoaderController, FrontendLoaderController):
             project_name, entity_type, entity_ids, use_server_fallback
         )
 
-    def get_view_preferences(self, view_name: str) -> dict[str, Any]:
-        return self._view_preferences_model.get_view_preferences(view_name)
+    def get_user_preference(self, key: str) -> Any:
+        return self._preferences_model.get_item("io.ynput.core.loader", key)
 
-    def set_view_preference(
-        self, view_name: str, key: str, value: Any
-    ) -> None:
-        self._view_preferences_model.set_view_preference(
-            view_name, key, value
-        )
+    def set_user_preference(self, key: str, value: Any) -> None:
+        self._preferences_model.set_item("io.ynput.core.loader", key, value)
 
     def get_window_state(self) -> dict[str, Any]:
         return self._local_preferences.get_item("window_state", default={})

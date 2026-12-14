@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import copy
 import threading
 from types import SimpleNamespace
 
 import pytest
-from qtpy import QtCore, QtWidgets
+from qtpy import QtCore, QtGui, QtWidgets, shiboken
 from qtpy.QtTest import QTest
 
 from ayon_core.lib.icon_definitions import MaterialSymbolsIcon
@@ -18,6 +19,7 @@ from ayon_core.tools.utils.folders_widget import (
 )
 from ayon_core.tools.utils.projects_widget import ProjectsWidget
 from ayon_core.tools.utils.tasks_widget import TasksWidget
+from ayon_core.tools.utils.view_preferences import request_user_preference
 from ayon_core.tools.workfiles.widgets.files_widget_workarea import (
     WorkAreaFilesWidget,
 )
@@ -43,12 +45,12 @@ class _Controller:
         self.thumbnail_calls.append(entity_ids)
         return {}
 
-    def get_view_preferences(self, view_name):
+    def get_user_preference(self, key):
         self.release.wait(10)
-        return dict(self.preferences.get(view_name, {}))
+        return copy.deepcopy(self.preferences.get(key))
 
-    def set_view_preference(self, view_name, key, value) -> None:
-        self.stored.append((view_name, key, value))
+    def set_user_preference(self, key, value) -> None:
+        self.stored.append((key, value))
 
 
 class _ProjectsController(_Controller):
@@ -105,6 +107,10 @@ def show_folders_widget(qtbot):
     return _show
 
 
+def _thumbnail_height(painter) -> int:
+    return painter._loader.get_thumbnail_size().height()
+
+
 def _open_menu(view, menus) -> AYMenu:
     view.customContextMenuRequested.emit(QtCore.QPoint(1, 1))
     return menus[-1]
@@ -135,7 +141,7 @@ def test_preferences_are_applied(qtbot, task_queue, show_folders_widget):
     assert view.isColumnHidden(1)
     assert not widget._thumbnails_painter.is_enabled()
     # Thumbnails are as high as rows allow
-    assert widget._thumbnails_painter.get_thumbnail_height() == 44
+    assert _thumbnail_height(widget._thumbnails_painter) == 44
 
 
 def test_thumbnails_wait_for_preferences(
@@ -177,35 +183,58 @@ def test_menu_changes_are_applied_and_stored(
     assert not painter.is_enabled()
     assert view.isColumnHidden(1)
     assert view.itemDelegateForColumn(0).get_row_height() == 48
+    # Only what the user chose is stored
     assert controller.stored == [
-        ("folders", "thumbnails", False),
-        ("folders", "status", False),
-        ("folders", "row_height", 48),
+        ("folders", {"thumbnails": False}),
+        ("folders", {"thumbnails": False, "status": False}),
+        (
+            "folders",
+            {"thumbnails": False, "status": False, "row_height": 48},
+        ),
     ]
 
     menu = _open_menu(view, menus)
     assert not _get_action(menu, "Show thumbnails").isChecked()
     assert _get_action(menu, "Large").isChecked()
     _get_action(menu, "Small").trigger()
-    assert controller.stored[-1] == ("folders", "row_height", None)
+    assert controller.stored[-1][1]["row_height"] is None
     # Height of the style
     assert view.itemDelegateForColumn(0).get_row_height() == 24
-    assert painter.get_thumbnail_height() == 20
+    assert _thumbnail_height(painter) == 20
 
 
-def test_change_before_preferences_received_is_kept(
+def test_menu_waits_for_preferences(
     qtbot, task_queue, menus, show_folders_widget
 ):
-    controller = _Controller({"folders": {"status": True}})
+    controller = _Controller({"folders": {"status": False, "other": 1}})
     controller.release.clear()
     widget = show_folders_widget(controller)
     view = widget._folders_view
 
-    _get_action(_open_menu(view, menus), "Show status").trigger()
+    view.customContextMenuRequested.emit(QtCore.QPoint(1, 1))
+    assert menus == []
+
     controller.release.set()
     qtbot.waitUntil(widget._thumbnails_painter.is_enabled)
+    _get_action(_open_menu(view, menus), "Show thumbnails").trigger()
+    # Values of other versions of the tool are kept
+    assert controller.stored == [
+        ("folders", {"status": False, "other": 1, "thumbnails": False})
+    ]
 
-    assert view.isColumnHidden(1)
+
+def test_invalid_preferences_are_ignored(
+    qtbot, task_queue, show_folders_widget
+):
+    controller = _Controller({
+        "folders": {"thumbnails": "no", "status": 0, "row_height": 1000}
+    })
+    widget = show_folders_widget(controller)
+    view = widget._folders_view
+
+    qtbot.waitUntil(widget._thumbnails_painter.is_enabled)
+    assert not view.isColumnHidden(1)
+    assert view.itemDelegateForColumn(0).get_row_height() == 24
 
 
 def test_tasks_widget_uses_own_preferences(qtbot, task_queue):
@@ -229,69 +258,50 @@ def test_no_menu_without_controller_support(show_folders_widget):
     assert view.contextMenuPolicy() != QtCore.Qt.CustomContextMenu
 
 
-@pytest.fixture
-def received_filters_preferences(monkeypatch):
-    """Preferences the folders filters widgets received."""
-    received = []
-    original = FoldersFiltersWidget._on_preferences_received
-
-    def _on_preferences_received(widget, preferences):
-        original(widget, preferences)
-        received.append(preferences)
-
-    monkeypatch.setattr(
-        FoldersFiltersWidget,
-        "_on_preferences_received",
-        _on_preferences_received,
-    )
-    return received
-
-
-def _show_filters_widget(qtbot, controller) -> FoldersFiltersWidget:
-    widget = FoldersFiltersWidget(None, controller)
+def test_my_tasks_clicked_only_by_user(qtbot):
+    widget = FoldersFiltersWidget(None)
     qtbot.addWidget(widget)
     widget.show()
-    return widget
-
-
-def test_my_tasks_is_remembered(qtbot, task_queue):
-    controller = _Controller({"folders": {"my_tasks": True}})
-    widget = FoldersFiltersWidget(None, controller)
-    qtbot.addWidget(widget)
     changes = []
+    clicks = []
     widget.my_tasks_changed.connect(changes.append)
-    widget.show()
+    widget.my_tasks_clicked.connect(clicks.append)
 
-    qtbot.waitUntil(widget.is_my_tasks_checked)
-    # Tools filter folders on the change, the value is not stored again
-    assert changes == [True]
-    assert controller.stored == []
-
+    # Tools set the stored value
+    widget.set_my_tasks_checked(True)
     qtbot.mouseClick(widget._my_tasks_checkbox, QtCore.Qt.LeftButton)
+
     assert changes == [True, False]
-    assert controller.stored == [("folders", "my_tasks", False)]
+    assert clicks == [False]
 
 
-def test_my_tasks_click_before_preferences_received_is_kept(
-    qtbot, task_queue, received_filters_preferences
-):
-    controller = _Controller({"folders": {"my_tasks": False}})
+class _Receiver(QtCore.QObject):
+    def __init__(self):
+        super().__init__()
+        self.received = []
+
+    def receive(self, value) -> None:
+        self.received.append(value)
+
+
+def test_request_user_preference(qtbot, task_queue):
+    controller = _Controller({"my_tasks": True})
+    receiver = _Receiver()
+    request_user_preference(controller, "my_tasks", receiver.receive)
+    qtbot.waitUntil(lambda: receiver.received == [True])
+
+    # Not called when the receiver was deleted meanwhile
     controller.release.clear()
-    widget = _show_filters_widget(qtbot, controller)
-
-    qtbot.mouseClick(widget._my_tasks_checkbox, QtCore.Qt.LeftButton)
+    deleted = _Receiver()
+    request_user_preference(controller, "my_tasks", deleted.receive)
+    received = deleted.received
+    deleted.deleteLater()
+    qtbot.waitUntil(lambda: not shiboken.isValid(deleted))
+    other = _Receiver()
+    request_user_preference(controller, "my_tasks", other.receive)
     controller.release.set()
-    qtbot.waitUntil(lambda: bool(received_filters_preferences))
-
-    assert widget.is_my_tasks_checked()
-    assert controller.stored == [("folders", "my_tasks", True)]
-
-
-def test_my_tasks_without_controller_support(qtbot):
-    widget = _show_filters_widget(qtbot, _ControllerWithoutPreferences())
-
-    qtbot.mouseClick(widget._my_tasks_checkbox, QtCore.Qt.LeftButton)
-    assert widget.is_my_tasks_checked()
+    qtbot.waitUntil(lambda: other.received == [True])
+    assert received == []
 
 
 class _StateController:
@@ -450,7 +460,9 @@ def test_workfiles_columns(qtbot, task_queue, menus):
     assert not _get_action(menu, "Author").isChecked()
     _get_action(menu, "Date Modified").trigger()
     assert view.isColumnHidden(2)
-    assert controller.stored == [("files", "date_modified", False)]
+    assert controller.stored == [
+        ("files", {"author": False, "date_modified": False})
+    ]
 
     # Right click on a file still selects it for its actions
     controller.emit_event(

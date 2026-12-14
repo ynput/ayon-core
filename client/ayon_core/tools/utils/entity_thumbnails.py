@@ -413,6 +413,7 @@ class EntityThumbnailsPainter(QtCore.QObject):
 
         self._view = view
         self._loader = loader
+        self._default_thumbnail_height = thumbnail_height
         self._entity_id_role = entity_id_role
         self._enabled = loader.is_available()
         self._request_timer = request_timer
@@ -431,14 +432,15 @@ class EntityThumbnailsPainter(QtCore.QObject):
     def is_enabled(self) -> bool:
         return self._enabled
 
-    def get_thumbnail_height(self) -> int:
-        return self._loader.get_thumbnail_size().height()
-
-    def set_thumbnail_height(self, height: int) -> None:
-        """Change height of thumbnails, e.g. when rows are higher."""
-        self._loader.set_thumbnail_size(
-            QtCore.QSize(round(height * self.aspect_ratio), height)
-        )
+    def set_row_height(self, height: Optional[int]) -> None:
+        """Fit thumbnails to rows of this height, 'None' for the default."""
+        thumbnail_height = self._default_thumbnail_height
+        if height is not None:
+            # Space above and below the thumbnail
+            thumbnail_height = height - 4
+        self._loader.set_thumbnail_size(QtCore.QSize(
+            round(thumbnail_height * self.aspect_ratio), thumbnail_height
+        ))
         self._requested = {}
         self._view.viewport().update()
 

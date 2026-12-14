@@ -842,33 +842,27 @@ class FrontendLoaderController(_BaseLoaderController):
         pass
 
     @abstractmethod
-    def get_view_preferences(self, view_name: str) -> dict[str, Any]:
-        """User preferences of how items of a view are shown.
+    def get_user_preference(self, key: str) -> Any:
+        """Preference of the user for the tool, e.g. how a list looks.
 
-        Used by views, e.g. folders view uses 'folders'. Preferences are
-        received from the server on first call, which blocks.
+        Stored on the server, so it follows the user to other machines.
+        Received on first call, which blocks.
 
         Args:
-            view_name (str): Name of the view, e.g. 'folders'.
+            key (str): Key of the preference, e.g. 'folders'.
 
         Returns:
-            dict[str, Any]: Values by name, e.g. '{"thumbnails": False}',
-                empty if the user did not change any.
+            Any: Stored value, 'None' if the user did not store it.
 
         """
         pass
 
     @abstractmethod
-    def set_view_preference(
-        self, view_name: str, key: str, value: Any
-    ) -> None:
-        """Store a user preference of a view.
-
-        Does not wait for the server.
+    def set_user_preference(self, key: str, value: Any) -> None:
+        """Store preference of the user, without waiting for the server.
 
         Args:
-            view_name (str): Name of the view, e.g. 'folders'.
-            key (str): Name of the value, e.g. 'thumbnails'.
+            key (str): Key of the preference, e.g. 'folders'.
             value (Any): JSON serializable value.
 
         """
@@ -876,17 +870,12 @@ class FrontendLoaderController(_BaseLoaderController):
 
     @abstractmethod
     def get_window_state(self) -> dict[str, Any]:
-        """Size and position of the window stored on this machine.
-
-        Returns:
-            dict[str, Any]: State of the window, see 'WindowStateKeeper'.
-
-        """
+        """Geometry of the window and its splitters, on this machine."""
         pass
 
     @abstractmethod
     def set_window_state(self, state: dict[str, Any]) -> None:
-        """Store size and position of the window on this machine.
+        """Store geometry of the window and its splitters on this machine.
 
         Args:
             state (dict[str, Any]): State of the window.

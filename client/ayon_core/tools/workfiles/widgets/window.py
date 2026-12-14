@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Any
 
 from qtpy import QtCore, QtGui, QtWidgets
 
@@ -18,6 +19,7 @@ from ayon_core.tools.utils import (
     ConnectionOverlay,
     WindowStateKeeper,
 )
+from ayon_core.tools.utils.view_preferences import request_user_preference
 from ayon_core.tools.workfiles.abstract import ActionSelectionData
 from ayon_core.tools.workfiles.control import BaseWorkfileController
 from ayon_core.ui.components import (
@@ -99,6 +101,7 @@ class WorkfilesToolWindow(AYContainer):
         self._files_widget = None
 
         self._first_show = True
+        self._my_tasks_clicked = False
         self._controller_refreshed = False
         self._context_to_set = None
         # Host validation should happen only once
@@ -214,7 +217,7 @@ class WorkfilesToolWindow(AYContainer):
         col_widget = QtWidgets.QWidget(parent)
         header_widget = QtWidgets.QWidget(col_widget)
 
-        filters_widget = FoldersFiltersWidget(header_widget, controller)
+        filters_widget = FoldersFiltersWidget(header_widget)
 
         go_to_current_btn = AYButton(
             icon="arrow_downward",
@@ -247,6 +250,7 @@ class WorkfilesToolWindow(AYContainer):
         filters_widget.my_tasks_changed.connect(
             self._on_my_tasks_checkbox_state_changed
         )
+        filters_widget.my_tasks_clicked.connect(self._on_my_tasks_clicked)
         go_to_current_btn.clicked.connect(self._on_go_to_current_clicked)
         refresh_btn.clicked.connect(self._on_refresh_clicked)
 
@@ -348,6 +352,9 @@ class WorkfilesToolWindow(AYContainer):
             self._first_show = False
             self.setStyleSheet(WORKFILE_CSS_PATH.read_text())
             self._window_state.restore()
+            request_user_preference(
+                self._controller, "my_tasks", self._on_my_tasks_preference
+            )
 
     def keyPressEvent(self, event):
         """Custom keyPressEvent.
@@ -586,3 +593,12 @@ class WorkfilesToolWindow(AYContainer):
             task_ids = entity_ids["task_ids"]
         self._folders_widget.set_folder_ids_filter(folder_ids)
         self._tasks_widget.set_task_ids_filter(task_ids)
+
+    def _on_my_tasks_clicked(self, checked: bool) -> None:
+        self._my_tasks_clicked = True
+        self._controller.set_user_preference("my_tasks", checked)
+
+    def _on_my_tasks_preference(self, checked: Any) -> None:
+        # A click before the preference was received wins
+        if isinstance(checked, bool) and not self._my_tasks_clicked:
+            self._filters_widget.set_my_tasks_checked(checked)

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from qtpy import QtWidgets, QtCore
 
 from ayon_core.tools.utils import (
@@ -8,6 +10,7 @@ from ayon_core.tools.utils import (
     TasksWidget,
 )
 from ayon_core.tools.utils.folders_widget import FoldersFiltersWidget
+from ayon_core.tools.utils.view_preferences import request_user_preference
 from ayon_core.ui.components import (
     AYButton,
     AYHBoxLayout,
@@ -104,7 +107,7 @@ class HierarchyPage(QtWidgets.QWidget):
         content_body.setOrientation(QtCore.Qt.Horizontal)
 
         # - filters
-        filters_widget = FoldersFiltersWidget(self, controller)
+        filters_widget = FoldersFiltersWidget(self)
 
         # - Folders widget
         folders_widget = LauncherFoldersWidget(
@@ -142,6 +145,7 @@ class HierarchyPage(QtWidgets.QWidget):
         filters_widget.my_tasks_changed.connect(
             self._on_my_tasks_checkbox_state_changed
         )
+        filters_widget.my_tasks_clicked.connect(self._on_my_tasks_clicked)
         folders_widget.focused_in.connect(self._on_folders_focus)
         tasks_widget.focused_in.connect(self._on_tasks_focus)
         tasks_widget.refreshed.connect(self._on_tasks_refreshed)
@@ -151,6 +155,7 @@ class HierarchyPage(QtWidgets.QWidget):
         )
 
         self._is_visible = False
+        self._my_tasks_clicked = False
         self._controller = controller
 
         self._filters_widget = filters_widget
@@ -163,6 +168,10 @@ class HierarchyPage(QtWidgets.QWidget):
 
         # Post init
         projects_combobox.set_listen_to_selection_change(self._is_visible)
+        # Launcher window is created when it is shown first time
+        request_user_preference(
+            controller, "my_tasks", self._on_my_tasks_preference
+        )
 
     def get_splitter(self) -> QtWidgets.QSplitter:
         """Splitter of folders, tasks and workfiles."""
@@ -221,6 +230,15 @@ class HierarchyPage(QtWidgets.QWidget):
 
         self._folders_widget.set_folder_ids_filter(folder_ids)
         self._tasks_widget.set_task_ids_filter(task_ids)
+
+    def _on_my_tasks_clicked(self, checked: bool) -> None:
+        self._my_tasks_clicked = True
+        self._controller.set_user_preference("my_tasks", checked)
+
+    def _on_my_tasks_preference(self, checked: Any) -> None:
+        # A click before the preference was received wins
+        if isinstance(checked, bool) and not self._my_tasks_clicked:
+            self._filters_widget.set_my_tasks_checked(checked)
 
     def _on_folders_focus(self):
         self._workfiles_page.deselect()

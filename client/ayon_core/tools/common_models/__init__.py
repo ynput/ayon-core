@@ -20,7 +20,7 @@ from .hierarchy import (
     HIERARCHY_MODEL_SENDER,
 )
 from .thumbnails import ThumbnailsModel
-from .preferences import ViewPreferencesModel
+from .preferences import PreferencesModel
 from .selection import HierarchyExpectedSelection
 from .users import UsersModel, UserItem
 from .websocket import WSEventsModel
@@ -49,7 +49,7 @@ __all__ = (
 
     "ThumbnailsModel",
 
-    "ViewPreferencesModel",
+    "PreferencesModel",
 
     "HierarchyExpectedSelection",
 

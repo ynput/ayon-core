@@ -15,7 +15,7 @@ from ayon_core.tools.common_models import (
     WSEventsModel,
     ThumbnailsModel,
     UserItem,
-    ViewPreferencesModel,
+    PreferencesModel,
 )
 
 from .abstract import (
@@ -46,9 +46,7 @@ class BaseLauncherController(
         # Name of the registry the launcher used before, so its file
         #   'tools/launcher.json' is imported on first use.
         self._launcher_preferences = LocalPreferences("launcher")
-        self._view_preferences_model = ViewPreferencesModel(
-            "io.ynput.core.launcher"
-        )
+        self._preferences_model = PreferencesModel()
 
         self._addons_manager = None
 
@@ -140,15 +138,11 @@ class BaseLauncherController(
         value = json.dumps(host_names)
         self._launcher_preferences.set_item("grouped_hosts", value)
 
-    def get_view_preferences(self, view_name: str) -> dict[str, Any]:
-        return self._view_preferences_model.get_view_preferences(view_name)
+    def get_user_preference(self, key: str) -> Any:
+        return self._preferences_model.get_item("io.ynput.core.launcher", key)
 
-    def set_view_preference(
-        self, view_name: str, key: str, value: Any
-    ) -> None:
-        self._view_preferences_model.set_view_preference(
-            view_name, key, value
-        )
+    def set_user_preference(self, key: str, value: Any) -> None:
+        self._preferences_model.set_item("io.ynput.core.launcher", key, value)
 
     def get_window_state(self) -> dict[str, Any]:
         return self._launcher_preferences.get_item("window_state", default={})

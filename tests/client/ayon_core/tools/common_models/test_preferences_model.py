@@ -1,4 +1,4 @@
-"""Tests for 'ViewPreferencesModel'."""
+"""Tests for 'PreferencesModel'."""
 from __future__ import annotations
 
 import copy
@@ -10,7 +10,7 @@ import ayon_api
 import pytest
 
 from ayon_core.lib import local_settings
-from ayon_core.tools.common_models import ViewPreferencesModel
+from ayon_core.tools.common_models import PreferencesModel
 
 KEY = "io.ynput.core.tests"
 
@@ -79,53 +79,55 @@ def server(monkeypatch) -> FakeServer:
     return server
 
 
-def wait_for_changes(model: ViewPreferencesModel) -> None:
+def wait_for_changes(model: PreferencesModel) -> None:
     model._executor.shutdown(wait=True)
 
 
 def test_preferences_are_received_with_one_request(server):
     server.preferences[KEY] = {
         "folders": {"thumbnails": False},
-        "tasks": {"row_height": 48},
+        "my_tasks": True,
     }
-    model = ViewPreferencesModel(KEY)
+    model = PreferencesModel()
 
-    assert model.get_view_preferences("folders") == {"thumbnails": False}
-    assert model.get_view_preferences("tasks") == {"row_height": 48}
-    assert model.get_view_preferences("products") == {}
+    assert model.get_item(KEY, "folders") == {"thumbnails": False}
+    assert model.get_item(KEY, "my_tasks") is True
+    assert model.get_item(KEY, "tasks") is None
     assert [call[0] for call in server.calls] == ["get"]
 
+    # Other preference is received separately
+    assert model.get_item("io.ynput.core.other", "folders") is None
+    assert [call[0] for call in server.calls] == ["get", "get"]
 
-def test_change_keeps_other_values_and_views(server):
+
+def test_change_keeps_other_items(server):
     server.preferences[KEY] = {
         "folders": {"row_height": 48},
         "recent_actions": [{"identifier": "maya"}],
     }
-    model = ViewPreferencesModel(KEY)
+    model = PreferencesModel()
 
-    model.set_view_preference("folders", "thumbnails", False)
+    model.set_item(KEY, "folders", {"thumbnails": False})
     wait_for_changes(model)
 
-    # Only the item of the view is sent
+    # Only the item is sent
     assert server.calls[-1] == (
-        "patch",
-        f"preferences/{KEY}",
-        {"folders": {"row_height": 48, "thumbnails": False}},
+        "patch", f"preferences/{KEY}", {"folders": {"thumbnails": False}}
     )
     assert server.preferences[KEY] == {
-        "folders": {"row_height": 48, "thumbnails": False},
+        "folders": {"thumbnails": False},
         "recent_actions": [{"identifier": "maya"}],
     }
 
 
 def test_changes_do_not_wait_and_keep_order(server):
-    model = ViewPreferencesModel(KEY)
+    model = PreferencesModel()
     server.release.clear()
 
     # Returns while the server does not respond
     for row_height in (32, 48, None):
-        model.set_view_preference("folders", "row_height", row_height)
-    model.set_view_preference("folders", "status", False)
+        model.set_item(KEY, "folders", {"row_height": row_height})
+    model.set_item(KEY, "my_tasks", True)
     assert server.calls == []
 
     server.release.set()
@@ -134,18 +136,19 @@ def test_changes_do_not_wait_and_keep_order(server):
     methods = [call[0] for call in server.calls]
     assert methods == ["get", "patch", "patch", "patch", "patch"]
     assert server.preferences[KEY] == {
-        "folders": {"row_height": None, "status": False}
+        "folders": {"row_height": None},
+        "my_tasks": True,
     }
 
 
 def test_server_without_preferences_api(server):
     server.status_code = 404
-    model = ViewPreferencesModel(KEY)
+    model = PreferencesModel()
 
-    assert model.get_view_preferences("folders") == {}
-    model.set_view_preference("folders", "thumbnails", False)
+    assert model.get_item(KEY, "folders") is None
+    model.set_item(KEY, "folders", {"thumbnails": False})
     wait_for_changes(model)
 
-    assert model.get_view_preferences("folders") == {}
+    assert model.get_item(KEY, "folders") is None
     # Asked once, then known as not supported
     assert [call[0] for call in server.calls] == ["get"]
