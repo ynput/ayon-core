@@ -2432,7 +2432,9 @@ class PlaceholderCreateMixin(object):
                 active=active
             )
 
-        except Exception:
+        # Bare except: some hosts (e.g. Houdini) raise custom exceptions
+        # that do not inherit from `Exception`.
+        except:  # noqa: E722
             self.log.warning(
                 f"Placeholder {placeholder.scene_identifier}: Failed to"
                 f" create '{product_name}' with {creator_name}",
