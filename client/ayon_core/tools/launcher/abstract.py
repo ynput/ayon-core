@@ -14,6 +14,7 @@ from ayon_core.tools.common_models import (
     TaskTypeItem,
     UserItem,
     PublishedVersionItem,
+    ProductTypeIconMapping,
 )
 
 if typing.TYPE_CHECKING:
@@ -173,6 +174,21 @@ class AbstractLauncherBackend(AbstractLauncherCommon):
             dict[str, Any]: Project entity data.
         """
 
+        pass
+
+    @abstractmethod
+    def get_product_type_icons_mapping(
+        self, project_name: Optional[str]
+    ) -> ProductTypeIconMapping:
+        """Product type icons mapping.
+
+        Args:
+            project_name (Optional[str]): Project name.
+
+        Returns:
+            ProductTypeIconMapping: Product type icons mapping.
+
+        """
         pass
 
     @abstractmethod

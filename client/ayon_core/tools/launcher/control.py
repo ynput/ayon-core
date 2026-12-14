@@ -17,6 +17,7 @@ from ayon_core.tools.common_models import (
     UserItem,
     PublishedVersionItem,
     PublishedVersionsModel,
+    ProductTypeIconMapping,
 )
 
 from .abstract import (
@@ -59,9 +60,7 @@ class BaseLauncherController(
         self._actions_model = ActionsModel(self)
         self._workfiles_model = WorkfilesModel(self)
         self._users_model = UsersModel(self)
-        self._published_versions_model = PublishedVersionsModel(
-            self._projects_model, self._users_model
-        )
+        self._published_versions_model = PublishedVersionsModel(self)
         self._ws_events_model = WSEventsModel(self)
 
     @property
@@ -189,6 +188,13 @@ class BaseLauncherController(
     # Entity for backend
     def get_project_entity(self, project_name):
         return self._projects_model.get_project_entity(project_name)
+
+    def get_product_type_icons_mapping(
+        self, project_name: Optional[str]
+    ) -> ProductTypeIconMapping:
+        return self._projects_model.get_product_type_icons_mapping(
+            project_name
+        )
 
     def get_folder_entity(self, project_name, folder_id):
         return self._hierarchy_model.get_folder_entity(

@@ -21,6 +21,7 @@ if typing.TYPE_CHECKING:
         FolderItem,
         TaskItem,
         PublishedVersionItem,
+        ProductTypeIconMapping,
     )
 
 
@@ -382,6 +383,21 @@ class AbstractWorkfilesBackend(AbstractWorkfilesCommon):
         pass
 
     @abstractmethod
+    def get_product_type_icons_mapping(
+        self, project_name: str | None
+    ) -> ProductTypeIconMapping:
+        """Product type icons mapping.
+
+        Args:
+            project_name (str | None): Project name.
+
+        Returns:
+            ProductTypeIconMapping: Product type icons mapping.
+
+        """
+        pass
+
+    @abstractmethod
     def get_folder_entity(
         self, project_name: str, folder_id: str
     ) -> dict[str, Any] | None:
@@ -571,8 +587,14 @@ class AbstractWorkfilesFrontend(AbstractWorkfilesCommon):
         """
 
     @abstractmethod
-    def get_user_items_by_name(self) -> dict[str, UserItem]:
+    def get_user_items_by_name(
+        self, project_name: str | None = None
+    ) -> dict[str, UserItem]:
         """Get user items available on AYON server.
+
+        Args:
+            project_name (str | None): Project name, current project
+                is used if not passed.
 
         Returns:
             dict[str, UserItem]: User items by username.

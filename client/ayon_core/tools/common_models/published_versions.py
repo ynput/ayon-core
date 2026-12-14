@@ -1,14 +1,9 @@
 from __future__ import annotations
 
-import typing
 from dataclasses import dataclass
 from typing import Any, Iterable
 
 import ayon_api
-
-if typing.TYPE_CHECKING:
-    from .projects import ProjectsModel
-    from .users import UsersModel
 
 
 @dataclass
@@ -74,20 +69,14 @@ class PublishedVersionsModel:
     requested, a workfile is queried only once. The cache is kept until
     'reset' is called.
 
-    Args:
-        projects_model (ProjectsModel): Statuses and product type icons
-            of the project.
-        users_model (UsersModel): Full names of the authors.
+    Controller has to implement 'get_project_status_items',
+    'get_product_type_icons_mapping' and 'get_user_items_by_name', each
+    with project name as argument.
 
     """
 
-    def __init__(
-        self,
-        projects_model: ProjectsModel,
-        users_model: UsersModel,
-    ) -> None:
-        self._projects_model = projects_model
-        self._users_model = users_model
+    def __init__(self, controller):
+        self._controller = controller
         self._cache: dict[
             tuple[str, str], dict[str, list[PublishedVersionItem]]
         ] = {}
@@ -136,17 +125,16 @@ class PublishedVersionsModel:
     def _query_version_items(
         self, project_name: str, rootless_paths: set[str]
     ) -> dict[str, list[PublishedVersionItem]]:
-        project_entity = self._projects_model.get_project_entity(
-            project_name
-        )
-        statuses_by_name = {
-            status["name"]: status
-            for status in project_entity["statuses"]
+        status_items_by_name = {
+            status_item.name: status_item
+            for status_item in self._controller.get_project_status_items(
+                project_name
+            )
         }
-        icons_mapping = self._projects_model.get_product_type_icons_mapping(
+        icons_mapping = self._controller.get_product_type_icons_mapping(
             project_name
         )
-        user_items_by_name = self._users_model.get_user_items_by_name(
+        user_items_by_name = self._controller.get_user_items_by_name(
             project_name
         )
 
@@ -179,7 +167,7 @@ class PublishedVersionsModel:
                 version_entity["path"].rsplit("/", 2)
             )
             product = version_entity["product"]
-            status = statuses_by_name.get(version_entity["status"], {})
+            status_item = status_items_by_name.get(version_entity["status"])
             author = version_entity["author"]
             user_item = user_items_by_name.get(author)
             source = version_entity["attrib"]["source"]
@@ -192,8 +180,8 @@ class PublishedVersionsModel:
                     product.get("productBaseType"), product["productType"]
                 ).to_data(),
                 status=version_entity["status"],
-                status_color=status.get("color"),
-                status_icon=status.get("icon"),
+                status_color=status_item.color if status_item else None,
+                status_icon=status_item.icon if status_item else None,
                 author=author,
                 author_full_name=user_item.full_name if user_item else None,
                 created_at=version_entity["createdAt"],

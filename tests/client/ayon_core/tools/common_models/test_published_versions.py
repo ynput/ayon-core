@@ -6,6 +6,7 @@ import pytest
 
 from ayon_core.tools.common_models import (
     ProductTypeIconMapping,
+    StatusItem,
     UserItem,
     published_versions,
 )
@@ -16,15 +17,15 @@ WORKFILE_V003 = "{root[work]}/demo/sh010/work/layout/sh010_layout_v003.ma"
 CREATED_AT = "2026-12-04T11:37:06.218232+00:00"
 
 
-class _ProjectsModel:
-    def get_project_entity(self, project_name):
-        return {"statuses": [{
-            "name": "Pending review",
-            "color": "#ffcd19",
-            "icon": "visibility",
-            "shortName": "PRV",
-            "state": "in_progress",
-        }]}
+class _Controller:
+    def get_project_status_items(self, project_name):
+        return [StatusItem(
+            name="Pending review",
+            color="#ffcd19",
+            short="PRV",
+            icon="visibility",
+            state="in_progress",
+        )]
 
     def get_product_type_icons_mapping(self, project_name):
         return ProductTypeIconMapping(
@@ -32,16 +33,12 @@ class _ProjectsModel:
             [{"name": "render", "icon": "photo_library", "color": "#a3c"}],
         )
 
-
-class _UsersModel:
     def get_user_items_by_name(self, project_name):
         return {"roy": UserItem("roy", "Roy Nieterau", None, None, True)}
 
 
 def _model() -> published_versions.PublishedVersionsModel:
-    return published_versions.PublishedVersionsModel(
-        _ProjectsModel(), _UsersModel()
-    )
+    return published_versions.PublishedVersionsModel(_Controller())
 
 
 def _version(

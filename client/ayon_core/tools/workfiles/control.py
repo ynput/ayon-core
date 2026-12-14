@@ -44,6 +44,7 @@ if typing.TYPE_CHECKING:
         StatusItem,
         UserItem,
         PublishedVersionItem,
+        ProductTypeIconMapping,
     )
 
     from .abstract import (
@@ -188,9 +189,7 @@ class BaseWorkfileController(
         self._projects_model = self._create_projects_model()
         self._hierarchy_model = self._create_hierarchy_model()
         self._thumbnails_model = ThumbnailsModel()
-        self._published_versions_model = PublishedVersionsModel(
-            self._projects_model, self._users_model
-        )
+        self._published_versions_model = PublishedVersionsModel(self)
         self._workfiles_model = self._create_workfiles_model()
         self._actions_model = self._create_actions_model()
         self._ws_events_model = WSEventsModel(self)
@@ -257,6 +256,13 @@ class BaseWorkfileController(
 
     def get_project_entity(self, project_name: str) -> dict[str, Any] | None:
         return self._projects_model.get_project_entity(
+            project_name
+        )
+
+    def get_product_type_icons_mapping(
+        self, project_name: str | None
+    ) -> ProductTypeIconMapping:
+        return self._projects_model.get_product_type_icons_mapping(
             project_name
         )
 
@@ -339,8 +345,11 @@ class BaseWorkfileController(
             {"enabled": enabled}
         )
 
-    def get_user_items_by_name(self) -> dict[str, UserItem]:
-        project_name = self.get_current_project_name()
+    def get_user_items_by_name(
+        self, project_name: str | None = None
+    ) -> dict[str, UserItem]:
+        if project_name is None:
+            project_name = self.get_current_project_name()
         return self._users_model.get_user_items_by_name(project_name)
 
     # Host information
