@@ -212,9 +212,14 @@ class TreeViewDrawer:
         is_hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
         variant = getattr(tv, "_variant_str", "default")
 
-        state_name = (
-            "selected" if is_selected else "hover" if is_hovered else "base"
-        )
+        if is_selected and is_hovered:
+            state_name = "selected-hover"
+        elif is_selected:
+            state_name = "selected"
+        elif is_hovered:
+            state_name = "hover"
+        else:
+            state_name = "base"
 
         widget_class = "AYTableView" if is_table else "QTreeView"
         t_style = self.model.get_style(
