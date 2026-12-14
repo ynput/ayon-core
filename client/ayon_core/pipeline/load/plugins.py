@@ -821,7 +821,7 @@ def deregister_loader_plugin(plugin):
 
 
 def deregister_loader_plugin_path(path):
-    register_load_plugin_path(path)
+    deregister_plugin_path(LoaderPlugin, path)
 
 
 def register_loader_plugin_path(path):
