@@ -950,7 +950,7 @@
                     "border-width": 0,
                     "border-color": "--md-sys-color-background-dark",
                     "indent": 22,
-                    "item-height": 28,
+                    "item-height": 24,
                     "item-padding": [
                         1,
                         4
@@ -1074,7 +1074,7 @@
                     "border-radius": 0,
                     "border-width": 1,
                     "border-color": "--md-sys-color-surface-container-dark",
-                    "item-height": 28,
+                    "item-height": 24,
                     "item-padding": [
                         2,
                         6
