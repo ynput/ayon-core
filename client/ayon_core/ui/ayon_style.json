@@ -1061,7 +1061,6 @@
                 "hover",
                 "selected",
                 "selected-hover",
-                "current",
                 "disabled"
             ],
             "default-variant": "default",
@@ -1109,10 +1108,6 @@
                     "selected-hover": {
                         "background-color": "--color-table-row-selected-hover",
                         "color": "--md-sys-color-on-primary-container-dark"
-                    },
-                    "current": {
-                        "background-color": "--md-sys-color-primary-container-dark",
-                        "border-color": "--md-sys-color-primary-dark"
                     },
                     "disabled": {
                         "opacity": 0.5
@@ -1428,8 +1423,8 @@
         "--color-table-row": "#191c22",
         "--color-table-row-high": "#20242b",
         "--color-table-row-hover": "#272d35",
-        "--color-table-row-selected": "#353b46",
-        "--color-table-row-selected-hover": "#424852",
+        "--color-table-row-selected": "#394956",
+        "--color-table-row-selected-hover": "#3d5262",
         "--color-table-text": "#dedede",
         "qt-active-window": "--md-sys-color-background-dark",
         "qt-active-window-text": "--md-sys-color-on-surface-dark",
