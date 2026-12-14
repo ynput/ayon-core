@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections import defaultdict
 import logging
 import os
 import typing
@@ -19,7 +18,6 @@ from ayon_core.pipeline.plugin_discover import (
 )
 from ayon_core.settings import get_project_settings
 
-from .exceptions import UnsupportedSwitchError
 from .structures import (
     RepresentationContext,
     ContainerItem,
@@ -27,7 +25,7 @@ from .structures import (
     LoadItemResult,
     container_from_host_record,
 )
-from .utils import get_representation_path_from_context, get_repres_contexts
+from .utils import get_representation_path_from_context
 
 if typing.TYPE_CHECKING:
     from .context import LoadContext
@@ -786,35 +784,74 @@ class LoadPlugin(ABC):
                 results.append(LoadItemResult.from_exception(container, exc))
         return results
 
-    # TODO either allow for multiple items or pass in representation context
     def can_switch_container(self, container: ContainerItem) -> bool:
-        """Check if container can be switched.
+        """Whether the plugin can take over a container of another plugin.
+
+        Compatibility with the target representation is checked
+            separately with 'is_representation_compatible'.
 
         Args:
-            container (ContainerItem): Container to check.
+            container (ContainerItem): Container of another plugin.
 
         Returns:
-            bool: True if container can be switched, False otherwise.
+            bool: True if the container can be switched to this plugin.
 
         """
-        return False
+        return True
 
-    def switch_containers(
-        self, containers: list[ContainerItem]
+    def switch(
+        self,
+        container: ContainerItem,
+        context: RepresentationContext,
     ) -> list[ContainerItem]:
-        """Switch containers of other load plugins.
+        """Switch a container of another plugin to this plugin.
+
+        The plugin decides what happens with the old container. The
+            default removes it through its own plugin and loads 'context'.
+            Override to convert the old container instead, e.g. to keep
+            edits made in the scene, and call 'super().switch' for the
+            default.
 
         Args:
-            containers (list[ContainerItem]): Containers to switch.
-
-        Raises:
-            UnsupportedSwitchError: If switching is not supported.
+            container (ContainerItem): Container of another plugin.
+            context (RepresentationContext): Representation to switch to.
 
         Returns:
-            list[ContainerItem]: New containers after switching.
+            list[ContainerItem]: Containers replacing the old one.
 
         """
-        raise UnsupportedSwitchError()
+        result = self.load_context.remove_containers([container])
+        if not result.success:
+            raise RuntimeError(result.errors[0].error)
+        return self.load(LoadItem(
+            context, parent_id=container.parent_scene_identifier
+        ))
+
+    def switch_batch(
+        self,
+        items: list[tuple[ContainerItem, RepresentationContext]],
+    ) -> list[LoadItemResult]:
+        """Switch containers of other plugins to this plugin.
+
+        Args:
+            items (list[tuple[ContainerItem, RepresentationContext]]):
+                Containers of other plugins with the representation to
+                switch to.
+
+        Returns:
+            list[LoadItemResult]: Result per item, in order of items.
+
+        """
+        results = []
+        for item in items:
+            container, context = item
+            try:
+                containers = self.switch(container, context)
+                results.append(LoadItemResult(item, list(containers or [])))
+            except Exception as exc:
+                self.log.warning("Switch failed", exc_info=True)
+                results.append(LoadItemResult.from_exception(item, exc))
+        return results
 
 
 class LegacyLoadPlugin(LoadPlugin):
@@ -903,40 +940,16 @@ class LegacyLoadPlugin(LoadPlugin):
     def remove(self, container: ContainerItem) -> None:
         self._plugin_cls().remove(container.scene_data)
 
-    def can_switch_container(self, container: ContainerItem) -> bool:
-        # Compatibility with the target representation is checked when
-        #   the representation is chosen.
-        return hasattr(self._plugin_cls, "switch")
-
-    def switch_containers(
-        self, containers: list[ContainerItem]
+    def switch(
+        self,
+        container: ContainerItem,
+        context: RepresentationContext,
     ) -> list[ContainerItem]:
-        repre_ids_by_project_name = defaultdict(set)
-        containers_by_repre_id = defaultdict(list)
-
-        for container in containers:
-            repre_ids_by_project_name[container.project_name].add(
-                container.representation_id
-            )
-            key = (container.project_name, container.representation_id)
-            containers_by_repre_id[key].append(container)
-
-        for project_name, repre_ids in repre_ids_by_project_name.items():
-            repre_contexts = get_repres_contexts(
-                project_name=project_name,
-                representation_ids=repre_ids,
-            )
-            for repre_id, legacy_context in repre_contexts.items():
-                repre_context = RepresentationContext.from_legacy_dict(
-                    legacy_context
-                )
-                if not self.is_representation_compatible(repre_context):
-                    continue
-
-                containers = containers_by_repre_id[(project_name, repre_id)]
-                for container in containers:
-                    loader = self._plugin_cls()
-                    loader.switch(container.scene_data, legacy_context)
+        if not hasattr(self._plugin_cls, "switch"):
+            return super().switch(container, context)
+        self._plugin_cls().switch(
+            container.scene_data, context.to_legacy_dict()
+        )
         return []
 
     def _load_legacy(self, item: LoadItem) -> Any:

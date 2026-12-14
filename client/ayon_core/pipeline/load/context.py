@@ -645,7 +645,7 @@ class LoadContext:
         identifier: str,
         container: ContainerItem,
     ) -> bool:
-        """Check if container can be switched.
+        """Check if container can be switched to a load plugin.
 
         Args:
             identifier: Load plugin identifier.
@@ -656,28 +656,78 @@ class LoadContext:
 
         """
         plugin = self._get_plugin_by_identifier(identifier, validate=True)
+        if container.load_plugin_identifier == plugin.identifier:
+            return True
         return plugin.can_switch_container(container)
 
     def switch_containers(
         self,
         identifier: str,
-        containers: list[ContainerItem],
-    ) -> list[ContainerItem]:
-        """Switch containers of other load plugins.
+        items: Iterable[tuple[ContainerItem, RepresentationContext]],
+    ) -> LoadResult:
+        """Switch containers to representations loaded by a load plugin.
+
+        Containers of that plugin are updated. Containers of other plugins
+            are switched by the target plugin, which decides what happens
+            with the old container, see 'LoadPlugin.switch'.
 
         Args:
-            identifier: Load plugin identifier.
-            containers (list[ContainerItem]): Containers to switch.
-
-        Raises:
-            UnsupportedSwitchError: If switching is not supported.
+            identifier (str): Identifier of the target load plugin.
+            items (Iterable[tuple[ContainerItem, RepresentationContext]]):
+                Containers with the representation to switch to.
 
         Returns:
-            list[ContainerItem]: New containers after switching.
+            LoadResult: Result per item, in order of items.
 
         """
         plugin = self._get_plugin_by_identifier(identifier, validate=True)
-        return plugin.switch_containers(containers)
+        items = list(items)
+        results: list[LoadItemResult | None] = [None] * len(items)
+        update_indexes = []
+        switch_indexes = []
+        for index, item in enumerate(items):
+            container, context = item
+            if not plugin.is_representation_compatible(context):
+                results[index] = LoadItemResult(
+                    item,
+                    error=(
+                        f"'{identifier}' can't load"
+                        f" '{context.representation_name}'"
+                        f" of '{context.product_name}'"
+                    ),
+                )
+            elif container.load_plugin_identifier == plugin.identifier:
+                update_indexes.append(index)
+            elif not plugin.can_switch_container(container):
+                results[index] = LoadItemResult(
+                    item, error=f"'{identifier}' can't switch the container"
+                )
+            else:
+                switch_indexes.append(index)
+
+        update_result = self.change_representations(
+            [items[index] for index in update_indexes]
+        )
+        for index, item_result in zip(update_indexes, update_result.items):
+            results[index] = item_result
+
+        switch_results = self._call_batch(
+            plugin,
+            plugin.switch_batch,
+            [items[index] for index in switch_indexes],
+        )
+        for index, item_result in zip(switch_indexes, switch_results):
+            results[index] = item_result
+            # The plugin may have converted the old container in place
+            if item_result.success and self._containers is not None:
+                old_container, _ = item_result.item
+                self._containers.pop(old_container.id, None)
+        self.add_containers([
+            container
+            for item_result in switch_results
+            for container in item_result.containers
+        ])
+        return LoadResult(results)
 
     def _collect_plugins(self) -> None:
         result = discover_with_report(

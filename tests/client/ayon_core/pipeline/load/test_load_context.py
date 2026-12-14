@@ -591,3 +591,81 @@ def test_update_reports_missing_version_and_file(
     assert result.items[0].error == "Failed to find matching version"
     assert "doesn't exist" in result.items[1].error
     assert plugin.updated == []
+
+
+class ConvertingPlugin(SceneLoadPlugin):
+    """Takes over containers of other plugins without removing them."""
+
+    def switch(self, container, context):
+        converted = make_container(self.identifier, context, container.id)
+        self.scene.append(converted)
+        return [converted]
+
+
+def test_switch_within_plugin_updates(load_context_factory):
+    load_context = load_context_factory([SceneLoadPlugin])
+    plugin = load_context.get_plugin("SceneLoadPlugin")
+    container = load_context.load_representations(
+        "SceneLoadPlugin", [make_context()]
+    ).containers[0]
+    new_context = make_context()
+
+    result = load_context.switch_containers(
+        "SceneLoadPlugin", [(container, new_context)]
+    )
+
+    assert result.success
+    assert plugin.updated == [(container.id, new_context.representation_id)]
+    assert plugin.removed == []
+
+
+def test_switch_to_other_plugin_removes_and_loads(load_context_factory):
+    load_context = load_context_factory([SceneLoadPlugin, OtherScenePlugin])
+    source = load_context.get_plugin("SceneLoadPlugin")
+    old = load_context.load_representations(
+        "SceneLoadPlugin", [make_context()]
+    ).containers[0]
+    load_context.get_containers()
+
+    result = load_context.switch_containers(
+        "OtherScenePlugin", [(old, make_context())]
+    )
+
+    assert result.success
+    new = result.containers[0]
+    assert new.load_plugin_identifier == "OtherScenePlugin"
+    assert source.removed == [old.id]
+    assert load_context.get_container_by_id(old.id) is None
+    assert load_context.get_container_by_id(new.id) is new
+
+
+def test_switch_can_convert_instead_of_remove(load_context_factory):
+    load_context = load_context_factory([SceneLoadPlugin, ConvertingPlugin])
+    source = load_context.get_plugin("SceneLoadPlugin")
+    old = load_context.load_representations(
+        "SceneLoadPlugin", [make_context()]
+    ).containers[0]
+    load_context.get_containers()
+
+    result = load_context.switch_containers(
+        "ConvertingPlugin", [(old, make_context())]
+    )
+
+    assert result.success
+    assert source.removed == []
+    converted = load_context.get_container_by_id(old.id)
+    assert converted is result.containers[0]
+    assert converted.load_plugin_identifier == "ConvertingPlugin"
+
+
+def test_switch_to_incompatible_representation_fails(load_context_factory):
+    load_context = load_context_factory([SceneLoadPlugin, OtherScenePlugin])
+    old = load_context.load_representations(
+        "SceneLoadPlugin", [make_context()]
+    ).containers[0]
+
+    result = load_context.switch_containers(
+        "OtherScenePlugin", [(old, make_context(repre_name="usd"))]
+    )
+
+    assert "can't load" in result.items[0].error
