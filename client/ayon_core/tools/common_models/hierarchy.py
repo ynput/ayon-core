@@ -575,6 +575,9 @@ class HierarchyModel:
             levels=1, default_factory=dict, lifetime=self.lifetime)
         self._folders_by_id = NestedCacheItem(
             levels=2, default_factory=dict, lifetime=self.lifetime)
+        # Folder items queried by path before all folders are cached
+        self._folder_items_by_path = NestedCacheItem(
+            levels=2, lifetime=self.lifetime)
 
         self._task_items = NestedCacheItem(
             levels=2, default_factory=dict, lifetime=self.lifetime)
@@ -603,6 +606,7 @@ class HierarchyModel:
             _SHARED_FOLDERS_CACHE.reset()
         self._tags_by_entity_type.reset()
         self._folders_by_id.reset()
+        self._folder_items_by_path.reset()
 
         self._task_items.reset()
         self._tasks_by_id.reset()
@@ -683,10 +687,10 @@ class HierarchyModel:
     def get_folder_items_by_paths(
         self, project_name: str, folder_paths: set[str] | list[str]
     ) -> dict[str, FolderItem | None]:
-        """Get folder items by ids.
+        """Get folder items by paths.
 
-        This function will query folders if they are not in cache. But the
-        queried items are not added to cache back.
+        This function will query folders if they are not in cache. The
+        queried items are cached by path until reset or lifetime expires.
 
         Args:
             project_name (str): Name of project where to look for folders.
@@ -710,15 +714,29 @@ class HierarchyModel:
                 if folder_item.path in folder_paths:
                     output[folder_item.path] = folder_item
             return output
+
+        project_cache = self._folder_items_by_path[project_name]
+        missing_paths = set()
+        for folder_path in folder_paths:
+            cache = project_cache[folder_path]
+            if cache.is_valid:
+                output[folder_path] = cache.get_data()
+            else:
+                missing_paths.add(folder_path)
+
+        if not missing_paths:
+            return output
+
         folders = ayon_api.get_folders(
             project_name,
-            folder_paths=folder_paths,
+            folder_paths=missing_paths,
             fields=FOLDER_FIELDS,
         )
-        # Make sure all folder ids are in output
         for folder in folders:
             item = FolderItem.from_entity(folder)
             output[item.path] = item
+        for folder_path in missing_paths:
+            project_cache[folder_path].update_data(output[folder_path])
         return output
 
     def get_folder_item(
@@ -747,8 +765,7 @@ class HierarchyModel:
     ) -> FolderItem | None:
         """Get folder item by path.
 
-        This function will query folder if they is not in cache. But the
-        queried items are not added to cache back.
+        This function will query folder if it is not in cache.
 
         Args:
             project_name (str): Name of project where to look for folders.
