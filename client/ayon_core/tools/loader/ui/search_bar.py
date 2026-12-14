@@ -115,6 +115,7 @@ class SearchItemDisplayWidget(BaseClickableFrame):
         value_widget.setObjectName("ValueWidget")
         value_widget.setText("")
         value_layout = QtWidgets.QVBoxLayout(value_wrapper)
+        value_layout.setSpacing(6)
         value_layout.setContentsMargins(2, 2, 2, 2)
         value_layout.addWidget(value_widget)
 
@@ -179,6 +180,7 @@ class FilterItemButton(BaseClickableFrame):
         title_widget = QtWidgets.QLabel(filter_def.title, self)
 
         main_layout = QtWidgets.QHBoxLayout(self)
+        main_layout.setSpacing(6)
         main_layout.setContentsMargins(5, 5, 5, 5)
         main_layout.addWidget(title_widget, 1)
 
@@ -209,6 +211,7 @@ class FiltersPopup(QtWidgets.QWidget):
         wraper_layout.setSpacing(5)
 
         main_layout = QtWidgets.QHBoxLayout(self)
+        main_layout.setSpacing(6)
         main_layout.setContentsMargins(2, 2, 2, 2)
         main_layout.addWidget(wrapper)
 
@@ -302,6 +305,7 @@ class FilterValueItemButton(BaseClickableFrame):
             title_widget.setStyleSheet(f"color: {color};")
 
         main_layout = QtWidgets.QHBoxLayout(self)
+        main_layout.setSpacing(6)
         main_layout.setContentsMargins(5, 5, 5, 5)
         main_layout.addWidget(title_widget, 1)
 
@@ -374,12 +378,14 @@ class FilterValueTextInput(QtWidgets.QWidget):
         confirm_btn.setObjectName("ConfirmButton")
 
         btns_layout = QtWidgets.QHBoxLayout(btns_widget)
+        btns_layout.setSpacing(6)
         btns_layout.setContentsMargins(0, 0, 0, 0)
         btns_layout.addWidget(back_btn, 0)
         btns_layout.addStretch(1)
         btns_layout.addWidget(confirm_btn, 0)
 
         main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.setSpacing(6)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.addWidget(text_input, 0)
         main_layout.addWidget(btns_sep, 0)
@@ -450,6 +456,7 @@ class FilterValueItemsView(QtWidgets.QWidget):
         content_widget.setObjectName("ContentWidget")
 
         content_layout = QtWidgets.QVBoxLayout(content_widget)
+        content_layout.setSpacing(6)
         content_layout.setContentsMargins(0, 0, 0, 0)
 
         scroll_area.setWidget(content_widget)
@@ -473,6 +480,7 @@ class FilterValueItemsView(QtWidgets.QWidget):
         confirm_btn.clicked.connect(self.close_requested)
 
         btns_layout = QtWidgets.QHBoxLayout(btns_widget)
+        btns_layout.setSpacing(6)
         btns_layout.setContentsMargins(0, 0, 0, 0)
         btns_layout.addWidget(back_btn, 0)
         btns_layout.addStretch(1)
@@ -483,6 +491,7 @@ class FilterValueItemsView(QtWidgets.QWidget):
         btns_layout.addWidget(confirm_btn, 0)
 
         main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.setSpacing(6)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.addWidget(filter_input, 0)
         main_layout.addWidget(scroll_area)
@@ -741,6 +750,7 @@ class FilterValuePopup(QtWidgets.QWidget):
         wraper_layout.addWidget(items_view, 0)
 
         main_layout = QtWidgets.QHBoxLayout(self)
+        main_layout.setSpacing(6)
         main_layout.setContentsMargins(2, 2, 2, 2)
         main_layout.addWidget(wrapper)
 
@@ -888,6 +898,7 @@ class FiltersBar(BaseClickableFrame):
         filters_widget = QtWidgets.QWidget(filters_wrap)
         filters_widget.setAttribute(QtCore.Qt.WA_TranslucentBackground, True)
         filters_layout = QtWidgets.QHBoxLayout(filters_widget)
+        filters_layout.setSpacing(6)
         filters_layout.setContentsMargins(0, 0, 0, 0)
         filters_layout.addStretch(1)
 

@@ -535,7 +535,9 @@ class Representations(AYContainer):
             variant=AYTableView.Variants.Low,
         )
         self._model = QtGui.QStandardItemModel()
-        self._model.setHorizontalHeaderLabels(["Name", "Folder"])
+        self._model.setHorizontalHeaderLabels(
+            ["Name", "Folder", "Colorspace"]
+        )
         self._table.setModel(self._model)
         self._table.setShowGrid(False)
         self._table.setSortingEnabled(True)
@@ -590,7 +592,7 @@ class Representations(AYContainer):
         result = show_actions_menu(
             action_items, global_point, len(selected_ids) == 1, self
         )
-        action_item, options = result
+        action_item, options, alternative_identifier = result
         if action_item is None or options is None:
             return
 
@@ -602,6 +604,7 @@ class Representations(AYContainer):
             data=action_item.data,
             options=options,
             form_values={},
+            alternative_identifier=alternative_identifier,
         )
 
     def _set_tree_mode(self, enabled: bool) -> None:
@@ -613,7 +616,7 @@ class Representations(AYContainer):
         self._table._apply_tree_mode(enabled)
 
     def _make_row(self, repre: RepreItem) -> list[QtGui.QStandardItem]:
-        """Build the two-column item list for a representation.
+        """Build the row items for a representation.
 
         Args:
             repre: A
@@ -621,7 +624,7 @@ class Representations(AYContainer):
                 instance.
 
         Returns:
-            A two-element list ``[name_item, folder_item]`` ready for
+            A list ``[name_item, folder_item, colorspace_item]`` ready for
             :meth:`QtGui.QStandardItemModel.appendRow`.
         """
         name_item = QtGui.QStandardItem(repre.representation_name)
@@ -637,14 +640,22 @@ class Representations(AYContainer):
         folder_item = QtGui.QStandardItem(repre.folder_label)
         folder_item.setEditable(False)
 
-        return [name_item, folder_item]
+        colorspace_item = QtGui.QStandardItem(repre.colorspace or "")
+        colorspace_item.setEditable(False)
+        if repre.colorspace:
+            tooltip = repre.colorspace
+            if repre.ocio_config:
+                tooltip += f"\nOCIO config: {repre.ocio_config}"
+            colorspace_item.setToolTip(tooltip)
+
+        return [name_item, folder_item, colorspace_item]
 
     def _make_group_row(
         self, name: str, sample_repre: RepreItem
     ) -> QtGui.QStandardItem:
         """Build the parent (group) item for a shared representation name.
 
-        The group item spans the Name column only; the Folder cell is
+        The group item spans the Name column only; the other cells are
         intentionally left empty.
 
         Args:

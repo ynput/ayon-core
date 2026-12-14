@@ -508,6 +508,7 @@ class ActionsModel:
                 addon_name=action["addonName"],
                 addon_version=action["addonVersion"],
                 config_fields=config_fields,
+                description=action.get("description"),
                 # category=action["category"],
             ))
 

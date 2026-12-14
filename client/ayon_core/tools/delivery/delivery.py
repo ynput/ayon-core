@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import copy
 import html
 import platform
@@ -45,6 +46,12 @@ _OVERRIDE_FILTER_LABELS = (
     ("extensions", "Extensions"),
     ("product_base_types", "Product base types"),
 )
+# Keys that put the published file name, with its frame number, into
+#   the delivered file name
+_NO_RENUMBER_KEYS_REGEX = re.compile(
+    r"\{(?:originalBasename|publishedFilename)\b"
+)
+
 _REPRE_NAME_COLUMN = 0
 _REPRE_ICON_COLUMN = 1
 # Item data roles of destination paths view
@@ -257,6 +264,7 @@ class DeliveryOptionsDialog(QtWidgets.QDialog):
 
         paths_widget = QtWidgets.QWidget(self)
         paths_layout = QtWidgets.QVBoxLayout(paths_widget)
+        paths_layout.setSpacing(6)
         paths_layout.setContentsMargins(10, 0, 5, 5)
         paths_layout.addWidget(paths_toggle, 0)
         paths_layout.addWidget(paths_view, 1)
@@ -295,6 +303,8 @@ class DeliveryOptionsDialog(QtWidgets.QDialog):
         #   platform (macOS centers it) and Qt 5 keeps spacing of hidden rows
         input_widget = QtWidgets.QWidget(self)
         input_layout = QtWidgets.QGridLayout(input_widget)
+        input_layout.setHorizontalSpacing(6)
+        input_layout.setVerticalSpacing(6)
         input_layout.setContentsMargins(10, 15, 5, 5)
         input_layout.setColumnStretch(1, 1)
         for row, (label, widget) in enumerate((
@@ -313,6 +323,8 @@ class DeliveryOptionsDialog(QtWidgets.QDialog):
         input_layout.addWidget(advanced_toggle, row + 1, 0, 1, 2)
         # Advanced rows share the label column of the rows above
         advanced_widgets = []
+        # Disabled when templates keep the published frame numbers
+        renumber_widgets = []
         for row, (label, widget) in enumerate((
             ("Renumber Frame", renumber_frame),
             ("Renumber start frame", first_frame_start),
@@ -323,6 +335,8 @@ class DeliveryOptionsDialog(QtWidgets.QDialog):
             input_layout.addWidget(label_widget, row, 0)
             input_layout.addWidget(widget, row, 1)
             advanced_widgets.extend((label_widget, widget))
+            if widget in (renumber_frame, first_frame_start):
+                renumber_widgets.extend((label_widget, widget))
         for widget in advanced_widgets:
             widget.setVisible(False)
 
@@ -349,6 +363,8 @@ class DeliveryOptionsDialog(QtWidgets.QDialog):
         text_area.setMinimumHeight(100)
 
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(11, 11, 11, 11)
+        layout.setSpacing(6)
 
         layout.addWidget(input_widget)
         layout.addWidget(paths_widget, 0)
@@ -365,6 +381,7 @@ class DeliveryOptionsDialog(QtWidgets.QDialog):
         self.dropdown = dropdown
         self.first_frame_start = first_frame_start
         self.renumber_frame = renumber_frame
+        self._renumber_widgets = renumber_widgets
         self.root_line_edit = root_line_edit
         self.list_label_line_edit = list_label_line_edit
         self.repre_list = repre_list
@@ -390,6 +407,7 @@ class DeliveryOptionsDialog(QtWidgets.QDialog):
         root_line_edit.textChanged.connect(self._invalidate_paths)
         list_label_line_edit.textChanged.connect(self._invalidate_paths)
         renumber_frame.toggled.connect(self._invalidate_paths)
+        repre_list.itemSelectionChanged.connect(self._update_renumber_state)
         first_frame_start.valueChanged.connect(self._invalidate_paths)
         paths_view.currentItemChanged.connect(self._update_explore_action)
         self._update_explore_action()
@@ -1047,6 +1065,56 @@ class DeliveryOptionsDialog(QtWidgets.QDialog):
             format_file_size(self.size_selected))
         return label
 
+    def _update_renumber_state(self, *_args):
+        """Disable renumber options when templates keep frame numbers.
+
+        Options are disabled when no representation to deliver can be
+        renumbered. Tooltip explains which templates keep the published
+        frame numbers.
+        """
+        recipe = self.dropdown.currentData()
+        # All representations as a hint before any is selected
+        repre_names = (
+            self._get_selected_repres() or list(self._repres_by_name)
+        )
+        kept_template_names = set()
+        can_renumber = False
+        if recipe is not None:
+            for repre_name in repre_names:
+                for repre in self._repres_by_name[repre_name]:
+                    match = self._resolve_template(repre, recipe)
+                    template = self.templates.get(match.template_name)
+                    if not template:
+                        continue
+                    if _NO_RENUMBER_KEYS_REGEX.search(
+                        template["directory"] + template["file"]
+                    ):
+                        kept_template_names.add(match.template_name)
+                    else:
+                        can_renumber = True
+
+        enabled = can_renumber or not kept_template_names
+        tooltip = ""
+        if kept_template_names:
+            names = ", ".join(
+                f"'{name}'" for name in sorted(kept_template_names)
+            )
+            if len(kept_template_names) == 1:
+                subject = f"template {names} keeps"
+            else:
+                subject = f"templates {names} keep"
+            prefix = "Frames can't be renumbered"
+            if enabled:
+                prefix = "Frames of some representations are not renumbered"
+            tooltip = (
+                f"{prefix}: {subject} the published frame numbers in the"
+                " file name with {originalBasename} or {publishedFilename}."
+            )
+
+        for widget in self._renumber_widgets:
+            widget.setEnabled(enabled)
+            widget.setToolTip(tooltip)
+
     def _get_selected_repres(self):
         """Returns list of representation names selected in the list."""
         return [
@@ -1079,6 +1147,7 @@ class DeliveryOptionsDialog(QtWidgets.QDialog):
             self.template_file_label.setText(file_text)
             self.btn_delivery.setEnabled(bool(self._get_selected_repres()))
         self._update_template_icons()
+        self._update_renumber_state()
         self._invalidate_paths()
 
     def _update_progress(self, uploaded):

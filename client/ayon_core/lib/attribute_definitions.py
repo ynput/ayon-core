@@ -1107,6 +1107,7 @@ class FileDef(AbstractAttrDef):
     ):
         if folders is None and extensions is None:
             folders = True
+        if extensions is None:
             extensions = []
 
         if default is None:
@@ -1199,7 +1200,9 @@ class FileDef(AbstractAttrDef):
             dict_items = []
             for item in value:
                 if isinstance(item, str):
-                    string_paths.append(item.strip())
+                    item = item.strip()
+                    if item:
+                        string_paths.append(item)
                 elif isinstance(item, dict):
                     try:
                         FileDefItem.from_dict(item)
@@ -1356,7 +1359,9 @@ def deserialize_attr_defs(
 for _attr_class in (
     UISeparatorDef,
     UILabelDef,
+    ButtonDef,
     UnknownDef,
+    HiddenDef,
     NumberDef,
     TextDef,
     EnumDef,

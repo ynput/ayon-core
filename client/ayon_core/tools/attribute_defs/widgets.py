@@ -192,6 +192,8 @@ class AttributeDefinitionsWidget(QtWidgets.QWidget):
             layout.deleteLater()
 
         new_layout = QtWidgets.QGridLayout()
+        new_layout.setHorizontalSpacing(6)
+        new_layout.setVerticalSpacing(6)
         new_layout.setContentsMargins(0, 0, 0, 0)
         new_layout.setColumnStretch(0, 0)
         new_layout.setColumnStretch(1, 1)
@@ -336,6 +338,7 @@ class BaseAttrDefWidget(QtWidgets.QWidget):
         self._handle_revert_to_default: bool = handle_revert_to_default
 
         main_layout = QtWidgets.QHBoxLayout(self)
+        main_layout.setSpacing(6)
         main_layout.setContentsMargins(0, 0, 0, 0)
 
         self.main_layout = main_layout
@@ -740,8 +743,7 @@ class BoolAttrWidget(BaseAttrDefWidget):
                 return
             value = tuple(set_value)[0]
 
-        if value != self.current_value():
-            self._input_widget.setChecked(value)
+        self._input_widget.setChecked(value)
 
 
 class EnumAttrWidget(BaseAttrDefWidget):
@@ -764,6 +766,8 @@ class EnumAttrWidget(BaseAttrDefWidget):
             combo_delegate = QtWidgets.QStyledItemDelegate(input_widget)
             input_widget.setItemDelegate(combo_delegate)
             self._combo_delegate = combo_delegate
+
+        input_widget.setMinimumContentsLength(1)
 
         if self.attr_def.tooltip:
             input_widget.setToolTip(self.attr_def.tooltip)
