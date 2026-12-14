@@ -1,4 +1,4 @@
-from .exceptions import MissingMethodsError
+from .exceptions import MissingMethodsError, WorkfileError
 from .workfiles import (
     IWorkfileHost,
     WorkfileInfo,
@@ -35,6 +35,7 @@ from .task_in_use import ITaskInUseHost
 
 __all__ = (
     "MissingMethodsError",
+    "WorkfileError",
 
     "IWorkfileHost",
     "WorkfileInfo",

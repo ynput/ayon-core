@@ -17,6 +17,7 @@ from ayon_core.host import (
     IWorkfileHost,
     WorkfileInfo,
     PublishedWorkfileInfo,
+    WorkfileError,
 )
 from ayon_core.host.interfaces import (
     OpenWorkfileOptionalData,
@@ -155,8 +156,14 @@ class WorkfilesModel:
         self._emit_event("open_workfile.started")
 
         failed = False
+        error_message = None
         try:
             self._open_workfile(folder_id, task_id, filepath)
+
+        except WorkfileError as exc:
+            failed = True
+            error_message = str(exc)
+            self._log.warning(f"Open of workfile failed: {exc}")
 
         except Exception:
             failed = True
@@ -164,7 +171,7 @@ class WorkfilesModel:
 
         self._emit_event(
             "open_workfile.finished",
-            {"failed": failed},
+            {"failed": failed, "error_message": error_message},
         )
 
     def save_current_workfile(self) -> None:
@@ -203,6 +210,7 @@ class WorkfilesModel:
             workfile_entities=self.get_workfile_entities(task_id),
         )
         failed = False
+        error_message = None
         try:
             self._host.save_workfile_with_context(
                 filepath,
@@ -217,13 +225,18 @@ class WorkfilesModel:
                 task_id, rootless_path, description
             )
 
+        except WorkfileError as exc:
+            failed = True
+            error_message = str(exc)
+            self._log.warning(f"Save as failed: {exc}")
+
         except Exception:
             failed = True
             self._log.warning("Save as failed", exc_info=True)
 
         self._emit_event(
             "save_as.finished",
-            {"failed": failed},
+            {"failed": failed, "error_message": error_message},
         )
 
     def copy_workfile_representation(
@@ -263,6 +276,7 @@ class WorkfilesModel:
             src_anatomy=self._controller.project_anatomy,
         )
         failed = False
+        error_message = None
         try:
             self._host.copy_workfile_representation(
                 project_name,
@@ -279,6 +293,13 @@ class WorkfilesModel:
                 task_id, rootless_path, description
             )
 
+        except WorkfileError as exc:
+            failed = True
+            error_message = str(exc)
+            self._log.warning(
+                f"Copy of workfile representation failed: {exc}"
+            )
+
         except Exception:
             failed = True
             self._log.warning(
@@ -287,7 +308,7 @@ class WorkfilesModel:
 
         self._emit_event(
             "copy_representation.finished",
-            {"failed": failed},
+            {"failed": failed, "error_message": error_message},
         )
 
     def get_workfile_entities(

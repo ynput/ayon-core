@@ -255,7 +255,7 @@ class ExtractBurnin(publish.Extractor):
                     src_filepaths,
                     new_staging_dir,
                     review_layers=review_layers,
-                    log=self.log,
+                    logger=self.log,
                 )
 
             # Add anatomy keys to burnin_data.
