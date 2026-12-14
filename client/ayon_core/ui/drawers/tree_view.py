@@ -213,17 +213,15 @@ class TreeViewDrawer:
             widget_class, variant=variant, state=state_name
         )
 
-        # A view painting rounded rows has already filled the background
-        if not getattr(tv, "paints_row_background", False):
-            self._paint_cell_background(
-                painter,
-                option.rect,
-                t_style,
-                is_table,
-                is_base_state=(state_name == "base"),
-                has_children=has_children,
-                show_grid=getattr(tv, "_show_grid", True),
-            )
+        self._paint_cell_background(
+            painter,
+            option.rect,
+            t_style,
+            is_table,
+            is_base_state=(state_name == "base"),
+            has_children=has_children,
+            show_grid=getattr(tv, "_show_grid", True),
+        )
 
         if not has_children:
             return

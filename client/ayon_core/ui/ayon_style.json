@@ -953,12 +953,7 @@
                     "item-height": 24,
                     "item-padding": [
                         1,
-                        4
-                    ],
-                    "row-radius": 4,
-                    "row-margin": [
-                        1,
-                        4
+                        2
                     ],
                     "icon-text-spacing": 6,
                     "branch-indicator-color": "--md-sys-color-on-surface-dark",
