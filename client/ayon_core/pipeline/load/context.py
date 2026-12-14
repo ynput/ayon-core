@@ -42,22 +42,31 @@ class LoadContext:
         self._plugins: dict[str, LoadPlugin] = {}
         self._plugins_discovered: bool = False
         self._project_settings: dict[str, Any] | None = None
-        self._containers: dict[str, ContainerItem] = {}
-        self._collect_containers()
+        # Containers are collected on first access. Loading does not need
+        #   them and listing them can be slow in big scenes.
+        self._containers: dict[str, ContainerItem] | None = None
 
     @property
     def host(self) -> AbstractHost:
         return self._host
 
     def reset(self) -> None:
-        self._shared_data = {}
+        """Reset plugins, settings and containers.
+
+        Everything is collected again on next access.
+        """
         self._plugins = {}
         self._plugins_discovered = False
         self._project_settings = None
-        self._containers = {}
+        self.reset_containers()
 
-        self._collect_plugins()
-        self._collect_containers()
+    def reset_containers(self) -> None:
+        """Forget collected containers.
+
+        Containers are collected again on next access.
+        """
+        self._shared_data = {}
+        self._containers = None
 
     def get_project_name(self) -> str:
         return self.host.get_current_project_name()
@@ -94,6 +103,10 @@ class LoadContext:
             containers (list[ContainerItem]): Containers to add.
 
         """
+        if self._containers is None:
+            # Not collected yet, they will be found on collection.
+            return
+
         for container in containers:
             if container.id in self._containers:
                 # self._log.warning()
@@ -103,9 +116,11 @@ class LoadContext:
     def get_container_by_id(
         self, scene_identifier: str
     ) -> ContainerItem | None:
-        return self._containers.get(scene_identifier)
+        return self.get_containers().get(scene_identifier)
 
     def get_containers(self) -> dict[str, ContainerItem]:
+        if self._containers is None:
+            self._collect_containers()
         return self._containers
 
     @property
@@ -270,5 +285,6 @@ class LoadContext:
         return plugin
 
     def _collect_containers(self) -> None:
+        self._containers = {}
         for plugin in self.get_plugins().values():
             plugin.collect_containers()
