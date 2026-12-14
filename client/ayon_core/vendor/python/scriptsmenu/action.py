@@ -17,9 +17,15 @@ class Action(QtWidgets.QAction):
         self._iconfile = None
         self._label = None
 
-        self._COMMAND = """import imp
-f, filepath, descr = imp.find_module('{module_name}', ['{dirname}'])
-module = imp.load_module('{module_name}', f, filepath, descr)
+        self._COMMAND = """import sys
+import importlib.machinery
+import importlib.util
+spec = importlib.machinery.PathFinder.find_spec(
+    '{module_name}', ['{dirname}']
+)
+module = importlib.util.module_from_spec(spec)
+sys.modules['{module_name}'] = module
+spec.loader.exec_module(module)
 module.{module_name}()"""
 
     @property
@@ -133,7 +139,7 @@ module.{module_name}()"""
                 # Exit function on non-zero return code
                 return
 
-        exec(self.process_command())
+        exec(self.process_command(), {"__name__": "__main__"})
 
     def process_command(self):
         """
@@ -159,9 +165,7 @@ module.{module_name}()"""
             return self._command
 
         if self._sourcetype == "mel":
-            # Escape single quotes
-            conversion = self._command.replace("'", "\\'")
-            return "import maya; maya.mel.eval('{}')".format(conversion)
+            return "import maya.mel; maya.mel.eval({!r})".format(self._command)
 
         if self._sourcetype == "file":
             if os.path.isabs(self._command):

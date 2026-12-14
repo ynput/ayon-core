@@ -414,6 +414,11 @@ def add_hooks_to_loader(
 
     def wrap_method(method_name: str):
         original_method = getattr(loader_class, method_name)
+        # Method wrapped by previous discovery or inherited from a wrapped
+        #   parent class
+        original_method = getattr(
+            original_method, "_ayon_original_method", original_method
+        )
 
         def wrapped_method(self, *args, **kwargs):
             # Call pre_<method_name> on all hooks
@@ -437,6 +442,7 @@ def add_hooks_to_loader(
 
             return result
 
+        wrapped_method._ayon_original_method = original_method
         setattr(loader_class, method_name, wrapped_method)
 
     for method in ("load", "update", "remove"):
