@@ -140,6 +140,35 @@ def test_original_basename_uses_template_root(monkeypatch):
     )
 
 
+@pytest.mark.parametrize(
+    "ext, files, expected",
+    [
+        ("bgeo.sc", "mesh.bgeo.sc", ["mesh.bgeo.sc"]),
+        (
+            "bgeo.sc",
+            ["cache.1001.bgeo.sc", "cache.1002.bgeo.sc"],
+            ["cache.1001.bgeo.sc", "cache.1002.bgeo.sc"],
+        ),
+        ("exr", "beauty.v001.EXR", ["beauty.v001.exr"]),
+        ("sc", "mesh.bgeo.sc", ["mesh.bgeo.sc"]),
+    ],
+)
+def test_original_basename_strips_representation_ext(
+    monkeypatch, ext, files, expected
+):
+    prepared = _prepare(
+        monkeypatch,
+        "{root[render]}/{project[name]}/{originalBasename}.{ext}",
+        {"name": "cache", "ext": ext, "files": files},
+    )
+    rootless = [
+        prepared.rootless_by_dst[str(dst)] for _, dst in prepared.transfers
+    ]
+    assert rootless == [
+        f"{{root[render]}}/demo/{filename}" for filename in expected
+    ]
+
+
 def test_unknown_root_falls_back_to_guessing(monkeypatch):
     """Without a root in the template the old guessing is used."""
     prepared = _prepare(
