@@ -451,9 +451,6 @@ class TagsDelegate(ValuePillDelegate):
     headers, keep the plain text rendering.
     """
 
-    def __init__(self, parent: QtCore.QObject | None = None) -> None:
-        super().__init__(parent, pill_height=16)
-
     def get_pills(
         self, index: QtCore.QModelIndex
     ) -> list[ValueOption] | None:
