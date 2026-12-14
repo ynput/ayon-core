@@ -418,7 +418,7 @@ def get_last_workfile_with_version_from_paths(
             continue
 
         if not match.groups():
-            output_filepaths.append(filename)
+            output_filepaths.append(filepath)
             continue
 
         file_version = int(match.group(1))

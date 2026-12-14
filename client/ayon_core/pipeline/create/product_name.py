@@ -445,6 +445,9 @@ def get_product_name(
         "name": task_name,
         "type": task_type,
     }
+    if task_entity:
+        task_value["attrib"] = task_entity.get("attrib") or {}
+
     if "{task}" in template_low:
         task_value = task_name
         # NOTE this is message for TDs and Admins -> not really for users
@@ -481,6 +484,7 @@ def get_product_name(
         fill_pairs["folder"] = {
             "name": folder_entity["name"],
             "type": folder_entity["folderType"],
+            "attrib": folder_entity.get("attrib") or {},
         }
         # Folder label was added ad-hoc and might not be passed from create
         #   plugins that do fake entities

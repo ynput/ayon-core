@@ -24,6 +24,7 @@ class TracebackWidget(QtWidgets.QWidget):
 
         clickable_frame = ClickableFrame(self)
         clickable_layout = QtWidgets.QHBoxLayout(clickable_frame)
+        clickable_layout.setSpacing(6)
         clickable_layout.setContentsMargins(0, 0, 0, 0)
 
         expand_label = QtWidgets.QLabel("Details", clickable_frame)
@@ -31,6 +32,8 @@ class TracebackWidget(QtWidgets.QWidget):
         clickable_layout.addStretch(1)
 
         show_details_layout = QtWidgets.QHBoxLayout()
+        show_details_layout.setContentsMargins(0, 0, 0, 0)
+        show_details_layout.setSpacing(6)
         show_details_layout.addWidget(expand_btn, 0)
         show_details_layout.addWidget(clickable_frame, 1)
 
@@ -40,6 +43,7 @@ class TracebackWidget(QtWidgets.QWidget):
         text_widget.setVisible(False)
 
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(show_details_layout, 0)
         layout.addWidget(text_widget, 1)
@@ -73,6 +77,7 @@ class ErrorMessageBox(QtWidgets.QDialog):
         content_scroll.setWidget(content_widget)
 
         content_layout = QtWidgets.QVBoxLayout(content_widget)
+        content_layout.setSpacing(6)
         content_layout.setContentsMargins(0, 0, 0, 0)
 
         # Store content widget before creation of content
@@ -87,6 +92,7 @@ class ErrorMessageBox(QtWidgets.QDialog):
 
         footer_widget = QtWidgets.QWidget(self)
         footer_layout = QtWidgets.QHBoxLayout(footer_widget)
+        footer_layout.setSpacing(6)
         footer_layout.setContentsMargins(0, 0, 0, 0)
         footer_layout.addWidget(copy_report_btn, 0)
         footer_layout.addStretch(1)
@@ -94,6 +100,8 @@ class ErrorMessageBox(QtWidgets.QDialog):
 
         bottom_line = self._create_line()
         main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.setContentsMargins(11, 11, 11, 11)
+        main_layout.setSpacing(6)
         if top_widget is not None:
             main_layout.addWidget(top_widget, 0)
         main_layout.addWidget(content_scroll, 1)

@@ -40,6 +40,7 @@ class ExperimentalToolsDialog(QtWidgets.QDialog):
         )
 
         empty_btns_layout = QtWidgets.QHBoxLayout()
+        empty_btns_layout.setSpacing(6)
         ok_btn = QtWidgets.QPushButton("OK", empty_widget)
 
         empty_btns_layout.setContentsMargins(0, 0, 0, 0)
@@ -47,6 +48,7 @@ class ExperimentalToolsDialog(QtWidgets.QDialog):
         empty_btns_layout.addWidget(ok_btn, 0)
 
         empty_layout = QtWidgets.QVBoxLayout(empty_widget)
+        empty_layout.setSpacing(6)
         empty_layout.setContentsMargins(0, 0, 0, 0)
         empty_layout.addWidget(empty_label)
         empty_layout.addStretch(1)
@@ -56,11 +58,13 @@ class ExperimentalToolsDialog(QtWidgets.QDialog):
 
         # Layout where buttons are added
         content_layout = QtWidgets.QVBoxLayout()
+        content_layout.setSpacing(6)
         content_layout.setContentsMargins(0, 0, 0, 0)
 
         tool_btns_widget = QtWidgets.QWidget(self)
 
         tool_btns_layout = QtWidgets.QVBoxLayout(tool_btns_widget)
+        tool_btns_layout.setSpacing(6)
         tool_btns_layout.setContentsMargins(0, 0, 0, 0)
         tool_btns_layout.addLayout(content_layout)
         tool_btns_layout.addStretch(1)
@@ -71,6 +75,8 @@ class ExperimentalToolsDialog(QtWidgets.QDialog):
 
         # Main layout
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(11, 11, 11, 11)
+        layout.setSpacing(6)
         layout.addWidget(empty_widget, 1)
         layout.addWidget(tool_btns_widget, 1)
 

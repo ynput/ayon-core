@@ -746,11 +746,12 @@ class AbstractTemplateBuilder(ABC):
                     "No matching profile found for current context."
                 )
 
-            if not preset.has_valid_path():
-                raise TemplateLoadFailed(
-                    f"Template path '{preset.path}' does not exist."
-                )
-            template_path: str = preset.path
+            if template_path is None:
+                if not preset.has_valid_path():
+                    raise TemplateLoadFailed(
+                        f"Template path '{preset.path}' does not exist."
+                    )
+                template_path: str = preset.path
             if keep_placeholders is None:
                 keep_placeholders: bool = preset.keep_placeholder
             if create_first_version is None:
@@ -1161,22 +1162,27 @@ class AbstractTemplateBuilder(ABC):
             TemplateLoadFailed: Profile was found but path is not set.
             TemplateNotFound: Path was set but file does not exist.
         """
-        task_name = self.current_task_name
-        task_type = self.current_task_type
-        folder_path = self.current_folder_path
+        build_profiles = self._get_build_profiles()
+        if not build_profiles:
+            return TemplatePreset()
+
+        task_type = None
+        if any(profile.get("task_types") for profile in build_profiles):
+            task_type = self.current_task_type
+
         folder_type = None
-        folder_entity = self.current_folder_entity
-        if folder_entity:
-            folder_type = folder_entity["folderType"]
+        if any(profile.get("folder_types") for profile in build_profiles):
+            folder_entity = self.current_folder_entity
+            if folder_entity:
+                folder_type = folder_entity["folderType"]
 
         filter_data = {
             "task_types": task_type,
-            "task_names": task_name,
+            "task_names": self.current_task_name,
             "folder_types": folder_type,
-            "folder_paths": folder_path,
+            "folder_paths": self.current_folder_path,
         }
 
-        build_profiles = self._get_build_profiles()
         profile = filter_profiles(
             build_profiles,
             filter_data,

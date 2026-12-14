@@ -193,6 +193,10 @@ def usd_contribution_layer_types():
     ]
 
 
+def usd_default_contribution_layer_types():
+    return ["asset", "shot"]
+
+
 class ContributionLayersModel(BaseSettingsModel):
     _layout = "compact"
     name: str = SettingsField(
@@ -204,7 +208,7 @@ class ContributionLayersModel(BaseSettingsModel):
         # because lists are mutable. However, the frontend can't interpret
         # the callable. It will fail to apply it as the default. Specifying
         # this default directly did not show any ill side effects.
-        default=["asset", "shot"],
+        default_factory=usd_default_contribution_layer_types,
         title="Scope",
         min_items=1,
         enum_resolver=usd_contribution_layer_types)
@@ -314,6 +318,7 @@ class CollectUSDLayerContributionsProfileModel(BaseSettingsModel):
 class CollectUSDLayerContributionsModel(BaseSettingsModel):
     enabled: bool = SettingsField(True, title="Enabled")
     contribution_layers: list[ContributionLayersModel] = SettingsField(
+        default_factory=list,
         title="Department Layer Orders",
         description=(
             "Available department layers and their order.\n\n"
@@ -754,6 +759,7 @@ class AyonEntityURIModel(BaseSettingsModel):
 
 class ExtractUSDLayerContributionModel(AyonEntityURIModel):
     enforce_default_prim: bool = SettingsField(
+        False,
         title="Always set default prim to folder name.",
         description=(
             "When enabled ignore any default prim specified on older "
@@ -1947,6 +1953,7 @@ class PublishPuginsModel(BaseSettingsModel):
         title="Collect Hierarchy"
     )
     CollectVersionTags: CollectVersionTagsModel = SettingsField(
+        default_factory=CollectVersionTagsModel,
         title="Collect Version Tags",
         description="Let artists pick version tags in the publisher.",
     )
@@ -2105,6 +2112,7 @@ DEFAULT_PUBLISH_VALUES = {
             "harmony",
             "hiero",
             "houdini",
+            "max",
             "maya",
             "nuke",
             "photoshop",

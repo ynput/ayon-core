@@ -86,6 +86,7 @@ class BrowserTasksWidget(QtWidgets.QWidget):
         )
 
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self._view)
 
