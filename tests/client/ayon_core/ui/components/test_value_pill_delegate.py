@@ -33,8 +33,9 @@ def test_short_label_is_used_when_label_does_not_fit(metrics):
 
 
 def test_pills_wrap_then_summarise_the_rest(metrics):
-    pills = [ValueOption(name, name) for name in ("aaa", "bbb", "ccc", "ddd")]
-    width = value_pill_width(metrics, "aaa") * 2 + 4
+    names = ("aaa", "bbb", "ccc", "ddd")
+    pills = [ValueOption(name, name) for name in names]
+    width = max(value_pill_width(metrics, name) for name in names) * 2 + 4
     delegate = ValuePillDelegate()
 
     two_lines = delegate._layout_lines(pills, width, metrics, 2)
