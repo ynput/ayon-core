@@ -57,6 +57,7 @@ from .plugins import (
 
     LoadPlugin,
     register_load_plugin_path,
+    deregister_load_plugin_path,
 )
 from .structures import (
     RepresentationContext,
@@ -128,6 +129,7 @@ __all__ = (
 
     "LoadPlugin",
     "register_load_plugin_path",
+    "deregister_load_plugin_path",
 
     # structures.py
     "RepresentationContext",

@@ -1007,3 +1007,9 @@ def register_load_plugin_path(path: str) -> None:
     """Register load plugin path."""
     register_plugin_path(LoadPlugin, path)
     register_plugin_path(LoaderPlugin, path)
+
+
+def deregister_load_plugin_path(path: str) -> None:
+    """Deregister load plugin path."""
+    deregister_plugin_path(LoadPlugin, path)
+    deregister_plugin_path(LoaderPlugin, path)
