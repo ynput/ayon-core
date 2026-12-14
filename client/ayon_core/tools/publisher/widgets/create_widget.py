@@ -261,6 +261,11 @@ class CreateWidget(QtWidgets.QWidget):
             parent=product_variant_widget,
             elide_mode=QtCore.Qt.ElideRight,
         )
+        product_name_hint = AYLabel(
+            parent=product_variant_widget,
+            dim=True,
+            elide_mode=QtCore.Qt.ElideRight,
+        )
 
         product_variant_layout = QtWidgets.QGridLayout(product_variant_widget)
         setup_attr_grid_layout(product_variant_layout)
@@ -271,6 +276,7 @@ class CreateWidget(QtWidgets.QWidget):
             align_attr_label(label_widget)
             product_variant_layout.addWidget(label_widget, row, 0)
             product_variant_layout.addWidget(widget, row, 1)
+        product_variant_layout.addWidget(product_name_hint, 1, 1)
 
         # Precreate attributes widget
         pre_create_widget = PreCreateWidget(controller, creators_attrs_widget)
@@ -362,6 +368,8 @@ class CreateWidget(QtWidgets.QWidget):
         self._context_widget = context_widget
 
         self.product_name_input = product_name_input
+        self._product_name_hint = product_name_hint
+        self._set_product_name("")
 
         self._variant_widget = variant_widget
 
@@ -531,7 +539,7 @@ class CreateWidget(QtWidgets.QWidget):
 
         self._product_names = product_names
         if product_names is None:
-            self.product_name_input.setText("< Folder is not set >")
+            self._set_product_name("", "< Folder is not set >")
 
     def _refresh_creators(self) -> None:
         # Refresh creators and add their product base types to list
@@ -726,8 +734,7 @@ class CreateWidget(QtWidgets.QWidget):
 
         # This should probably never happen?
         if not self._selected_creator_identifier:
-            if self.product_name_input.text():
-                self.product_name_input.setText("")
+            self._set_product_name("")
             return
 
         if variant_value is None:
@@ -736,13 +743,13 @@ class CreateWidget(QtWidgets.QWidget):
         if not self._compiled_name_pattern.match(variant_value):
             self._create_btn.setEnabled(False)
             self._set_variant_state_property("invalid")
-            self.product_name_input.setText("< Invalid variant >")
+            self._set_product_name("", "< Invalid variant >")
             return
 
         if not self._context_change_is_enabled():
             self._create_btn.setEnabled(True)
             self._set_variant_state_property("")
-            self.product_name_input.setText("< Valid variant >")
+            self._set_product_name("", "< Valid variant >")
             return
 
         folder_path = self._get_folder_path()
@@ -759,13 +766,20 @@ class CreateWidget(QtWidgets.QWidget):
         except TaskNotSetError:
             self._create_btn.setEnabled(False)
             self._set_variant_state_property("invalid")
-            self.product_name_input.setText("< Missing task >")
+            self._set_product_name("", "< Missing task >")
             return
 
-        self.product_name_input.setText(product_name)
+        self._set_product_name(product_name)
 
         self._create_btn.setEnabled(True)
         self._validate_product_name(product_name, variant_value)
+
+    def _set_product_name(self, product_name: str, hint: str = "") -> None:
+        """Show the product name, or a dimmed hint when there is none."""
+        self.product_name_input.setText(product_name)
+        self._product_name_hint.setText(hint or "< Undefined >")
+        self.product_name_input.setVisible(bool(product_name))
+        self._product_name_hint.setVisible(not product_name)
 
     def _validate_product_name(
         self, product_name: str, variant_value: str
