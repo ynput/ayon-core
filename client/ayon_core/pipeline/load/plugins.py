@@ -808,7 +808,7 @@ class LegacyLoadPlugin(LoadPlugin):
             "folder": repre_context.folder_entity,
             "product": repre_context.product_entity,
             "version": repre_context.version_entity,
-            "repre": repre_context.representation_entity,
+            "representation": repre_context.representation_entity,
         }
 
 
