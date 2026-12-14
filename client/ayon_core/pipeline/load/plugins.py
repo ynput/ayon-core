@@ -20,14 +20,11 @@ from ayon_core.pipeline.plugin_discover import (
 from ayon_core.settings import get_project_settings
 
 from .exceptions import UnsupportedSwitchError
+from .structures import RepresentationContext, ContainerItem
 from .utils import get_representation_path_from_context, get_repres_contexts
 
 if typing.TYPE_CHECKING:
-    from .context import (
-        LoadContext,
-        RepresentationContext,
-        ContainerItem,
-    )
+    from .context import LoadContext
 
 
 class LoaderPlugin(list):
@@ -682,7 +679,7 @@ class LegacyLoadPlugin(LoadPlugin):
         self,
         representation_context: RepresentationContext,
     ) -> bool:
-        legacy_context = self._to_legacy_context(representation_context)
+        legacy_context = representation_context.to_legacy_dict()
         return self._plugin_cls.is_compatible_loader(legacy_context)
 
     def collect_containers(self) -> None:
@@ -700,12 +697,12 @@ class LegacyLoadPlugin(LoadPlugin):
                         "Failed to get containers from host", exc_info=True
                     )
 
-            containers_by_name = {}
+            containers_by_name = defaultdict(list)
             for container in containers:
                 loader = container.get("loader")
                 if loader is None:
                     continue
-                containers_by_name[loader] = container
+                containers_by_name[loader].append(container)
 
             self._load_context.shared_data[self.shared_key] = (
                 containers_by_name
@@ -743,7 +740,7 @@ class LegacyLoadPlugin(LoadPlugin):
         # TODO allow options
     ) -> list[ContainerItem]:
         for repre_context in representation_contexts:
-            legacy_context = self._to_legacy_context(repre_context)
+            legacy_context = repre_context.to_legacy_dict()
             self._plugin_cls().load(legacy_context)
 
         # There is no way how to capture which containers were loaded
@@ -755,7 +752,7 @@ class LegacyLoadPlugin(LoadPlugin):
     ) -> None:
         for container, context in items:
             loader = self._plugin_cls()
-            repre_context = self._to_legacy_context(context)
+            repre_context = context.to_legacy_dict()
             loader.update(container.scene_data, repre_context)
 
     def remove_containers(
@@ -767,15 +764,9 @@ class LegacyLoadPlugin(LoadPlugin):
             plugin.remove(container.scene_data)
 
     def can_switch_container(self, container: ContainerItem) -> bool:
-        if not hasattr(self._plugin_cls, "switch"):
-            return False
-
-        repre_contexts = get_repres_contexts(
-            project_name=container.project_name,
-            representation_ids={container.representation_id},
-        )
-        repre_context = repre_contexts[container.representation_id]
-        return self.is_representation_compatible(repre_context)
+        # Compatibility with the target representation is checked when
+        #   the representation is chosen.
+        return hasattr(self._plugin_cls, "switch")
 
     def switch_containers(
         self, containers: list[ContainerItem]
@@ -795,27 +786,18 @@ class LegacyLoadPlugin(LoadPlugin):
                 project_name=project_name,
                 representation_ids=repre_ids,
             )
-            for repre_id, repre_context in repre_contexts.items():
+            for repre_id, legacy_context in repre_contexts.items():
+                repre_context = RepresentationContext.from_legacy_dict(
+                    legacy_context
+                )
                 if not self.is_representation_compatible(repre_context):
                     continue
 
                 containers = containers_by_repre_id[(project_name, repre_id)]
                 for container in containers:
                     loader = self._plugin_cls()
-                    loader.switch(container.scene_data, repre_context)
+                    loader.switch(container.scene_data, legacy_context)
         return []
-
-    @staticmethod
-    def _to_legacy_context(
-        repre_context: RepresentationContext
-    ) -> dict[str, Any]:
-        return {
-            "project": repre_context.project_entity,
-            "folder": repre_context.folder_entity,
-            "product": repre_context.product_entity,
-            "version": repre_context.version_entity,
-            "representation": repre_context.representation_entity,
-        }
 
 
 def register_loader_plugin(plugin):

@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import copy
 import typing
-from typing import Any, Iterable
+from typing import Any
 
-from ayon_core.lib import TrackDictChangesItem, Logger
+from ayon_core.lib import Logger
 from ayon_core.settings import get_project_settings
 from ayon_core.pipeline.plugin_discover import discover_with_report
 
@@ -16,202 +16,12 @@ from .plugins import (
     add_hooks_to_loader,
     LegacyLoadPlugin,
 )
+from .structures import RepresentationContext, ContainerItem
 
 if typing.TYPE_CHECKING:
     import logging
 
     from ayon_core.host import AbstractHost
-
-
-class RepresentationContext:
-    """Representation context used for loading.
-
-    Attributes:
-        project_entity (dict[str, Any]): Project entity.
-        folder_entity (dict[str, Any]): Folder entity.
-        product_entity (dict[str, Any]): Product entity.
-        version_entity (dict[str, Any]): Version entity.
-        representation_entity (dict[str, Any]): Representation entity.
-
-    """
-    project_entity: dict[str, Any]
-    folder_entity: dict[str, Any]
-    product_entity: dict[str, Any]
-    version_entity: dict[str, Any]
-    representation_entity: dict[str, Any]
-
-
-class ContainerItem:
-    """Container item of loaded content.
-
-    Args:
-        scene_identifier (str): Unique container id.
-        project_name (str): Project name.
-        representation_id (str): Representation id.
-        label (str): Label of container for UI purposes.
-        namespace (str): Group label of container for UI purposes.
-        version_locked (bool): Version is locked to ignore
-            the last version checks.
-        parent_scene_identifier (str | None): Parent container id. For visual
-            purposes.
-        scene_data (dict[str, Any] | None): Additional data stored to the
-            scene.
-        transient_data (dict[str, Any] | None): Internal load plugin data
-            related to the container. Could be any object e.g. node.
-
-    """
-    def __init__(
-        self,
-        load_plugin_identifier: str,
-        scene_identifier: str,
-        project_name: str,
-        representation_id: str,
-        label: str,
-        namespace: str,
-        *,
-        version_locked: bool = False,
-        is_dirty: bool = False,
-        parent_scene_identifier: str | None = None,
-        scene_data: dict[str, Any] | None = None,
-        transient_data: dict[str, Any] | None = None,
-    ) -> None:
-        self._load_plugin_identifier = load_plugin_identifier
-        self._scene_identifier = scene_identifier
-        self._project_name = project_name
-        self._representation_id = representation_id
-        self._label = label
-        self._namespace = namespace
-        self._version_locked = version_locked
-        self._is_dirty = is_dirty
-        self._parent_scene_identifier = parent_scene_identifier
-
-        if transient_data is None:
-            transient_data = {}
-
-        if scene_data is None:
-            scene_data = {}
-
-        self._orig_generic_data = {
-            "scene_identifier": self._scene_identifier,
-            "project_name": self._project_name,
-            "representation_id": self._representation_id,
-            "label": self._label,
-            "namespace": self._namespace,
-            "load_plugin_identifier": self._load_plugin_identifier,
-            "version_locked": self._version_locked,
-            "is_dirty": self._is_dirty,
-            "parent_scene_identifier": self._parent_scene_identifier,
-        }
-        self._scene_data = scene_data
-        self._origin_scene_data = copy.deepcopy(scene_data)
-        self._transient_data = transient_data
-
-    # --- Dictionary like methods ---
-    def __getitem__(self, key: str) -> Any:
-        return self._scene_data[key]
-
-    def __contains__(self, key: str) -> bool:
-        return key in self._scene_data
-
-    def __setitem__(self, key: str, value: Any) -> None:
-        if key in self._scene_data and self._scene_data[key] == value:
-            return
-
-        self._scene_data[key] = value
-
-    def get(self, key: str, default: Any = None) -> Any:
-        return self._scene_data.get(key, default)
-
-    def pop(self, key: str, *args, **kwargs) -> Any:
-        return self._scene_data.pop(key, *args, **kwargs)
-
-    def keys(self) -> Iterable[str]:
-        return self._scene_data.keys()
-
-    def values(self) -> Iterable[Any]:
-        return self._scene_data.values()
-
-    def items(self) -> Iterable[tuple[str, Any]]:
-        return self._scene_data.items()
-    # ------
-
-    def get_scene_identifier(self) -> str:
-        return self._scene_identifier
-
-    def get_project_name(self) -> str:
-        return self._project_name
-
-    def get_representation_id(self) -> str:
-        return self._representation_id
-
-    def get_is_dirty(self) -> bool:
-        return self._is_dirty
-
-    def set_is_dirty(self, dirty: bool) -> None:
-        if dirty is self._is_dirty:
-            return
-        self._is_dirty = dirty
-        # TODO trigger event
-
-    def get_version_locked(self) -> bool:
-        return self._version_locked
-
-    def set_version_locked(self, version_locked: bool) -> None:
-        if self._version_locked == version_locked:
-            return
-        self._version_locked = version_locked
-        # TODO trigger event
-
-    def get_load_plugin_identifier(self) -> str:
-        return self._load_plugin_identifier
-
-    def get_scene_data(self) -> dict[str, Any]:
-        return copy.deepcopy(self._scene_data)
-
-    def get_origin_scene_data(self) -> dict[str, Any]:
-        return copy.deepcopy(self._origin_scene_data)
-
-    def get_transient_data(self) -> dict[str, Any]:
-        """Transient data are manager by load plugin.
-
-        Should be used for any arbitrary data needed for a container
-            management.
-
-        """
-        return self._transient_data
-
-    def get_changes(self) -> TrackDictChangesItem:
-        """Calculate and return changes.
-
-        Returns:
-            TrackDictChangesItem: Calculated changes on container.
-
-        """
-        new_data = {
-            "scene_identifier": self._scene_identifier,
-            "project_name": self._project_name,
-            "representation_id": self._representation_id,
-            "label": self._label,
-            "namespace": self._namespace,
-            "load_plugin_identifier": self._load_plugin_identifier,
-            "version_locked": self._version_locked,
-            "is_dirty": self._is_dirty,
-            "parent_scene_identifier": self._parent_scene_identifier,
-            "scene_data": self.get_scene_data(),
-        }
-        orig_data = copy.deepcopy(self._orig_generic_data)
-        orig_data["scene_data"] = self.get_origin_scene_data()
-        return TrackDictChangesItem(orig_data, new_data)
-
-    id: str = property(get_scene_identifier)
-    scene_identifier: str = property(get_scene_identifier)
-    project_name: str = property(get_project_name)
-    load_plugin_identifier: str = property(get_load_plugin_identifier)
-    representation_id: str = property(get_representation_id)
-    scene_data: dict[str, Any] = property(get_scene_data)
-    origin_scene_data: dict[str, Any] = property(get_origin_scene_data)
-    transient_data: dict[str, Any] = property(get_transient_data)
-    changes: TrackDictChangesItem = property(get_changes)
 
 
 class LoadContext:
