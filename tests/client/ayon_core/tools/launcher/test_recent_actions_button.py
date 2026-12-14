@@ -142,7 +142,7 @@ def test_recent_action_runs_after_the_click_on_its_row(qapp, parent):
     popup = RecentActionsPopup(controller, parent)
     popup.show()
     popup._rebuild_rows(controller.get_recent_action_items())
-    (row,) = popup._rows
+    (row,) = popup.findChildren(recent_actions_widget._RecentActionRow)
     triggered = []
 
     def trigger_recent_action(record_id):
@@ -183,7 +183,7 @@ def test_recent_action_does_not_run_when_released_outside_its_row(
     popup = RecentActionsPopup(controller, parent)
     popup.show()
     popup._rebuild_rows(controller.get_recent_action_items())
-    (row,) = popup._rows
+    (row,) = popup.findChildren(recent_actions_widget._RecentActionRow)
     triggered = []
     controller.trigger_recent_action = triggered.append
 

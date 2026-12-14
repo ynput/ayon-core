@@ -372,7 +372,6 @@ class RecentActionsPopup(AYDropdownPopup):
             parent, variant=AYDropdownPopup.Variants.Low_Framed_Thin
         )
         self._controller = controller
-        self._rows = []
         self._refresh_thread = None
         self._anchor_widget = None
         # Urls of icons that were downloaded by the refresh thread. Until
@@ -515,7 +514,6 @@ class RecentActionsPopup(AYDropdownPopup):
 
     def _rebuild_rows(self, items):
         # Everything but the label for an empty list
-        self._rows = []
         while self._rows_layout.count() > 1:
             layout_item = self._rows_layout.takeAt(1)
             if layout_item.widget():
@@ -558,7 +556,6 @@ class RecentActionsPopup(AYDropdownPopup):
             row.favorite_toggled.connect(self._on_favorite_toggled)
             row.context_menu_requested.connect(self._on_context_menu)
             self._add_row_widget(row)
-            self._rows.append(row)
         self._rows_layout.addStretch(1)
 
     def _add_row_widget(self, widget):
