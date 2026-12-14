@@ -5,7 +5,6 @@ from abc import ABC, abstractmethod
 from collections import defaultdict
 import logging
 import os
-import uuid
 import typing
 from typing import Any, Optional, Type
 
@@ -26,6 +25,7 @@ from .structures import (
     ContainerItem,
     LoadItem,
     LoadItemResult,
+    container_from_host_record,
 )
 from .utils import get_representation_path_from_context, get_repres_contexts
 
@@ -570,13 +570,36 @@ class LoadPlugin(ABC):
                 )
             setattr(self, key, value)
 
-    @abstractmethod
-    def collect_containers(self) -> None:
-        """Collect containers from the current workfile.
+    def collect_containers(
+        self, host_containers: list[dict[str, Any]]
+    ) -> list[ContainerItem]:
+        """Containers of this plugin in the current scene.
 
-        This method is called by LoadContext on initialization and on reset.
+        The host lists its containers once for all plugins,
+            'host_containers' are the records loaded by this plugin, i.e.
+            their 'loader' is this plugin's identifier.
+
+        Override when the plugin keeps its containers where the host listing
+            does not find them. Use 'load_context.collection_shared_data'
+            to share a scene scan with other plugins.
+
+        Args:
+            host_containers (list[dict[str, Any]]): Records from
+                'host.get_containers()' loaded by this plugin.
+
+        Returns:
+            list[ContainerItem]: Containers of the plugin.
+
         """
-        pass
+        project_name = self.load_context.get_project_name()
+        containers = []
+        for record in host_containers:
+            container = container_from_host_record(
+                record, self.identifier, project_name
+            )
+            if container is not None:
+                containers.append(container)
+        return containers
 
     def is_representation_compatible(
         self,
@@ -793,23 +816,6 @@ class LoadPlugin(ABC):
         """
         raise UnsupportedSwitchError()
 
-    def _add_containers_to_context(
-        self,
-        containers: list[ContainerItem],
-    ) -> None:
-        """Helper method to add containers to load context."""
-        self._load_context.add_containers(containers)
-
-    @staticmethod
-    def _is_valid_representation_id(repre_id: Any) -> bool:
-        if not repre_id:
-            return False
-        try:
-            uuid.UUID(repre_id)
-        except (ValueError, TypeError, AttributeError):
-            return False
-        return True
-
 
 class LegacyLoadPlugin(LoadPlugin):
     """Wraps a 'LoaderPlugin' class so 'LoadContext' can use it.
@@ -818,8 +824,6 @@ class LegacyLoadPlugin(LoadPlugin):
         don't report their containers, the return value of their 'load'
         is available as 'LoadItemResult.legacy_result'.
     """
-    shared_key = "legacy_containers"
-
     def __init__(
         self,
         plugin_cls: Type[LoaderPlugin],
@@ -869,58 +873,6 @@ class LegacyLoadPlugin(LoadPlugin):
         return self._plugin_cls.get_representation_name_aliases(
             representation_name
         )
-
-    def collect_containers(self) -> None:
-        containers_by_name = self._load_context.shared_data.get(
-            self.shared_key
-        )
-        if containers_by_name is None:
-            containers = []
-            host = self.load_context.host
-            if hasattr(host, "get_containers"):
-                try:
-                    containers = self.load_context.host.get_containers()
-                except Exception:
-                    self.log.error(
-                        "Failed to get containers from host", exc_info=True
-                    )
-
-            containers_by_name = defaultdict(list)
-            for container in containers:
-                loader = container.get("loader")
-                if loader is None:
-                    continue
-                containers_by_name[loader].append(container)
-
-            self._load_context.shared_data[self.shared_key] = (
-                containers_by_name
-            )
-
-        current_project = self.load_context.get_project_name()
-        items = []
-        for container in containers_by_name.get(self.identifier) or []:
-            repre_id = container["representation"]
-            if not self._is_valid_representation_id(repre_id):
-                continue
-            scene_id = container.get("objectName")
-            if not scene_id:
-                scene_id = uuid.uuid4().hex
-            project_name = container.get("project_name") or current_project
-            namespace = container.get("namespace")
-            label = container.get("name")
-
-            item = ContainerItem(
-                load_plugin_identifier=self.identifier,
-                scene_identifier=scene_id,
-                project_name=project_name,
-                representation_id=repre_id,
-                scene_data=container,
-                label=label,
-                namespace=namespace,
-            )
-            items.append(item)
-
-        self._add_containers_to_context(items)
 
     def load(self, item: LoadItem) -> list[ContainerItem]:
         self._load_legacy(item)

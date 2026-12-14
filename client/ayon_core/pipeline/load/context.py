@@ -23,7 +23,9 @@ from .structures import (
     LoadItem,
     LoadItemResult,
     LoadResult,
+    container_from_host_record,
 )
+from .exceptions import UnavailableSharedData
 from .utils import get_representation_contexts_by_ids
 
 if typing.TYPE_CHECKING:
@@ -46,7 +48,7 @@ class LoadContext:
     def __init__(self, host: AbstractHost) -> None:
         self.log: logging.Logger = Logger.get_logger(self.__class__.__name__)
         self._host: AbstractHost = host
-        self._shared_data: dict[str, Any] = {}
+        self._collection_shared_data: dict[str, Any] | None = None
         self._plugins: dict[str, LoadPlugin] = {}
         self._plugins_discovered: bool = False
         self._project_settings: dict[str, Any] | None = None
@@ -73,7 +75,6 @@ class LoadContext:
 
         Containers are collected again on next access.
         """
-        self._shared_data = {}
         self._containers = None
 
     def get_project_name(self) -> str:
@@ -134,17 +135,26 @@ class LoadContext:
         return self._containers
 
     @property
-    def shared_data(self) -> dict[str, Any]:
-        """Access to shared data of load plugins.
+    def collection_shared_data(self) -> dict[str, Any]:
+        """Data shared between load plugins while collecting containers.
 
-        It is common that load plugins do store data the same way for all
-        containers. This helps to share data between the plugins.
+        Plugins that list their containers themselves can keep a scene scan
+            here, so other plugins reuse it instead of scanning again.
+            The data are cleared when the collection finishes, so they
+            can't get stale.
+
+        Raises:
+            UnavailableSharedData: When used outside of collection.
 
         Returns:
             dict[str, Any]: Shared data.
 
         """
-        return self._shared_data
+        if self._collection_shared_data is None:
+            raise UnavailableSharedData(
+                "Shared data are available only during container collection."
+            )
+        return self._collection_shared_data
 
     def get_representation_contexts(
         self,
@@ -463,5 +473,55 @@ class LoadContext:
 
     def _collect_containers(self) -> None:
         self._containers = {}
-        for plugin in self.get_plugins().values():
-            plugin.collect_containers()
+        self._collection_shared_data = {}
+        try:
+            records_by_plugin_id = self._get_host_records_by_plugin_id()
+            for plugin_id, plugin in self.get_plugins().items():
+                records = records_by_plugin_id.pop(plugin_id, [])
+                try:
+                    containers = plugin.collect_containers(records)
+                except Exception:
+                    self.log.warning(
+                        f"Failed to collect containers of '{plugin_id}'",
+                        exc_info=True,
+                    )
+                    continue
+                self.add_containers(containers or [])
+
+            # Keep containers of unknown or missing plugins listed, so they
+            #   can be found and reported.
+            project_name = self.get_project_name()
+            for plugin_id, records in records_by_plugin_id.items():
+                self.add_containers([
+                    container
+                    for record in records
+                    if (container := container_from_host_record(
+                        record, plugin_id, project_name
+                    )) is not None
+                ])
+        finally:
+            self._collection_shared_data = None
+
+    def _get_host_records_by_plugin_id(
+        self
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Containers listed by the host, by loader identifier.
+
+        The host lists containers once for all plugins.
+        """
+        get_containers = getattr(self._host, "get_containers", None)
+        if get_containers is None:
+            return {}
+
+        try:
+            records = list(get_containers())
+        except Exception:
+            self.log.error("Failed to get containers from host", exc_info=True)
+            return {}
+
+        records_by_plugin_id = collections.defaultdict(list)
+        for record in records:
+            plugin_id = record.get("loader")
+            if plugin_id:
+                records_by_plugin_id[plugin_id].append(record)
+        return records_by_plugin_id

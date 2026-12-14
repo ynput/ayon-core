@@ -6,15 +6,10 @@ from .exceptions import MissingMethodsError
 
 
 class ILoadHost(AbstractHost):
-    """DEPRECATED Implementation requirements to be load representations.
+    """Host that can list containers loaded by load plugins.
 
-    The loading logic was moved to load plugins and host does not need any
-        special implementation to use load logic.
-
-    This interface is deprecated and will be removed in future releases.
-
-    The load plugins can do referencing even without implementation of methods
-    here, but switch and removement of containers would not be possible.
+    The loading logic lives in load plugins. The host lists the containers
+        in the scene once for all load plugins, see 'get_containers'.
     """
 
     @staticmethod
@@ -28,15 +23,18 @@ class ILoadHost(AbstractHost):
         pass
 
     def get_containers(self):
-        """Retrieve referenced containers from scene.
+        """Containers in the scene, the way the host stores them.
 
-        This can be implemented in hosts where referencing can be used.
+        'LoadContext' calls this once and gives each load plugin the records
+            with its identifier in 'loader'. Records of unknown loaders are
+            still listed, so missing load plugins can be detected.
 
-        DEPRECATION:
-            Container selection was moved to load plugins.
+        Load plugins that keep their containers somewhere this does not
+            look override 'LoadPlugin.collect_containers'.
 
         Returns:
-            list[dict]: Information about loaded containers.
+            list[dict]: Container records. Each has at least 'objectName',
+                'loader', 'representation' and 'project_name'.
         """
         return []
 

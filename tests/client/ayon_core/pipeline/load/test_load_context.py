@@ -11,6 +11,7 @@ import pytest
 
 from ayon_core.pipeline.load import context as context_module
 from ayon_core.pipeline.load.context import LoadContext
+from ayon_core.pipeline.load.exceptions import UnavailableSharedData
 from ayon_core.pipeline.load.plugins import (
     LoadPlugin,
     LoaderPlugin,
@@ -90,8 +91,8 @@ class SceneLoadPlugin(LoadPlugin):
         self.removed = []
         self.updated = []
 
-    def collect_containers(self):
-        self._add_containers_to_context(list(self.scene))
+    def collect_containers(self, host_containers):
+        return super().collect_containers(host_containers) + self.scene
 
     def load(self, item):
         if item.options.get("fail"):
@@ -292,3 +293,97 @@ def test_legacy_loader_gets_legacy_context(load_context_factory):
     assert legacy_context["representation"] is context.representation_entity
     assert name == "modelMain"
     assert options == {"count": 2}
+
+
+def make_record(loader, container_id=None):
+    return {
+        "objectName": container_id or uuid.uuid4().hex,
+        "loader": loader,
+        "name": "modelMain",
+        "namespace": "ns",
+        "representation": uuid.uuid4().hex,
+        "project_name": PROJECT_NAME,
+    }
+
+
+class OtherScenePlugin(SceneLoadPlugin):
+    pass
+
+
+class SharedScanPlugin(SceneLoadPlugin):
+    """Lists containers from a scan shared with other plugins."""
+    scans = 0
+
+    def collect_containers(self, host_containers):
+        shared = self.load_context.collection_shared_data
+        if "scan" not in shared:
+            SharedScanPlugin.scans += 1
+            shared["scan"] = [make_record(self.identifier, "custom_1")]
+        return [
+            ContainerItem(
+                load_plugin_identifier=self.identifier,
+                scene_identifier=record["objectName"],
+                project_name=PROJECT_NAME,
+                representation_id=record["representation"],
+                label="custom",
+                namespace="ns",
+            )
+            for record in shared["scan"]
+        ]
+
+
+class OtherSharedScanPlugin(SharedScanPlugin):
+    def collect_containers(self, host_containers):
+        assert "scan" in self.load_context.collection_shared_data
+        return []
+
+
+def test_host_lists_containers_once_for_all_plugins(load_context_factory):
+    host = FakeHost([
+        make_record("SceneLoadPlugin", "a"),
+        make_record("OtherScenePlugin", "b"),
+        make_record("SceneLoadPlugin", "c"),
+    ])
+    load_context = load_context_factory(
+        [SceneLoadPlugin, OtherScenePlugin], host=host
+    )
+
+    containers = load_context.get_containers()
+
+    assert host.get_containers_calls == 1
+    assert {
+        container_id: container.load_plugin_identifier
+        for container_id, container in containers.items()
+    } == {
+        "a": "SceneLoadPlugin",
+        "b": "OtherScenePlugin",
+        "c": "SceneLoadPlugin",
+    }
+
+
+def test_containers_of_unknown_plugins_are_listed(load_context_factory):
+    host = FakeHost([
+        make_record("SceneLoadPlugin", "known"),
+        make_record("RemovedLoader", "orphan"),
+    ])
+    load_context = load_context_factory([SceneLoadPlugin], host=host)
+
+    orphan = load_context.get_container_by_id("orphan")
+
+    assert orphan is not None
+    assert orphan.load_plugin_identifier == "RemovedLoader"
+    assert load_context.get_plugin("RemovedLoader") is None
+
+
+def test_shared_data_only_during_collection(load_context_factory):
+    SharedScanPlugin.scans = 0
+    load_context = load_context_factory(
+        [SharedScanPlugin, OtherSharedScanPlugin]
+    )
+
+    containers = load_context.get_containers()
+
+    assert SharedScanPlugin.scans == 1
+    assert list(containers) == ["custom_1"]
+    with pytest.raises(UnavailableSharedData):
+        load_context.collection_shared_data

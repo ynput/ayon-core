@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import traceback
+import uuid
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
@@ -354,3 +355,39 @@ class LoadResult:
     @property
     def success(self) -> bool:
         return not self.errors
+
+
+def container_from_host_record(
+    record: dict[str, Any],
+    load_plugin_identifier: str,
+    default_project_name: str,
+) -> ContainerItem | None:
+    """Convert a container record from 'host.get_containers()'.
+
+    Args:
+        record (dict[str, Any]): Container data listed by the host.
+        load_plugin_identifier (str): Identifier of the plugin that loaded
+            the container.
+        default_project_name (str): Project used when the record has none.
+
+    Returns:
+        ContainerItem | None: Container, or None when the record has no
+            valid representation id.
+
+    """
+    repre_id = record.get("representation")
+    try:
+        uuid.UUID(repre_id)
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+    return ContainerItem(
+        load_plugin_identifier=load_plugin_identifier,
+        scene_identifier=record.get("objectName") or uuid.uuid4().hex,
+        project_name=record.get("project_name") or default_project_name,
+        representation_id=repre_id,
+        label=record.get("name"),
+        namespace=record.get("namespace"),
+        version_locked=bool(record.get("version_locked")),
+        scene_data=record,
+    )
