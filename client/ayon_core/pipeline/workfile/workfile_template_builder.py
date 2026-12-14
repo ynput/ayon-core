@@ -746,11 +746,12 @@ class AbstractTemplateBuilder(ABC):
                     "No matching profile found for current context."
                 )
 
-            if not preset.has_valid_path():
-                raise TemplateLoadFailed(
-                    f"Template path '{preset.path}' does not exist."
-                )
-            template_path: str = preset.path
+            if template_path is None:
+                if not preset.has_valid_path():
+                    raise TemplateLoadFailed(
+                        f"Template path '{preset.path}' does not exist."
+                    )
+                template_path: str = preset.path
             if keep_placeholders is None:
                 keep_placeholders: bool = preset.keep_placeholder
             if create_first_version is None:
