@@ -144,11 +144,10 @@ class OverviewWidget(QtWidgets.QFrame):
         product_view_layout.addLayout(product_views_layout, 1)
         product_view_layout.addLayout(product_view_btns_layout, 0)
 
-        # Same top offset as titles in panels on publish page
         product_views_wrap_layout = QtWidgets.QVBoxLayout(
             product_views_widget
         )
-        product_views_wrap_layout.setContentsMargins(0, 10, 0, 0)
+        product_views_wrap_layout.setContentsMargins(0, 0, 0, 0)
         product_views_wrap_layout.addWidget(product_view_widget, 1)
         product_views_widget.setFixedWidth(self.views_default_width)
 

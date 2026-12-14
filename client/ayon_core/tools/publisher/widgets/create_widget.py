@@ -325,10 +325,9 @@ class CreateWidget(QtWidgets.QWidget):
         main_splitter_widget.setStretchFactor(0, 1)
         main_splitter_widget.setStretchFactor(1, 3)
 
-        # Same top offset as titles in panels on publish page
         layout = QtWidgets.QVBoxLayout(self)
         layout.setSpacing(6)
-        layout.setContentsMargins(0, 10, 0, 0)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(main_splitter_widget, 1)
 
         prereq_timer = QtCore.QTimer()
