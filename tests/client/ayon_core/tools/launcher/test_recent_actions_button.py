@@ -169,6 +169,34 @@ def test_recent_action_runs_after_the_click_on_its_row(qapp, parent):
     assert not popup.isVisible()
 
 
+def test_recent_action_does_not_run_when_released_outside_its_row(
+    qapp, parent
+):
+    controller = FakeController(supported=True)
+    controller.items = [RecentActionItem(
+        record_id="r1",
+        action_type="local",
+        identifier="maya",
+        timestamp=time.time(),
+        label="Maya",
+    )]
+    popup = RecentActionsPopup(controller, parent)
+    popup.show()
+    popup._rebuild_rows(controller.get_recent_action_items())
+    (row,) = popup._rows
+    triggered = []
+    controller.trigger_recent_action = triggered.append
+
+    QTest.mousePress(row, QtCore.Qt.LeftButton, pos=row.rect().center())
+    QTest.mouseRelease(
+        row, QtCore.Qt.LeftButton, pos=row.rect().bottomRight() * 2
+    )
+    QTest.qWait(50)
+
+    assert triggered == []
+    assert popup.isVisible()
+
+
 def test_popup_looks_up_webaction_icons_that_are_not_found(
     qapp, parent, monkeypatch
 ):

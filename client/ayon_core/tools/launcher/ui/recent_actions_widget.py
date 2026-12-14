@@ -337,14 +337,18 @@ class _RecentActionRow(QtWidgets.QWidget):
             self._record_id, self._favorite_btn.isChecked()
         )
 
-    def mousePressEvent(self, event):
-        if event.button() == QtCore.Qt.LeftButton:
-            child = self.childAt(event.pos())
-            if not isinstance(child, QtWidgets.QPushButton):
-                self.replay_requested.emit(self._record_id)
-        super().mousePressEvent(event)
-
     def mouseReleaseEvent(self, event):
+        if (
+            event.button() == QtCore.Qt.LeftButton
+            and self.rect().contains(event.pos())
+            and not isinstance(
+                self.childAt(event.pos()), QtWidgets.QPushButton
+            )
+        ):
+            self.replay_requested.emit(self._record_id)
+            event.accept()
+            return
+
         if event.button() == QtCore.Qt.RightButton:
             # A right click, not 'contextMenuEvent' - the popup this row
             # lives in is a 'Qt::Popup' window, and Windows does not
