@@ -18,14 +18,12 @@ from qtpy.QtCore import (
     Signal,
 )
 from qtpy.QtGui import (
-    QBrush,
     QColor,
     QCursor,
     QIcon,
     QPainter,
     QPaintEvent,
     QPalette,
-    QPen,
 )
 from qtpy.QtWidgets import (
     QHeaderView,
@@ -40,6 +38,7 @@ from qtpy.QtWidgets import (
 from ayon_core.lib import Logger
 
 from ..drawers._utils import enum_to_str
+from ..drawers.tree_view import fill_cell_grid
 from ..style_types import StyleData, get_ayon_style
 from ..variants import AYTableViewVariants
 from .header_view import is_last_visible_section
@@ -1506,33 +1505,9 @@ class TableItemDelegate(StyleMixin, QtWidgets.QStyledItemDelegate):
                 )
             )
 
-        painter.setBrush(QBrush(bg_color))
-
-        view = self.parent()
-        show_grid = getattr(view, "_show_grid", True)
-        pen_width = base_style.get("border-width", 0) if show_grid else 0
-        if pen_width > 0:
-            pen_color = QColor(base_style.get("border-color", "#000000"))
-            pen = QPen(pen_color)
-            pen.setWidth(pen_width)
-            painter.setPen(pen)
-        else:
-            painter.setPen(Qt.PenStyle.NoPen)
-        column = index.column()
-        if not show_grid:
-            painter.fillRect(opt.rect, bg_color)
-        elif column == 1:
-            painter.fillRect(opt.rect, bg_color)
-            painter.drawPolyline(
-                [
-                    opt.rect.topLeft(),
-                    opt.rect.topRight(),
-                    opt.rect.bottomRight(),
-                    opt.rect.bottomLeft(),
-                ]
-            )
-        else:
-            painter.drawRect(opt.rect)
+        painter.fillRect(opt.rect, bg_color)
+        if getattr(self.parent(), "_show_grid", True):
+            fill_cell_grid(painter, opt.rect, base_style)
 
         if has_widget:
             painter.restore()

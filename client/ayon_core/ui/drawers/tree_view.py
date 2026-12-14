@@ -5,13 +5,43 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from qtpy.QtCore import QRect, QSize, Qt
-from qtpy.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen
+from qtpy.QtGui import QBrush, QColor, QPainter, QPainterPath
 from qtpy.QtWidgets import QStyle, QStyleOption, QTreeView, QWidget
 
 from ._utils import enum_to_str, get_icon
 
 if TYPE_CHECKING:
     from ..style import AYONStyle
+
+
+def fill_cell_grid(
+    painter: QPainter,
+    rect: QRect,
+    style: dict,
+    right_edge: bool = True,
+) -> None:
+    """Fill the grid lines an AYTableView cell owns, inside ``rect``.
+
+    A cell owns only its bottom and right edge, so the line between two
+    cells is filled once and stays one sharp pixel wide.
+
+    Args:
+        painter: The QPainter to draw on.
+        rect: The cell rectangle.
+        style: The style data with 'border-color' and 'border-width'.
+        right_edge: Whether to fill the right edge as well.
+    """
+    width = int(style.get("border-width", 1))
+    if width <= 0:
+        return
+    color = QColor(style.get("border-color"))
+    painter.fillRect(
+        rect.left(), rect.bottom() + 1 - width, rect.width(), width, color
+    )
+    if right_edge:
+        painter.fillRect(
+            rect.right() + 1 - width, rect.top(), width, rect.height(), color
+        )
 
 
 class TreeViewDrawer:
@@ -77,28 +107,6 @@ class TreeViewDrawer:
             return int(style.get("indent", 20))
         return 0
 
-    def _draw_cell_border(
-        self,
-        painter: QPainter,
-        rect: QRect,
-        style: dict,
-    ) -> None:
-        """Draw top and bottom border lines for an AYTableView cell."""
-        painter.setPen(
-            QPen(
-                QColor(style.get("border-color")), style.get("border-width", 1)
-            )
-        )
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawLines(
-            [
-                rect.topLeft(),
-                rect.topRight(),
-                rect.bottomLeft(),
-                rect.bottomRight(),
-            ]
-        )
-
     def _resolve_tree_view(self, widget: QWidget | None) -> QWidget | None:
         """Resolve widget to the actual QTreeView/AYTableView."""
         if widget is not None and not isinstance(widget, QTreeView):
@@ -137,7 +145,7 @@ class TreeViewDrawer:
             bg_key = "background-color-item"
         painter.fillRect(rect, QColor(style.get(bg_key, "transparent")))
         if is_table and show_grid:
-            self._draw_cell_border(painter, rect, style)
+            fill_cell_grid(painter, rect, style, right_edge=False)
         painter.restore()
 
     def _paint_icon(
