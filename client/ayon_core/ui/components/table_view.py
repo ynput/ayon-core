@@ -43,6 +43,7 @@ from ayon_core.lib import Logger
 from ..drawers._utils import enum_to_str
 from ..style_types import StyleData, get_ayon_style
 from ..variants import AYTableViewVariants
+from .header_view import is_last_visible_section
 from .scroll_area import AYScrollBar
 from .style_mixin import StyleMixin
 from .table_model import PaginatedTableModel
@@ -124,18 +125,20 @@ class AYTableHeader(StyleMixin, QHeaderView):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setClipRect(rect)
 
-        # Draw cell background and the column separator on its right edge
+        # Draw cell background and the column separator on its right edge,
+        #   the last column has no column to separate from
         painter.fillRect(
             rect, QColor(tbl_style.get("header-background-color", "#272d35"))
         )
-        border_width = int(tbl_style.get("header-border-width", 1))
-        painter.fillRect(
-            rect.right() + 1 - border_width,
-            rect.top(),
-            border_width,
-            rect.height(),
-            QColor(tbl_style.get("header-border-color", "#41474d")),
-        )
+        if not is_last_visible_section(self, logical_index):
+            border_width = int(tbl_style.get("header-border-width", 1))
+            painter.fillRect(
+                rect.right() + 1 - border_width,
+                rect.top(),
+                border_width,
+                rect.height(),
+                QColor(tbl_style.get("header-border-color", "#41474d")),
+            )
 
         # Label text
         padding = tbl_style.get("header-padding", [4, 8])
