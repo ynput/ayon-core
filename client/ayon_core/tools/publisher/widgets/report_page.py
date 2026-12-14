@@ -953,15 +953,7 @@ class PublishInstancesViewWidget(QtWidgets.QWidget):
 
     def set_report(self, report: PublishReport):
         self.clear()
-        identifiers = {
-            instance_info.creator_identifier
-            for instance_info in report.instances_by_id.values()
-        }
-        identifiers.add(CONTEXT_ID)
-        identifier_icons = {
-            identifier: self._controller.get_creator_icon(identifier)
-            for identifier in identifiers
-        }
+        icons_by_instance_id = self._controller.get_publish_instance_icons()
 
         widgets: list[PublishInstanceCardWidget] = []
         group_widgets: list[FamilyGroupLabel] = []
@@ -977,7 +969,7 @@ class PublishInstancesViewWidget(QtWidgets.QWidget):
         context_widget = PublishInstanceCardWidget(
             CONTEXT_ID,
             report.context.label,
-            identifier_icons[CONTEXT_ID],
+            icons_by_instance_id.get(CONTEXT_ID),
             logs_summary,
             publish_can_continue,
             self._instance_view
@@ -1000,7 +992,7 @@ class PublishInstancesViewWidget(QtWidgets.QWidget):
 
             instance_infos.sort(key=lambda i: i.label)
             for instance_info in instance_infos:
-                icon = identifier_icons[instance_info.creator_identifier]
+                icon = icons_by_instance_id.get(instance_info.id)
 
                 widget = PublishInstanceCardWidget(
                     instance_info.id,

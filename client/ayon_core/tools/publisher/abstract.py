@@ -468,6 +468,24 @@ class AbstractPublisherCommon(ABC):
         """
         pass
 
+    @abstractmethod
+    def get_creator_icon(
+        self, identifier: str
+    ) -> str | dict[str, Any] | None:
+        """Receive creator's icon by identifier.
+
+        Todos:
+            Icon should be part of 'CreatorItem'.
+
+        Args:
+            identifier (str): Creator's identifier.
+
+        Returns:
+            str | dict[str, Any] | None: Creator's icon string.
+
+        """
+        pass
+
 
 class AbstractPublisherBackend(AbstractPublisherCommon):
     @abstractmethod
@@ -730,24 +748,6 @@ class AbstractPublisherFrontend(AbstractPublisherCommon):
 
         Returns:
             CreatorItem | None: Creator item or None.
-
-        """
-        pass
-
-    @abstractmethod
-    def get_creator_icon(
-        self, identifier: str
-    ) -> str | dict[str, Any] | None:
-        """Receive creator's icon by identifier.
-
-        Todos:
-            Icon should be part of 'CreatorItem'.
-
-        Args:
-            identifier (str): Creator's identifier.
-
-        Returns:
-            str | dict[str, Any] | None: Creator's icon string.
 
         """
         pass
@@ -1089,6 +1089,22 @@ class AbstractPublisherFrontend(AbstractPublisherCommon):
 
     @abstractmethod
     def get_publish_report(self) -> PublishReport:
+        pass
+
+    @abstractmethod
+    def get_publish_instance_icons(
+        self
+    ) -> dict[str, str | dict[str, Any] | None]:
+        """Icons of publish instances.
+
+        Icon from instance data, or icon of the instance's creator. The
+            context icon is under 'CONTEXT_ID' from its data.
+
+        Returns:
+            dict[str, str | dict[str, Any] | None]: Icon by publish
+                instance id.
+
+        """
         pass
 
     @abstractmethod
