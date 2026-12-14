@@ -267,6 +267,7 @@ def test_containers_are_collected_lazily(load_context_factory):
 
 
 class LegacyAbcLoader(LoaderPlugin):
+    icon = "fa.file"
     product_types = {"model"}
     product_base_types = {"model"}
     representations = {"abc"}
@@ -669,6 +670,88 @@ def test_switch_to_incompatible_representation_fails(load_context_factory):
     )
 
     assert "can't load" in result.items[0].error
+
+
+class SwitchHookPlugin(SceneLoadPlugin):
+    """Plugin with own behavior when switching its own containers."""
+
+    def initialize(self):
+        super().initialize()
+        self.switched = []
+
+    def switch(self, container, context):
+        self.switched.append(container.id)
+        return super().switch(container, context)
+
+
+def test_switch_within_plugin_goes_through_switch(load_context_factory):
+    load_context = load_context_factory([SwitchHookPlugin])
+    plugin = load_context.get_plugin("SwitchHookPlugin")
+    container = load_context.load_representations(
+        "SwitchHookPlugin", [make_context()]
+    ).containers[0]
+    load_context.get_containers()
+    new_context = make_context()
+
+    result = load_context.switch_containers(
+        "SwitchHookPlugin", [(container, new_context)]
+    )
+
+    assert result.success
+    assert plugin.switched == [container.id]
+    assert plugin.updated == [(container.id, new_context.representation_id)]
+    assert container.representation_id == new_context.representation_id
+    assert load_context.get_container_by_id(container.id) is container
+
+
+class LegacySwitchLoader(LegacyAbcLoader):
+    def switch(self, container, context):
+        self.switched.append(container["objectName"])
+
+
+class LegacyNoSwitchLoader(LegacyAbcLoader):
+    updated = []
+
+    def update(self, container, context):
+        self.updated.append(container["objectName"])
+
+
+def test_legacy_switch_rules(load_context_factory):
+    LegacySwitchLoader.switched = []
+    LegacyNoSwitchLoader.updated = []
+    load_context = load_context_factory(
+        [SceneLoadPlugin], [LegacySwitchLoader, LegacyNoSwitchLoader]
+    )
+    container = load_context.load_representations(
+        "SceneLoadPlugin", [make_context()]
+    ).containers[0]
+    context = make_context()
+    legacy_container = ContainerItem(
+        load_plugin_identifier="LegacyNoSwitchLoader",
+        scene_identifier="legacy_CON",
+        project_name=context.project_name,
+        representation_id=context.representation_id,
+        label="legacy",
+        namespace="ns",
+        scene_data={"objectName": "legacy_CON"},
+    )
+
+    assert load_context.can_switch_container(
+        "LegacySwitchLoader", container
+    )
+    assert not load_context.can_switch_container(
+        "LegacyNoSwitchLoader", container
+    )
+    result = load_context.switch_containers(
+        "LegacyNoSwitchLoader", [(legacy_container, make_context())]
+    )
+    assert result.success
+    assert LegacyNoSwitchLoader.updated == ["legacy_CON"]
+
+    legacy_icon = load_context.get_plugin("LegacySwitchLoader").icon
+    assert legacy_icon == {
+        "type": "awesome-font", "name": "fa.file", "color": "white"
+    }
 
 
 class OptionsPlugin(BatchLoadPlugin):

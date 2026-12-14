@@ -804,22 +804,30 @@ class LoadPlugin(ABC):
         container: ContainerItem,
         context: RepresentationContext,
     ) -> list[ContainerItem]:
-        """Switch a container of another plugin to this plugin.
+        """Switch a container to another representation with this plugin.
 
-        The plugin decides what happens with the old container. The
-            default removes it through its own plugin and loads 'context'.
-            Override to convert the old container instead, e.g. to keep
-            edits made in the scene, and call 'super().switch' for the
-            default.
+        The plugin decides what happens with the old container. By
+            default, a container of this plugin is updated, a container of
+            another plugin is removed through its own plugin and 'context'
+            is loaded. Override to convert the old container instead, e.g.
+            to keep edits made in the scene, and call 'super().switch' for
+            the default.
 
         Args:
-            container (ContainerItem): Container of another plugin.
+            container (ContainerItem): Container to switch.
             context (RepresentationContext): Representation to switch to.
 
         Returns:
-            list[ContainerItem]: Containers replacing the old one.
+            list[ContainerItem]: Containers replacing the old one, or the
+                old container when it was switched in place.
 
         """
+        if container.load_plugin_identifier == self.identifier:
+            result = self.update_batch([(container, context)])[0]
+            if not result.success:
+                raise RuntimeError(result.error)
+            return [container]
+
         result = self.load_context.remove_containers([container])
         if not result.success:
             raise RuntimeError(result.errors[0].error)
@@ -831,12 +839,11 @@ class LoadPlugin(ABC):
         self,
         items: list[tuple[ContainerItem, RepresentationContext]],
     ) -> list[LoadItemResult]:
-        """Switch containers of other plugins to this plugin.
+        """Switch containers to other representations with this plugin.
 
         Args:
             items (list[tuple[ContainerItem, RepresentationContext]]):
-                Containers of other plugins with the representation to
-                switch to.
+                Containers with the representation to switch to.
 
         Returns:
             list[LoadItemResult]: Result per item, in order of items.
@@ -870,7 +877,14 @@ class LegacyLoadPlugin(LoadPlugin):
         self._plugin_cls = plugin_cls
         self.label = getattr(plugin_cls, "label", None) or plugin_cls.__name__
         self.order = plugin_cls.order
-        self.icon = getattr(plugin_cls, "icon", None)
+        icon = getattr(plugin_cls, "icon", None)
+        if isinstance(icon, str):
+            icon = {
+                "type": "awesome-font",
+                "name": icon,
+                "color": getattr(plugin_cls, "color", None) or "white",
+            }
+        self.icon = icon
         super().__init__(load_context, project_settings)
 
     @property
@@ -940,6 +954,13 @@ class LegacyLoadPlugin(LoadPlugin):
     def remove(self, container: ContainerItem) -> None:
         self._plugin_cls().remove(container.scene_data)
 
+    def can_switch_container(self, container: ContainerItem) -> bool:
+        # Legacy loaders take over containers only with their 'switch'
+        return (
+            hasattr(self._plugin_cls, "switch")
+            and not getattr(self._plugin_cls, "is_utility", False)
+        )
+
     def switch(
         self,
         container: ContainerItem,
@@ -950,7 +971,7 @@ class LegacyLoadPlugin(LoadPlugin):
         self._plugin_cls().switch(
             container.scene_data, context.to_legacy_dict()
         )
-        return []
+        return [container]
 
     def _load_legacy(self, item: LoadItem) -> Any:
         context = item.context
