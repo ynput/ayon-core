@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import collections
 import copy
 import typing
-from typing import Any
+from typing import Any, Callable, Iterable
 
 from ayon_core.lib import Logger
 from ayon_core.settings import get_project_settings
@@ -16,7 +17,14 @@ from .plugins import (
     add_hooks_to_loader,
     LegacyLoadPlugin,
 )
-from .structures import RepresentationContext, ContainerItem
+from .structures import (
+    RepresentationContext,
+    ContainerItem,
+    LoadItem,
+    LoadItemResult,
+    LoadResult,
+)
+from .utils import get_representation_contexts_by_ids
 
 if typing.TYPE_CHECKING:
     import logging
@@ -109,7 +117,9 @@ class LoadContext:
 
         for container in containers:
             if container.id in self._containers:
-                # self._log.warning()
+                self.log.warning(
+                    f"Container '{container.id}' is already collected."
+                )
                 continue
             self._containers[container.id] = container
 
@@ -136,55 +146,222 @@ class LoadContext:
         """
         return self._shared_data
 
+    def get_representation_contexts(
+        self,
+        representation_ids: Iterable[str],
+        project_name: str | None = None,
+    ) -> dict[str, RepresentationContext]:
+        """Representation contexts by representation id.
+
+        All entities are queried in a few requests, not per representation.
+
+        Args:
+            representation_ids (Iterable[str]): Representation ids.
+            project_name (str | None): Project name. Current project is
+                used if not passed.
+
+        Returns:
+            dict[str, RepresentationContext]: Contexts by representation
+                id. Representations that were not found are missing.
+
+        """
+        if project_name is None:
+            project_name = self.get_project_name()
+        legacy_contexts = get_representation_contexts_by_ids(
+            project_name, set(representation_ids)
+        )
+        return {
+            repre_id: RepresentationContext.from_legacy_dict(context)
+            for repre_id, context in legacy_contexts.items()
+            if context["representation"] is not None
+        }
+
     def load_representations(
         self,
         identifier: str,
-        representation_contexts: list[RepresentationContext],
-    ) -> list[ContainerItem]:
-        """Load representations.
+        items: Iterable[LoadItem | RepresentationContext | str],
+        options: dict[str, Any] | None = None,
+    ) -> LoadResult:
+        """Load representations with a load plugin.
+
+        Loading is not idempotent, loading the same representation twice
+            creates two containers.
 
         Args:
             identifier (str): Load plugin identifier.
-            representation_contexts (list[RepresentationContext]): List of
-                representation contexts.
+            items (Iterable[LoadItem | RepresentationContext | str]):
+                What to load. Representation ids are loaded from the
+                current project.
+            options (dict[str, Any] | None): Option values used for items
+                that are not 'LoadItem'.
 
         Returns:
-            list[ContainerItem]: List of loaded containers.
+            LoadResult: Result per item, in order of items.
 
         """
         plugin = self._get_plugin_by_identifier(identifier, validate=True)
-        return plugin.load_representations(representation_contexts)
+        items = list(items)
+        repre_ids = [item for item in items if isinstance(item, str)]
+        contexts_by_id = {}
+        if repre_ids:
+            contexts_by_id = self.get_representation_contexts(repre_ids)
+
+        load_items = []
+        results = []
+        for item in items:
+            if isinstance(item, str):
+                context = contexts_by_id.get(item)
+                if context is None:
+                    results.append(LoadItemResult(
+                        item, error=f"Representation '{item}' not found"
+                    ))
+                    continue
+                item = context
+
+            if isinstance(item, RepresentationContext):
+                item = LoadItem(item, options=dict(options or {}))
+
+            if not plugin.is_representation_compatible(item.context):
+                results.append(LoadItemResult(
+                    item,
+                    error=(
+                        f"'{identifier}' can't load"
+                        f" '{item.context.representation_name}'"
+                        f" of '{item.context.product_name}'"
+                    ),
+                ))
+                continue
+            load_items.append(item)
+            results.append(None)
+
+        batch_results = self._call_batch(
+            plugin, plugin.load_batch, load_items
+        )
+        batch_results.reverse()
+        results = [
+            batch_results.pop() if result is None else result
+            for result in results
+        ]
+        result = LoadResult(results)
+        self.add_containers(result.containers)
+        return result
 
     def change_representations(
         self,
-        identifier: str,
-        items: list[tuple[ContainerItem, RepresentationContext]],
-    ) -> None:
-        """Change representations of loaded containers.
+        items: Iterable[tuple[ContainerItem, RepresentationContext]],
+    ) -> LoadResult:
+        """Update containers to other representations.
+
+        Each container is updated by the plugin that loaded it.
 
         Args:
-            identifier (str): Load plugin identifier.
-            items (list[tuple[ContainerItem, RepresentationContext]]): List
-                of containers and their new representation contexts.
+            items (Iterable[tuple[ContainerItem, RepresentationContext]]):
+                Containers with the representation to update to.
+
+        Returns:
+            LoadResult: Result per item, in order of items.
 
         """
-        plugin = self._get_plugin_by_identifier(identifier, validate=True)
-        return plugin.change_representations(items)
+        def _update_batch(plugin, plugin_items):
+            batch_results = plugin.update_batch(plugin_items)
+            for batch_result in batch_results:
+                if batch_result.success:
+                    container, context = batch_result.item
+                    container.set_representation(
+                        context.project_name, context.representation_id
+                    )
+            return batch_results
+
+        return self._run_per_plugin(
+            list(items), lambda item: item[0], _update_batch
+        )
 
     def remove_containers(
         self,
-        identifier: str,
-        containers: list[ContainerItem],
-    ) -> None:
-        """Remove containers content with metadata from scene.
+        containers: Iterable[ContainerItem],
+    ) -> LoadResult:
+        """Remove containers with their content from the scene.
+
+        Each container is removed by the plugin that loaded it.
 
         Args:
-            identifier (str): Load plugin identifier.
-            containers (list[ContainerItem]): Containers to remove.
+            containers (Iterable[ContainerItem]): Containers to remove.
+
+        Returns:
+            LoadResult: Result per container, in order of containers.
 
         """
-        plugin = self._get_plugin_by_identifier(identifier, validate=True)
-        return plugin.remove_containers(containers)
+        result = self._run_per_plugin(
+            list(containers),
+            lambda container: container,
+            lambda plugin, plugin_items: plugin.remove_batch(plugin_items),
+        )
+        if self._containers is not None:
+            for item_result in result.items:
+                if item_result.success:
+                    self._containers.pop(item_result.item.id, None)
+        return result
+
+    def _run_per_plugin(
+        self,
+        items: list[Any],
+        get_container: Callable[[Any], ContainerItem],
+        run_batch: Callable[[LoadPlugin, list[Any]], list[LoadItemResult]],
+    ) -> LoadResult:
+        """Call a batch method once per plugin that owns the containers."""
+        items_by_plugin_id = collections.defaultdict(list)
+        for index, item in enumerate(items):
+            plugin_id = get_container(item).load_plugin_identifier
+            items_by_plugin_id[plugin_id].append((index, item))
+
+        results = [None] * len(items)
+        for plugin_id, indexed_items in items_by_plugin_id.items():
+            plugin = self.get_plugin(plugin_id)
+            if plugin is None:
+                for index, item in indexed_items:
+                    results[index] = LoadItemResult(
+                        item, error=f"Load plugin '{plugin_id}' not found"
+                    )
+                continue
+
+            plugin_items = [item for _, item in indexed_items]
+            batch_results = self._call_batch(
+                plugin,
+                lambda _items: run_batch(plugin, _items),
+                plugin_items,
+            )
+            for (index, _), batch_result in zip(indexed_items, batch_results):
+                results[index] = batch_result
+        return LoadResult(results)
+
+    def _call_batch(
+        self,
+        plugin: LoadPlugin,
+        method: Callable[[list[Any]], list[LoadItemResult]],
+        items: list[Any],
+    ) -> list[LoadItemResult]:
+        """Call a plugin batch method and validate its results.
+
+        A batch that raises fails for all its items.
+        """
+        if not items:
+            return []
+        try:
+            results = list(method(items))
+        except Exception as exc:
+            self.log.warning(
+                f"'{plugin.identifier}' failed", exc_info=True
+            )
+            return [LoadItemResult.from_exception(item, exc) for item in items]
+
+        if len(results) != len(items):
+            message = (
+                f"'{plugin.identifier}' returned {len(results)} results"
+                f" for {len(items)} items"
+            )
+            self.log.error(message)
+            return [LoadItemResult(item, error=message) for item in items]
+        return results
 
     def can_switch_container(
         self,

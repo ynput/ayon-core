@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass
+import traceback
+from dataclasses import dataclass, field
 from typing import Any, Iterable
 
 from ayon_core.lib import TrackDictChangesItem
+
+from .utils import LoadError
 
 
 @dataclass
@@ -179,6 +182,23 @@ class ContainerItem:
     def get_representation_id(self) -> str:
         return self._representation_id
 
+    def set_representation(self, project_name: str, repre_id: str) -> None:
+        """Point the container to another representation.
+
+        Called by 'LoadContext' after the plugin updated the container.
+        """
+        self._project_name = project_name
+        self._representation_id = repre_id
+
+    def get_label(self) -> str:
+        return self._label
+
+    def get_namespace(self) -> str:
+        return self._namespace
+
+    def get_parent_scene_identifier(self) -> str | None:
+        return self._parent_scene_identifier
+
     def get_is_dirty(self) -> bool:
         return self._is_dirty
 
@@ -243,7 +263,94 @@ class ContainerItem:
     project_name: str = property(get_project_name)
     load_plugin_identifier: str = property(get_load_plugin_identifier)
     representation_id: str = property(get_representation_id)
+    label: str = property(get_label)
+    namespace: str = property(get_namespace)
+    parent_scene_identifier: str | None = property(
+        get_parent_scene_identifier
+    )
+    version_locked: bool = property(get_version_locked, set_version_locked)
     scene_data: dict[str, Any] = property(get_scene_data)
     origin_scene_data: dict[str, Any] = property(get_origin_scene_data)
     transient_data: dict[str, Any] = property(get_transient_data)
     changes: TrackDictChangesItem = property(get_changes)
+
+
+@dataclass
+class LoadItem:
+    """Representation to load, with option values.
+
+    Attributes:
+        context (RepresentationContext): Representation to load.
+        options (dict[str, Any]): Option values for the attribute
+            definitions from 'LoadPlugin.get_options'.
+        parent_id (str | None): Scene identifier of a parent container,
+            e.g. a layout that loads its children.
+
+    """
+    context: RepresentationContext
+    options: dict[str, Any] = field(default_factory=dict)
+    parent_id: str | None = None
+
+
+@dataclass
+class LoadItemResult:
+    """Result of one input item of a batch call.
+
+    Results of a batch call are in the same order as its input items.
+
+    Attributes:
+        item (Any): The input item. 'LoadItem' for load, 'ContainerItem'
+            for remove and '(ContainerItem, RepresentationContext)' for
+            update and switch.
+        containers (list[ContainerItem]): Containers created or updated for
+            the item.
+        error (str | None): Error message when the item failed.
+        traceback (str | None): Traceback of an unexpected error.
+        legacy_result (Any): Return value of a legacy 'LoaderPlugin.load'.
+            Legacy loaders do not report their containers.
+
+    """
+    item: Any
+    containers: list[ContainerItem] = field(default_factory=list)
+    error: str | None = None
+    traceback: str | None = None
+    legacy_result: Any = None
+
+    @property
+    def success(self) -> bool:
+        return self.error is None
+
+    @classmethod
+    def from_exception(cls, item: Any, exc: Exception) -> LoadItemResult:
+        """Failed result from an exception.
+
+        'LoadError' is a known error and is reported without traceback.
+        """
+        tb = None
+        if not isinstance(exc, LoadError):
+            tb = "".join(traceback.format_exception(
+                type(exc), exc, exc.__traceback__
+            ))
+        return cls(item, error=str(exc) or type(exc).__name__, traceback=tb)
+
+
+@dataclass
+class LoadResult:
+    """Result of a 'LoadContext' call, one item result per input item."""
+    items: list[LoadItemResult] = field(default_factory=list)
+
+    @property
+    def containers(self) -> list[ContainerItem]:
+        return [
+            container
+            for item in self.items
+            for container in item.containers
+        ]
+
+    @property
+    def errors(self) -> list[LoadItemResult]:
+        return [item for item in self.items if not item.success]
+
+    @property
+    def success(self) -> bool:
+        return not self.errors
