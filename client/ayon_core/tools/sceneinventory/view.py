@@ -7,8 +7,6 @@ import qtawesome
 from ayon_core import style
 from ayon_core.pipeline import (
     HeroVersionType,
-    update_container,
-    remove_container,
     discover_inventory_actions,
 )
 from ayon_core.tools.utils.lib import (
@@ -1160,17 +1158,13 @@ class SceneInventoryView(QtWidgets.QTreeView):
 
     def _show_remove_warning_dialog(self, item_ids):
         """Prompt a dialog to inform the user the action will remove items"""
-        containers_by_id = self._controller.get_containers_by_item_ids(
-            item_ids
-        )
-        containers = list(containers_by_id.values())
         accept = QtWidgets.QMessageBox.Ok
         buttons = accept | QtWidgets.QMessageBox.Cancel
 
         state = QtWidgets.QMessageBox.question(
             self,
             "Are you sure?",
-            f"Are you sure you want to remove {len(containers)} item(s)",
+            f"Are you sure you want to remove {len(item_ids)} item(s)",
             buttons=buttons,
             defaultButton=accept
         )
@@ -1178,9 +1172,12 @@ class SceneInventoryView(QtWidgets.QTreeView):
         if state != accept:
             return
 
-        for container in containers:
-            remove_container(container)
-        self.data_changed.emit()
+        try:
+            errors = self._controller.remove_containers(item_ids)
+            for item_id, error in errors:
+                log.warning(f"Failed to remove '{item_id}': {error}")
+        finally:
+            self.data_changed.emit()
 
     def _show_version_error_dialog(self, version, item_ids, exception):
         """Shows QMessageBox when version switch doesn't work
@@ -1324,22 +1321,13 @@ class SceneInventoryView(QtWidgets.QTreeView):
             f"{len(item_ids)} items - {len(versions)} versions"
         )
 
-        # Trigger update to latest
-        containers_by_id = self._controller.get_containers_by_item_ids(
-            item_ids
-        )
         try:
-            for item_id, item_version in zip(item_ids, versions):
-                container = containers_by_id[item_id]
-                if container.get("version_locked"):
-                    continue
-                try:
-                    update_container(container, item_version)
-                except Exception as exc:
-                    log.warning("Update failed", exc_info=True)
-                    self._show_version_error_dialog(
-                        item_version, [item_id], exc
-                    )
+            errors = self._controller.update_containers(item_ids, versions)
+            for item_id, item_version, error in errors:
+                log.warning(f"Update of '{item_id}' failed: {error}")
+                self._show_version_error_dialog(
+                    item_version, [item_id], error
+                )
         finally:
             # Always update the scene inventory view, even if errors occurred
             self.data_changed.emit()

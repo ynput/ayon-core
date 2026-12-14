@@ -2,11 +2,15 @@ from __future__ import annotations
 
 import collections
 import copy
+import os
 import typing
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Iterable, Union
+
+import ayon_api
 
 from ayon_core.lib import Logger
 from ayon_core.settings import get_project_settings
+from ayon_core.pipeline.anatomy import Anatomy
 from ayon_core.pipeline.plugin_discover import discover_with_report
 
 from .plugins import (
@@ -26,7 +30,13 @@ from .structures import (
     container_from_host_record,
 )
 from .exceptions import UnavailableSharedData
-from .utils import get_representation_contexts_by_ids
+from .utils import (
+    HeroVersionType,
+    get_representation_contexts_by_ids,
+    get_representation_path_with_anatomy,
+)
+
+VersionSpec = Union[int, HeroVersionType]
 
 if typing.TYPE_CHECKING:
     import logging
@@ -285,6 +295,263 @@ class LoadContext:
         return self._run_per_plugin(
             list(items), lambda item: item[0], _update_batch
         )
+
+    def container_from_host_record(
+        self, record: dict[str, Any]
+    ) -> ContainerItem | None:
+        """Container from a record listed by 'host.get_containers()'.
+
+        Lets callers that already have host records, e.g. the scene
+            inventory, use LoadContext without collecting again.
+
+        Args:
+            record (dict[str, Any]): Container record.
+
+        Returns:
+            ContainerItem | None: Container, or None when the record has
+                no valid representation id.
+
+        """
+        return container_from_host_record(
+            record, record.get("loader") or "", self.get_project_name()
+        )
+
+    def update_containers(
+        self,
+        containers: Iterable[ContainerItem],
+        version: VersionSpec | list[VersionSpec] = -1,
+    ) -> LoadResult:
+        """Update containers to another version of their product.
+
+        Entities of all containers are queried together, a few requests per
+            project instead of several per container. Each container is
+            updated by the plugin that loaded it.
+
+        Args:
+            containers (Iterable[ContainerItem]): Containers to update.
+            version (VersionSpec | list[VersionSpec]): '-1' for the latest
+                version, 'HeroVersionType' for the hero version or a version
+                number. A list sets the version per container.
+
+        Returns:
+            LoadResult: Result per container, in order of containers.
+
+        """
+        containers = list(containers)
+        if isinstance(version, list):
+            versions = version
+            if len(versions) != len(containers):
+                raise ValueError(
+                    f"Got {len(versions)} versions"
+                    f" for {len(containers)} containers"
+                )
+        else:
+            versions = [version] * len(containers)
+
+        indexes_by_project = collections.defaultdict(list)
+        for index, container in enumerate(containers):
+            indexes_by_project[container.project_name].append(index)
+
+        results: list[LoadItemResult | None] = [None] * len(containers)
+        update_indexes = []
+        update_items = []
+        for project_name, indexes in indexes_by_project.items():
+            contexts_by_index = self._get_update_contexts(
+                project_name,
+                {index: (containers[index], versions[index])
+                 for index in indexes},
+            )
+            for index in indexes:
+                context = contexts_by_index.get(index)
+                if isinstance(context, str):
+                    results[index] = LoadItemResult(
+                        containers[index], error=context
+                    )
+                    continue
+                update_indexes.append(index)
+                update_items.append((containers[index], context))
+
+        update_result = self.change_representations(update_items)
+        for index, item_result in zip(update_indexes, update_result.items):
+            results[index] = item_result
+        return LoadResult(results)
+
+    def _get_update_contexts(
+        self,
+        project_name: str,
+        items_by_index: dict[int, tuple[ContainerItem, VersionSpec]],
+    ) -> dict[int, RepresentationContext | str]:
+        """Contexts to update containers to, or an error message.
+
+        Uses the same number of requests for any number of containers.
+        """
+        output: dict[int, RepresentationContext | str] = {}
+        repre_ids = {
+            container.representation_id
+            for container, _ in items_by_index.values()
+        }
+        current_repres_by_id = {
+            repre["id"]: repre
+            for repre in ayon_api.get_representations(
+                project_name,
+                representation_ids=repre_ids,
+                fields={"id", "name", "versionId"},
+            )
+        }
+        current_version_ids = {
+            repre["versionId"] for repre in current_repres_by_id.values()
+        }
+        current_versions_by_id = {
+            version["id"]: version
+            for version in ayon_api.get_versions(
+                project_name,
+                version_ids=current_version_ids,
+                fields={"id", "productId"},
+            )
+        }
+
+        # Product id and the wanted version per item
+        wanted_by_index = {}
+        for index, (container, version) in items_by_index.items():
+            repre = current_repres_by_id.get(container.representation_id)
+            current_version = None
+            if repre is not None:
+                current_version = current_versions_by_id.get(
+                    repre["versionId"]
+                )
+            if current_version is None:
+                output[index] = (
+                    f"Representation '{container.representation_id}'"
+                    " was not found"
+                )
+                continue
+            wanted_by_index[index] = (
+                current_version["productId"], version, repre["name"]
+            )
+
+        product_ids = {product_id for product_id, _, _ in
+                       wanted_by_index.values()}
+        latest_product_ids = set()
+        hero_product_ids = set()
+        version_numbers = set()
+        for product_id, version, _ in wanted_by_index.values():
+            if isinstance(version, HeroVersionType):
+                hero_product_ids.add(product_id)
+            elif version == -1:
+                latest_product_ids.add(product_id)
+            else:
+                version_numbers.add(int(version))
+
+        target_versions = {}
+        if latest_product_ids:
+            for product_id, version_entity in ayon_api.get_last_versions(
+                project_name, latest_product_ids
+            ).items():
+                if version_entity:
+                    target_versions[(product_id, -1)] = version_entity
+        if hero_product_ids:
+            for version_entity in ayon_api.get_hero_versions(
+                project_name, product_ids=hero_product_ids
+            ):
+                key = (version_entity["productId"], "hero")
+                target_versions[key] = version_entity
+        if version_numbers:
+            for version_entity in ayon_api.get_versions(
+                project_name,
+                product_ids=product_ids,
+                versions=version_numbers,
+            ):
+                key = (version_entity["productId"], version_entity["version"])
+                target_versions[key] = version_entity
+
+        products_by_id = {
+            product["id"]: product
+            for product in ayon_api.get_products(
+                project_name, product_ids=product_ids
+            )
+        }
+        folders_by_id = {
+            folder["id"]: folder
+            for folder in ayon_api.get_folders(
+                project_name,
+                folder_ids={
+                    product["folderId"] for product in products_by_id.values()
+                },
+            )
+        }
+
+        # Representation names to look for, with aliases per plugin
+        names_by_index = {}
+        for index, (_, _, repre_name) in wanted_by_index.items():
+            container = items_by_index[index][0]
+            names = [repre_name]
+            plugin = self.get_plugin(container.load_plugin_identifier)
+            if plugin is not None:
+                names.extend(
+                    plugin.get_representation_name_aliases(repre_name) or []
+                )
+            names_by_index[index] = names
+
+        version_by_index = {}
+        for index, (product_id, version, _) in wanted_by_index.items():
+            if isinstance(version, HeroVersionType):
+                key = (product_id, "hero")
+            elif version == -1:
+                key = (product_id, -1)
+            else:
+                key = (product_id, int(version))
+            version_entity = target_versions.get(key)
+            if version_entity is None:
+                output[index] = "Failed to find matching version"
+                continue
+            version_by_index[index] = version_entity
+
+        repres_by_key = {}
+        if version_by_index:
+            for repre in ayon_api.get_representations(
+                project_name,
+                version_ids={v["id"] for v in version_by_index.values()},
+                representation_names={
+                    name
+                    for index in version_by_index
+                    for name in names_by_index[index]
+                },
+            ):
+                repres_by_key[(repre["versionId"], repre["name"])] = repre
+
+        project_entity = ayon_api.get_project(project_name)
+        anatomy = Anatomy(project_name, project_entity=project_entity)
+        for index, version_entity in version_by_index.items():
+            names = names_by_index[index]
+            new_repre = next(
+                (
+                    repres_by_key[(version_entity["id"], name)]
+                    for name in names
+                    if (version_entity["id"], name) in repres_by_key
+                ),
+                None,
+            )
+            if new_repre is None:
+                output[index] = (
+                    f"Representation '{names[0]}' wasn't found"
+                    " on requested version"
+                )
+                continue
+
+            product_entity = products_by_id[version_entity["productId"]]
+            context = RepresentationContext(
+                project_entity=project_entity,
+                folder_entity=folders_by_id[product_entity["folderId"]],
+                product_entity=product_entity,
+                version_entity=version_entity,
+                representation_entity=new_repre,
+            )
+            path = get_representation_path_with_anatomy(new_repre, anatomy)
+            if not path or not os.path.exists(path):
+                output[index] = f"Path {path} doesn't exist"
+                continue
+            output[index] = context
+        return output
 
     def remove_containers(
         self,

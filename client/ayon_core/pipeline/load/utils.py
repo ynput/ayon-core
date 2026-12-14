@@ -460,11 +460,38 @@ def _get_container_loader(container):
     return None
 
 
+def _get_load_plugin_container(container):
+    """LoadContext and container item for a container of a 'LoadPlugin'.
+
+    Returns:
+        tuple[LoadContext, ContainerItem] | None: None when no load plugin
+            with the container's loader identifier exists.
+
+    """
+    from ayon_core.pipeline import registered_host
+    from .context import LoadContext
+
+    load_context = LoadContext(registered_host())
+    item = load_context.container_from_host_record(container)
+    if item is None:
+        return None
+    if load_context.get_plugin(item.load_plugin_identifier) is None:
+        return None
+    return load_context, item
+
+
 def remove_container(container):
     """Remove a container"""
 
     Loader = _get_container_loader(container)
     if not Loader:
+        load_plugin_container = _get_load_plugin_container(container)
+        if load_plugin_container is not None:
+            load_context, item = load_plugin_container
+            result = load_context.remove_containers([item])
+            if not result.success:
+                raise RuntimeError(result.errors[0].error)
+            return True
         raise LoaderNotFoundError(
             "Can't remove container because loader '{}' was not found."
             .format(container.get("loader"))
@@ -486,6 +513,17 @@ def update_container(container, version=-1):
         raise ValueError(
             f"Got container with invalid representation id '{repre_id}'"
         )
+
+    Loader = _get_container_loader(container)
+    if Loader is None:
+        load_plugin_container = _get_load_plugin_container(container)
+        if load_plugin_container is not None:
+            load_context, item = load_plugin_container
+            result = load_context.update_containers([item], version)
+            if not result.success:
+                raise ValueError(result.errors[0].error)
+            return None
+
     current_representation = ayon_api.get_representation_by_id(
         project_name, repre_id
     )
@@ -521,7 +559,6 @@ def update_container(container, version=-1):
     )
 
     # Run update on the Loader for this container
-    Loader = _get_container_loader(container)
     if not Loader:
         raise LoaderNotFoundError(
             "Can't update container because loader '{}' was not found."

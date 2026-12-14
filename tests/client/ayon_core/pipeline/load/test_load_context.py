@@ -387,3 +387,207 @@ def test_shared_data_only_during_collection(load_context_factory):
     assert list(containers) == ["custom_1"]
     with pytest.raises(UnavailableSharedData):
         load_context.collection_shared_data
+
+
+class FakeServer:
+    """Entities of products with versions 1-3 and a hero version."""
+
+    def __init__(self, product_count, missing_files=()):
+        self.calls = 0
+        self.missing_files = set(missing_files)
+        self.folder = {"id": "folder", "path": "/assets/a", "name": "a"}
+        self.products = {}
+        self.versions = {}
+        self.repres = {}
+        for product_index in range(product_count):
+            product_id = f"product{product_index}"
+            self.products[product_id] = {
+                "id": product_id,
+                "name": f"model{product_index}",
+                "folderId": "folder",
+                "productType": "model",
+                "productBaseType": "model",
+            }
+            for number in (1, 2, 3, -3):
+                version_id = f"{product_id}_v{number}"
+                self.versions[version_id] = {
+                    "id": version_id,
+                    "productId": product_id,
+                    "version": number,
+                }
+                repre_id = uuid.uuid5(uuid.NAMESPACE_OID, version_id).hex
+                self.repres[repre_id] = {
+                    "id": repre_id,
+                    "name": "abc",
+                    "versionId": version_id,
+                    "context": {"ext": "abc"},
+                }
+
+    def repre_id(self, product_index, number):
+        version_id = f"product{product_index}_v{number}"
+        return uuid.uuid5(uuid.NAMESPACE_OID, version_id).hex
+
+    def _call(self):
+        self.calls += 1
+
+    def get_representations(
+        self, project_name, representation_ids=None,
+        representation_names=None, version_ids=None, fields=None,
+    ):
+        self._call()
+        for repre in self.repres.values():
+            if representation_ids is not None and (
+                repre["id"] not in representation_ids
+            ):
+                continue
+            if version_ids is not None and (
+                repre["versionId"] not in version_ids
+            ):
+                continue
+            if representation_names is not None and (
+                repre["name"] not in representation_names
+            ):
+                continue
+            yield repre
+
+    def get_versions(
+        self, project_name, version_ids=None, product_ids=None,
+        versions=None, fields=None,
+    ):
+        self._call()
+        for version in self.versions.values():
+            if version_ids is not None and version["id"] not in version_ids:
+                continue
+            if product_ids is not None and (
+                version["productId"] not in product_ids
+            ):
+                continue
+            if versions is not None and version["version"] not in versions:
+                continue
+            yield version
+
+    def get_last_versions(self, project_name, product_ids):
+        self._call()
+        return {
+            product_id: self.versions[f"{product_id}_v3"]
+            for product_id in product_ids
+        }
+
+    def get_hero_versions(self, project_name, product_ids=None):
+        self._call()
+        for product_id in product_ids:
+            yield self.versions[f"{product_id}_v-3"]
+
+    def get_products(self, project_name, product_ids=None):
+        self._call()
+        return [self.products[product_id] for product_id in product_ids]
+
+    def get_folders(self, project_name, folder_ids=None):
+        self._call()
+        return [self.folder]
+
+    def get_project(self, project_name):
+        self._call()
+        return {"name": project_name}
+
+    def path(self, repre_entity, anatomy):
+        return repre_entity["id"]
+
+    def exists(self, path):
+        return path not in self.missing_files
+
+
+@pytest.fixture
+def fake_server(monkeypatch):
+    def factory(product_count, missing_files=()):
+        server = FakeServer(product_count, missing_files)
+        for name in (
+            "get_representations",
+            "get_versions",
+            "get_last_versions",
+            "get_hero_versions",
+            "get_products",
+            "get_folders",
+            "get_project",
+        ):
+            monkeypatch.setattr(
+                context_module.ayon_api, name, getattr(server, name)
+            )
+        monkeypatch.setattr(
+            context_module, "Anatomy", lambda *args, **kwargs: None
+        )
+        monkeypatch.setattr(
+            context_module,
+            "get_representation_path_with_anatomy",
+            server.path,
+        )
+        monkeypatch.setattr(context_module.os.path, "exists", server.exists)
+        return server
+
+    return factory
+
+
+def _update_containers(load_context, server, count, version=-1):
+    containers = [
+        ContainerItem(
+            load_plugin_identifier="SceneLoadPlugin",
+            scene_identifier=f"c{index}",
+            project_name=PROJECT_NAME,
+            representation_id=server.repre_id(index, 1),
+            label="model",
+            namespace="ns",
+        )
+        for index in range(count)
+    ]
+    return containers, load_context.update_containers(containers, version)
+
+
+def test_update_requests_do_not_grow_with_containers(
+    load_context_factory, fake_server
+):
+    few_server = fake_server(2)
+    load_context = load_context_factory([SceneLoadPlugin])
+    _, result = _update_containers(load_context, few_server, 2)
+    assert result.success
+    few_calls = few_server.calls
+
+    many_server = fake_server(50)
+    load_context = load_context_factory([SceneLoadPlugin])
+    _, result = _update_containers(load_context, many_server, 50)
+    assert result.success
+    assert many_server.calls == few_calls
+
+
+def test_update_to_latest_hero_and_explicit_version(
+    load_context_factory, fake_server
+):
+    from ayon_core.pipeline.load import HeroVersionType
+
+    server = fake_server(3)
+    load_context = load_context_factory([SceneLoadPlugin])
+
+    containers, result = _update_containers(
+        load_context, server, 3, version=[-1, HeroVersionType(3), 2]
+    )
+
+    assert result.success
+    assert [c.representation_id for c in containers] == [
+        server.repre_id(0, 3),
+        server.repre_id(1, -3),
+        server.repre_id(2, 2),
+    ]
+
+
+def test_update_reports_missing_version_and_file(
+    load_context_factory, fake_server
+):
+    server = fake_server(2)
+    server.missing_files.add(server.repre_id(1, 2))
+    load_context = load_context_factory([SceneLoadPlugin])
+    plugin = load_context.get_plugin("SceneLoadPlugin")
+
+    _, result = _update_containers(load_context, server, 2, version=[7, 2])
+
+    assert result.items[0].error == "Failed to find matching version"
+    assert "doesn't exist" in result.items[1].error
+    assert plugin.updated == []

@@ -8,6 +8,7 @@ from ayon_core.pipeline import (
     registered_host,
     get_current_context,
 )
+from ayon_core.pipeline.load import LoadContext
 from ayon_core.tools.common_models import (
     HierarchyModel,
     ProjectsModel,
@@ -134,6 +135,81 @@ class SceneInventoryController:
 
     def get_container_items_by_id(self, item_ids):
         return self._containers_model.get_container_items_by_id(item_ids)
+
+    def update_containers(self, item_ids, versions):
+        """Update containers to versions, one version per item.
+
+        Entities are queried for all containers together and load plugins
+            are discovered once.
+
+        Args:
+            item_ids (list[str]): Container item ids.
+            versions (list[Union[int, HeroVersionType]]): Version per item.
+
+        Returns:
+            list[tuple[str, Any, str]]: Item id, version and error message
+                of items that failed.
+
+        """
+        containers_by_id = self.get_containers_by_item_ids(item_ids)
+        load_context = LoadContext(self._host)
+        errors = []
+        update_item_ids = []
+        update_versions = []
+        containers = []
+        for item_id, version in zip(item_ids, versions):
+            record = containers_by_id[item_id]
+            if record.get("version_locked"):
+                continue
+            container = load_context.container_from_host_record(record)
+            if container is None:
+                errors.append((
+                    item_id, version, "Invalid representation id"
+                ))
+                continue
+            update_item_ids.append(item_id)
+            update_versions.append(version)
+            containers.append(container)
+
+        result = load_context.update_containers(containers, update_versions)
+        for item_id, version, item_result in zip(
+            update_item_ids, update_versions, result.items
+        ):
+            if not item_result.success:
+                errors.append((item_id, version, item_result.error))
+        return errors
+
+    def remove_containers(self, item_ids):
+        """Remove containers with their content from the scene.
+
+        Args:
+            item_ids (list[str]): Container item ids.
+
+        Returns:
+            list[tuple[str, str]]: Item id and error message of items that
+                failed.
+
+        """
+        containers_by_id = self.get_containers_by_item_ids(item_ids)
+        load_context = LoadContext(self._host)
+        errors = []
+        remove_item_ids = []
+        containers = []
+        for item_id in item_ids:
+            container = load_context.container_from_host_record(
+                containers_by_id[item_id]
+            )
+            if container is None:
+                errors.append((item_id, "Invalid representation id"))
+                continue
+            remove_item_ids.append(item_id)
+            containers.append(container)
+
+        result = load_context.remove_containers(containers)
+        for item_id, item_result in zip(remove_item_ids, result.items):
+            if not item_result.success:
+                errors.append((item_id, item_result.error))
+        return errors
 
     def get_representation_info_items(self, project_name, representation_ids):
         return self._containers_model.get_representation_info_items(
