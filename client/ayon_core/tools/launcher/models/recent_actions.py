@@ -182,6 +182,9 @@ class RecentActionsHistory:
         # Whether the server can store the history, 'None' until the
         #   server answered a load of it
         self._supported: Optional[bool] = None
+        # Enabled addon versions, a bundle change needs a restart. The
+        #   settings they come from are cached for seconds only.
+        self._addon_versions: Optional[dict[str, str]] = None
 
     # ------------------------------------------------------------------
     # Public API
@@ -413,15 +416,14 @@ class RecentActionsHistory:
 
     def _update_webaction_icons(self, items: list[RecentActionItem]) -> None:
         """Show icons of webactions from the addon versions enabled now."""
-        addon_versions = None
         for item in items:
             url = item.icon.get("url") if item.icon else None
             if not url or _ADDON_URL not in url:
                 continue
-            if addon_versions is None:
-                addon_versions = get_studio_addon_versions()
+            if self._addon_versions is None:
+                self._addon_versions = get_studio_addon_versions()
             item.icon = _icon_with_addon_version(
-                item.icon, item.addon_name, addon_versions
+                item.icon, item.addon_name, self._addon_versions
             )
 
     def _store_items(self, items: list[RecentActionItem]) -> None:

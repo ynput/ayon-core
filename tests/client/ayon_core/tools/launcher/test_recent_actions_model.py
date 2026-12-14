@@ -664,6 +664,30 @@ def test_webaction_icon_is_shown_from_the_enabled_addon_version(
     assert item.icon["url"] == "api/addons/review/1.1.0/icons/publish.png"
 
 
+def test_addon_versions_are_asked_for_once(
+    model, server, webactions, addon_versions, maya, monkeypatch
+):
+    webactions.icon = addon_icon("1.0.0")
+    trigger_webaction(model)
+    asked = []
+
+    def get_studio_addon_versions():
+        # A request for all studio settings once the cache of the
+        #   settings expired, which happens after seconds
+        asked.append(True)
+        return dict(addon_versions)
+
+    monkeypatch.setattr(
+        recent_actions, "get_studio_addon_versions", get_studio_addon_versions
+    )
+    other_session = create_model(FakeController(), maya)
+
+    other_session.refresh_recent_action_items()
+    other_session.refresh_recent_action_items()
+
+    assert len(asked) == 1
+
+
 def test_icon_that_is_not_found_is_looked_up_once_and_stored(
     model, server, webactions, addon_versions, maya
 ):
