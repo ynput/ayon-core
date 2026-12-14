@@ -31,6 +31,7 @@ class FakeController:
         self.events: list[tuple[str, dict[str, Any]]] = []
         # Names and ids of removed projects, folders and tasks
         self.removed: set[str] = set()
+        self.inactive_projects: set[str] = set()
 
     def emit_event(self, topic, data=None, source=None) -> None:
         self.events.append((topic, data))
@@ -43,6 +44,7 @@ class FakeController:
             return None
         return {
             "name": project_name,
+            "active": project_name not in self.inactive_projects,
             "code": "PRJ",
             "folderTypes": [
                 {"name": "Asset", "icon": "category", "color": "#00ff00"}
@@ -636,6 +638,23 @@ def test_recent_action_of_a_removed_context_is_not_available(
     assert len(maya.processed) == 1
     assert controller.events[-1][0] == "recent_action.unavailable"
     assert len(stored_items(server)) == 1
+
+
+def test_recent_action_of_an_inactive_project_is_not_run(
+    model, controller, server, maya
+):
+    trigger(model, folder_id="f1", task_id="t1")
+    (item,) = model.get_recent_action_items()
+    controller.inactive_projects.add("project")
+
+    model.trigger_recent_action(item.record_id)
+    wait_idle(model)
+
+    assert len(maya.processed) == 1
+    assert controller.events[-1] == (
+        "recent_action.project_inactive",
+        {"record_id": item.record_id, "project_name": "project"},
+    )
 
 
 def test_recent_webaction_is_kept_when_actions_cannot_be_listed(

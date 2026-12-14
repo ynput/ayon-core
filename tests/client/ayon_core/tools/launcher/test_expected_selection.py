@@ -129,7 +129,9 @@ def test_go_to_a_removed_context_tells_it_was_not_found(
     monkeypatch.setattr(
         controller,
         "get_project_entity",
-        lambda name: None if removed == "project" else {"name": name},
+        lambda name: (
+            None if removed == "project" else {"name": name, "active": True}
+        ),
     )
     monkeypatch.setattr(
         controller,
@@ -153,3 +155,43 @@ def test_go_to_a_removed_context_tells_it_was_not_found(
         "recent_action.context_not_found"
     ]
     assert (events[0]["entity_type"], events[0]["label"]) == message
+
+
+def test_go_to_an_inactive_project_tells_it_is_inactive(monkeypatch):
+    controller = BaseLauncherController()
+    item = RecentActionItem(
+        record_id="record",
+        action_type="local",
+        identifier="maya",
+        timestamp=0.0,
+        project_name="demo",
+        folder_id="hero",
+        folder_path="/hero",
+    )
+    monkeypatch.setattr(
+        controller._actions_model,
+        "get_recent_action_item",
+        lambda record_id: item,
+    )
+    # The launcher does not list inactive projects
+    monkeypatch.setattr(
+        controller,
+        "get_project_entity",
+        lambda name: {"name": name, "active": False},
+    )
+    events = []
+
+    def on_event(event):
+        events.append(event)
+
+    for topic in (
+        "recent_action.project_inactive", "expected_selection_changed"
+    ):
+        controller.register_event_callback(topic, on_event)
+
+    controller.apply_recent_action_context("record")
+
+    assert [event.topic for event in events] == [
+        "recent_action.project_inactive"
+    ]
+    assert events[0]["project_name"] == "demo"

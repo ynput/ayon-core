@@ -357,15 +357,26 @@ class BaseLauncherController(
         Only states which context is expected to end up selected, the
         widgets select it once their data is loaded and report the
         selection back like for any selection made by the user. A project
-        or folder that does not exist anymore is reported instead.
+        or folder that does not exist anymore is reported instead, as is
+        an inactive project, which the launcher does not list.
         """
         item = self._actions_model.get_recent_action_item(record_id)
         if item is None:
             return
 
         project_name = item.project_name
+        project_entity = None
+        if project_name:
+            project_entity = self.get_project_entity(project_name)
+        if project_entity and not project_entity["active"]:
+            self.emit_event(
+                "recent_action.project_inactive",
+                {"record_id": record_id, "project_name": project_name},
+            )
+            return
+
         missing = None
-        if project_name and not self.get_project_entity(project_name):
+        if project_name and not project_entity:
             missing = ("project", project_name)
         elif (
             item.folder_id

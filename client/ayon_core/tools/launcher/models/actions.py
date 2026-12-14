@@ -441,6 +441,8 @@ class ActionsModel:
         first, against the addon versions of the bundle that is enabled now.
         An entry that cannot run is reported and kept, the history is
         shared with other machines and the action may be available there.
+        Actions of inactive projects, which the launcher does not list, are
+        not run either.
 
         Args:
             record_id (str): Id of the history entry.
@@ -448,6 +450,18 @@ class ActionsModel:
         """
         item = self._recent_actions.get_recent_action_item(record_id)
         if item is None:
+            return
+
+        project_entity = None
+        if item.project_name:
+            project_entity = self._controller.get_project_entity(
+                item.project_name
+            )
+        if project_entity and not project_entity["active"]:
+            self._controller.emit_event(
+                "recent_action.project_inactive",
+                {"record_id": record_id, "project_name": item.project_name},
+            )
             return
 
         action_item = self._get_action_item(
