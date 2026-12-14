@@ -18,11 +18,9 @@ from qtpy import QtCore, QtGui, QtWidgets
 
 from ayon_core.lib import Logger
 from ayon_core.tools.utils.delegates import pretty_date
-from ayon_core.ui.color_utils import (
-    compute_color_for_contrast,
-    get_pill_colors,
-)
-from ayon_core.ui.components.tag import paint_value_pill, value_pill_width
+from ayon_core.ui.color_utils import compute_color_for_contrast
+from ayon_core.ui.components.table_model import ValueOption
+from ayon_core.ui.components.tag import ValuePillDelegate
 from ayon_core.ui.components.user_avatars import UserAvatarCache
 from ayon_core.ui.style import get_ayon_style, get_ayon_style_data
 
@@ -414,254 +412,59 @@ class EntityLinkDelegate(QtWidgets.QStyledItemDelegate):
             )
 
 
-class StatusDelegate(QtWidgets.QStyledItemDelegate):
-    """Paint a status as a pill filled with its colour, like the web tables.
+class StatusDelegate(ValuePillDelegate):
+    """Paint a status as a pill filled with its colour.
 
     Rows without a status colour, such as group headers, keep the plain
     text rendering.
     """
 
-    PILL_HEIGHT = 22
-
-    def paint_content(
-        self,
-        painter: QtGui.QPainter,
-        option: QtWidgets.QStyleOptionViewItem,
-        index: QtCore.QModelIndex,
-        content_rect: QtCore.QRect,
-        styles: dict[str, dict],
-    ) -> None:
-        """Draw the status pill for one cell."""
+    def get_pills(
+        self, index: QtCore.QModelIndex
+    ) -> list[ValueOption] | None:
         text = str(index.data(QtCore.Qt.ItemDataRole.DisplayRole) or "")
         if not text:
-            return
+            return []
         row_data = index.data(QtCore.Qt.ItemDataRole.UserRole) or {}
         column_key = column_key_for(index)
         color = row_data.get(f"{column_key}__color") or ""
-        font = option.font
-        painter.setFont(font)
         if not QtGui.QColor(color).isValid():
-            painter.setPen(_text_color(index, styles))
-            painter.drawText(
-                content_rect,
-                QtCore.Qt.AlignmentFlag.AlignVCenter
-                | QtCore.Qt.AlignmentFlag.AlignLeft,
-                QtGui.QFontMetrics(font).elidedText(
-                    text,
-                    QtCore.Qt.TextElideMode.ElideRight,
-                    content_rect.width(),
-                ),
+            return None
+        short_label = row_data.get(f"{column_key}__short")
+        return [
+            ValueOption(
+                text,
+                text,
+                icon=row_data.get(f"{column_key}__icon") or None,
+                color=color,
+                filled=True,
+                short_label=str(short_label) if short_label else None,
             )
-            return
-
-        icon = row_data.get(f"{column_key}__icon") or None
-        metrics = QtGui.QFontMetricsF(font)
-        short_text = row_data.get(f"{column_key}__short")
-        # Fall back to the short name when the full one does not fit,
-        #   like the plain text cells do
-        if (
-            short_text
-            and value_pill_width(metrics, text, icon) > content_rect.width()
-        ):
-            text = str(short_text)
-        height = min(self.PILL_HEIGHT, content_rect.height())
-        pill = QtCore.QRect(
-            content_rect.left(),
-            content_rect.top() + (content_rect.height() - height) // 2,
-            min(value_pill_width(metrics, text, icon), content_rect.width()),
-            height,
-        )
-        paint_value_pill(
-            painter, pill, text, get_pill_colors(color, filled=True), icon
-        )
+        ]
 
 
-class TagsDelegate(QtWidgets.QStyledItemDelegate):
-    """Paint tags as coloured chips, wrapping to the available row height.
+class TagsDelegate(ValuePillDelegate):
+    """Paint tags as tinted pills, wrapping to the available row height.
 
-    Chip colours come from the project anatomy tag definitions, supplied
-    on the row as ``<key>__chips``.  When the row is tall enough the chips
-    wrap onto further lines; chips that still do not fit are summarised by
-    a trailing ``+N`` chip.
+    Pill colours come from the project anatomy tag definitions, supplied
+    on the row as ``<key>__chips``. Rows without them, such as group
+    headers, keep the plain text rendering.
     """
 
-    CHIP_HEIGHT = 16
-    CHIP_PADDING = 5
-    CHIP_RADIUS = 4
-    GAP = 4
+    def __init__(self, parent: QtCore.QObject | None = None) -> None:
+        super().__init__(parent, pill_height=16)
 
-    def paint_content(
-        self,
-        painter: QtGui.QPainter,
-        option: QtWidgets.QStyleOptionViewItem,
-        index: QtCore.QModelIndex,
-        content_rect: QtCore.QRect,
-        styles: dict[str, dict],
-    ) -> None:
-        """Draw the tag chips for one cell."""
+    def get_pills(
+        self, index: QtCore.QModelIndex
+    ) -> list[ValueOption] | None:
         row_data = index.data(QtCore.Qt.ItemDataRole.UserRole) or {}
-        column_key = column_key_for(index)
-        if not column_key:
-            return
-
-        chips = row_data.get(f"{column_key}__chips")
+        chips = row_data.get(f"{column_key_for(index)}__chips")
         if chips is None:
-            # Rows from providers that only set the joined string (and
-            # group-header rows) keep rendering as plain text.
-            self._paint_plain(
-                painter, option, index, content_rect, styles, column_key
-            )
-            return
-        if not chips:
-            return
-
-        font = option.font
-        metrics = QtGui.QFontMetrics(font)
-        default_color = styles["base"].get("border-color", "#4a4f57")
-        line_height = self.CHIP_HEIGHT + self.GAP
-        max_lines = max(1, (content_rect.height() + self.GAP) // line_height)
-        lines = self._layout_lines(
-            chips, content_rect.width(), metrics, int(max_lines)
-        )
-        block_height = (
-            len(lines) * self.CHIP_HEIGHT + (len(lines) - 1) * self.GAP
-        )
-        top = content_rect.top() + max(
-            0, (content_rect.height() - block_height) // 2
-        )
-
-        painter.setFont(font)
-        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
-        for row, line in enumerate(lines):
-            x = content_rect.left()
-            y = top + row * line_height
-            for label, color_name, width in line:
-                if not color_name or not QtGui.QColor(color_name).isValid():
-                    color_name = default_color
-                colors = get_pill_colors(color_name)
-                rect = QtCore.QRect(x, y, width, self.CHIP_HEIGHT)
-                painter.setPen(QtGui.QPen(QtGui.QColor(colors.border), 1))
-                painter.setBrush(QtGui.QColor(colors.background))
-                painter.drawRoundedRect(
-                    QtCore.QRectF(rect).adjusted(0.5, 0.5, -0.5, -0.5),
-                    self.CHIP_RADIUS,
-                    self.CHIP_RADIUS,
-                )
-                painter.setPen(QtGui.QColor(colors.text))
-                # A chip that was not clamped already fits its label, and
-                # eliding to its own width would still drop characters to
-                # make room for the ellipsis.
-                text = label
-                if self._chip_width(label, metrics) > width:
-                    text = metrics.elidedText(
-                        label,
-                        QtCore.Qt.TextElideMode.ElideRight,
-                        width - 2 * self.CHIP_PADDING,
-                    )
-                painter.drawText(
-                    rect, QtCore.Qt.AlignmentFlag.AlignCenter, text
-                )
-                x += width + self.GAP
-
-    def _paint_plain(
-        self,
-        painter: QtGui.QPainter,
-        option: QtWidgets.QStyleOptionViewItem,
-        index: QtCore.QModelIndex,
-        content_rect: QtCore.QRect,
-        styles: dict[str, dict],
-        column_key: str,
-    ) -> None:
-        """Fall back to the plain text rendering of the shared delegate."""
-        text = str(index.data(QtCore.Qt.ItemDataRole.DisplayRole) or "")
-        if not text:
-            return
-        painter.setFont(option.font)
-        painter.setPen(_text_color(index, styles))
-        painter.drawText(
-            content_rect,
-            QtCore.Qt.AlignmentFlag.AlignVCenter
-            | QtCore.Qt.AlignmentFlag.AlignLeft,
-            QtGui.QFontMetrics(option.font).elidedText(
-                text,
-                QtCore.Qt.TextElideMode.ElideRight,
-                content_rect.width(),
-            ),
-        )
-
-    def _chip_width(self, label: str, metrics: QtGui.QFontMetrics) -> int:
-        return metrics.horizontalAdvance(label) + 2 * self.CHIP_PADDING
-
-    def _layout_lines(
-        self,
-        chips: list[tuple[str, str]],
-        available_width: int,
-        metrics: QtGui.QFontMetrics,
-        max_lines: int,
-    ) -> list[list[tuple[str, str, int]]]:
-        """Wrap *chips* into at most *max_lines* rows of chips.
-
-        Chips that do not fit are replaced by a trailing ``+N`` chip so
-        the cell always reports how much it is hiding.
-
-        Args:
-            chips: ``(label, colour)`` pairs.
-            available_width: Width of the cell content area.
-            metrics: Font metrics used to measure labels.
-            max_lines: Maximum number of chip rows that fit vertically.
-
-        Returns:
-            Rows of ``(label, colour, width)`` tuples.
-        """
-        lines: list[list[tuple[str, str, int]]] = [[]]
-        used = 0
-        for idx, (label, color_name) in enumerate(chips):
-            width = min(
-                self._chip_width(label, metrics), max(available_width, 0)
-            )
-            needed = width + self.GAP if lines[-1] else width
-            if used + needed > available_width and lines[-1]:
-                if len(lines) >= max_lines:
-                    self._append_overflow(
-                        lines, len(chips) - idx, available_width, metrics
-                    )
-                    break
-                lines.append([])
-                used = 0
-                needed = width
-            lines[-1].append((label, color_name, width))
-            used += needed
-        return [line for line in lines if line]
-
-    def _append_overflow(
-        self,
-        lines: list[list[tuple[str, str, int]]],
-        remaining: int,
-        available_width: int,
-        metrics: QtGui.QFontMetrics,
-    ) -> None:
-        """Summarise chips that did not fit with a trailing ``+N`` chip.
-
-        One real chip is always kept - an elided tag name says more than a
-        bare counter - so the last chip is narrowed rather than dropped
-        when that is the only way to fit the counter.
-        """
-        line = lines[-1]
-        label = f"+{remaining}"
-        width = self._chip_width(label, metrics)
-        used = sum(w for _, _, w in line) + self.GAP * len(line)
-        while len(line) > 1 and used + width > available_width:
-            used -= line.pop()[2] + self.GAP
-            remaining += 1
-            label = f"+{remaining}"
-            width = self._chip_width(label, metrics)
-        if used + width > available_width:
-            first_label, first_color, first_width = line[0]
-            shrunk = first_width - (used + width - available_width)
-            if shrunk < 4 * self.CHIP_PADDING:
-                return
-            line[0] = (first_label, first_color, shrunk)
-        line.append((label, "", width))
+            return None
+        return [
+            ValueOption(name, name, color=color or None)
+            for name, color in chips
+        ]
 
 
 class BooleanCheckboxDelegate(QtWidgets.QStyledItemDelegate):
