@@ -200,7 +200,7 @@ class CheckboxDrawer:
 
         # 0.0 is unchecked, 1.0 is checked; animated by the widget if it
         # supports it.
-        progress = getattr(w, "_toggle_progress", 1.0 if checked else 0.0)
+        progress = getattr(w, "toggle_progress", 1.0 if checked else 0.0)
 
         def _color(key: str) -> QColor:
             base = styles["base"].get(key) or styles["checked"][key]

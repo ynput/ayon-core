@@ -330,6 +330,11 @@ def create_skeleton_instance(
         "colorspace": data.get("colorspace"),
         "hasExplicitFrames": data.get("hasExplicitFrames", False),
         "reuseLastVersion": data.get("reuseLastVersion", False),
+        # Extra burnin data collected in the host (e.g. camera focal
+        # length). Burnins are created by the farm publish job.
+        "burninDataMembers": copy.deepcopy(
+            data.get("burninDataMembers") or {}
+        ),
     }
 
     # Pass on the OCIO metadata of what the source display and view are
@@ -450,6 +455,9 @@ def prepare_representations(
         frame_end = int(skeleton_data.get("frameEndHandle"))
         frames_to_render = list(range(frame_start, frame_end + 1))
 
+    if skeleton_data.get("slate"):
+        frames_to_render.insert(0, frames_to_render[0] - 1)
+
     # create representation for every collected sequence
     for collection in collections:
         ext = collection.tail.lstrip(".")
@@ -488,9 +496,6 @@ def prepare_representations(
 
         frame_start = frames_to_render[0]
         frame_end = frames_to_render[-1]
-        if skeleton_data.get("slate"):
-            frame_start -= 1
-            frames_to_render.insert(0, frame_start)
 
         filenames = [
             os.path.basename(filepath)
@@ -861,7 +866,7 @@ def get_product_name_and_group_from_template(
     if not folder_entity and task_entity:
         folder_entity = None
         if task_entity:
-            folder_entity = ayon_api.get_folder_by_path(
+            folder_entity = ayon_api.get_folder_by_id(
                 project_name, task_entity["folderId"]
             )
 
