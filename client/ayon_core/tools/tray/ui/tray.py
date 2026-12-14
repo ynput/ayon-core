@@ -25,6 +25,7 @@ from ayon_core.settings import get_studio_settings
 from ayon_core.addon import (
     ITrayAddon,
     ITrayService,
+    set_addons_manager,
 )
 from ayon_core.pipeline import install_ayon_plugins
 from ayon_core.tools.utils import (
@@ -219,6 +220,10 @@ class TrayManager:
         )
 
         self._addons_manager.initialize(tray_menu)
+        # Tools running in tray process should use tray addons
+        # - register after initialization so no one gets manager without
+        #   initialized addons
+        set_addons_manager(self._addons_manager)
 
         # Add browser action after addon actions
         browser_action = QtWidgets.QAction(

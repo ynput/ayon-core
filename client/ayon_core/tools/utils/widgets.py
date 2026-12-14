@@ -23,7 +23,11 @@ from ayon_core.style import (
 from ayon_core.lib.attribute_definitions import AbstractAttrDef
 from ayon_core.lib import MaterialSymbolsIcon, Logger
 
-from .lib import get_qt_icon, set_style_property
+from .lib import (
+    fit_combobox_popup_to_items,
+    get_qt_icon,
+    set_style_property,
+)
 
 log = Logger.get_logger(__name__)
 
@@ -88,6 +92,10 @@ class CustomTextComboBox(ComboBox):
         if self._custom_text != text:
             self._custom_text = text
             self.repaint()
+
+    def showPopup(self):
+        fit_combobox_popup_to_items(self)
+        super().showPopup()
 
     def paintEvent(self, event):
         painter = QtWidgets.QStylePainter(self)
@@ -737,6 +745,7 @@ class ExpandBtn(ClickableFrame):
         pixmap_label = self._create_pix_widget(self)
 
         layout = QtWidgets.QHBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(pixmap_label)
 
@@ -961,6 +970,7 @@ class PixmapButton(ClickableFrame):
 
         button_painter = PixmapButtonPainter(pixmap, self)
         layout = QtWidgets.QHBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(2, 2, 2, 2)
 
         self._button_painter = button_painter
@@ -1270,10 +1280,14 @@ class OptionDialog(QtWidgets.QDialog):
         cancel_btn = QtWidgets.QPushButton("Cancel", decision_widget)
 
         decision_layout = QtWidgets.QHBoxLayout(decision_widget)
+        decision_layout.setContentsMargins(9, 9, 9, 9)
+        decision_layout.setSpacing(6)
         decision_layout.addWidget(accept_btn)
         decision_layout.addWidget(cancel_btn)
 
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(11, 11, 11, 11)
+        layout.setSpacing(6)
         layout.addWidget(parser)
         layout.addWidget(decision_widget)
 

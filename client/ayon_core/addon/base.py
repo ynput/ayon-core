@@ -1165,3 +1165,62 @@ class AddonsManager:
 
         output = "\n".join(lines)
         print(output)
+
+
+class _SharedManagerCache:
+    lock = threading.RLock()
+    manager: AddonsManager | None = None
+    # Manager that is being initialized, read only under 'lock'
+    initializing: AddonsManager | None = None
+
+
+def get_addons_manager() -> AddonsManager:
+    """Get addons manager shared across the process.
+
+    The manager is created lazily with studio settings on first call. Use
+    'set_addons_manager' to register a manager created elsewhere (e.g. tray
+    registers 'TrayAddonsManager' so tools running in tray process use tray
+    addons).
+
+    Create 'AddonsManager' directly if you need addons initialized with
+    different settings (e.g. project settings).
+
+    Returns:
+        AddonsManager: Shared addons manager.
+
+    """
+    manager = _SharedManagerCache.manager
+    if manager is not None:
+        return manager
+
+    with _SharedManagerCache.lock:
+        if _SharedManagerCache.manager is not None:
+            return _SharedManagerCache.manager
+
+        # Addon calling 'get_addons_manager' during initialization. Only
+        #   the initializing thread can get here because it holds the lock,
+        #   other threads wait until the manager is fully initialized.
+        if _SharedManagerCache.initializing is not None:
+            return _SharedManagerCache.initializing
+
+        manager = AddonsManager(initialize=False)
+        _SharedManagerCache.initializing = manager
+        try:
+            manager.initialize_addons()
+            manager.connect_addons()
+        finally:
+            _SharedManagerCache.initializing = None
+        _SharedManagerCache.manager = manager
+        return manager
+
+
+def set_addons_manager(manager: AddonsManager | None) -> None:
+    """Register addons manager shared across the process.
+
+    Args:
+        manager (AddonsManager | None): Manager to share. Pass 'None' to
+            unset it, next 'get_addons_manager' call will create new one.
+
+    """
+    with _SharedManagerCache.lock:
+        _SharedManagerCache.manager = manager
