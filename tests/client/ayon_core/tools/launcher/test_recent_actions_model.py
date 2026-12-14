@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import threading
 import time
 import uuid
 from typing import Any, Optional
@@ -447,6 +448,36 @@ def test_refresh_does_not_undo_a_change_made_while_it_was_loading(
 
     (item,) = model.get_recent_action_items()
     assert item.favorite
+
+
+def test_history_loaded_by_two_threads_at_once_is_requested_once(
+    model, server, monkeypatch
+):
+    raw_get = ayon_api.raw_get
+    requested = threading.Event()
+    answer = threading.Event()
+
+    def slow_raw_get(endpoint, **kwargs):
+        requested.set()
+        answer.wait(5.0)
+        return raw_get(endpoint, **kwargs)
+
+    monkeypatch.setattr(ayon_api, "raw_get", slow_raw_get)
+    # Both pages of the launcher load the history when it starts
+    threads = [
+        threading.Thread(target=model.refresh_recent_action_items)
+        for _ in range(2)
+    ]
+    threads[0].start()
+    requested.wait(5.0)
+    threads[1].start()
+    time.sleep(0.1)
+    answer.set()
+    for thread in threads:
+        thread.join(5.0)
+
+    assert server["requests"] == 1
+    assert model.are_recent_action_items_loaded()
 
 
 def test_server_support_is_known_after_the_history_was_loaded(

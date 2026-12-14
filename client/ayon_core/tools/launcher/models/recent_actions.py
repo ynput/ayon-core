@@ -179,6 +179,8 @@ class RecentActionsHistory:
         self._save_requested = False
         self._saving = False
         self._worker: Optional[threading.Thread] = None
+        # Held while 'refresh' loads the history
+        self._refresh_lock = threading.Lock()
         # Whether the server can store the history, 'None' until the
         #   server answered a load of it
         self._supported: Optional[bool] = None
@@ -234,9 +236,16 @@ class RecentActionsHistory:
 
         A single request, which also tells whether the server can store
         the history. Blocks, so it is meant to be called from a worker
-        thread.
+        thread. Each page of the launcher asks for it when the launcher
+        starts, a load that is running already is waited for instead.
         """
-        self._load()
+        if not self._refresh_lock.acquire(blocking=False):
+            with self._refresh_lock:
+                return
+        try:
+            self._load()
+        finally:
+            self._refresh_lock.release()
 
     def remove_recent_action(self, record_id: str) -> None:
         """Drop an entry from the history and persist the change."""
