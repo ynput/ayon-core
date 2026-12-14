@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+import signal
 import socket
 import ssl
 import threading
@@ -25,7 +26,7 @@ except ImportError:
         pass
 
 import requests
-from websocket import ABNF, create_connection
+from websocket import ABNF, WebSocketTimeoutException, create_connection
 
 if typing.TYPE_CHECKING:
     from websocket import WebSocket
@@ -495,9 +496,17 @@ class EventCallback:
             self._partial_func = None
 
 
-# Server sends 'heartbeat' message to authorized clients when there was no
-#   other message for ~5 seconds. If nothing arrives for this amount of time
-#   the connection is considered dead.
+# Server sends 'heartbeat' message only when it did not publish any other
+#   message for 2 seconds, and sends messages only to clients subscribed to
+#   their topic. So a client might not receive anything for a long time
+#   while server is busy (e.g. many events during a sync). Ping the server
+#   when nothing was received for this amount of time.
+_PING_INTERVAL: float = 5.0
+# Connection is considered dead if nothing (not even pong) was received
+#   while waiting on the socket for this amount of time. Wall-clock time
+#   is not used, the thread might not run for a long time (e.g. DCC main
+#   thread holds the GIL while rendering) while server messages are
+#   waiting in the socket.
 _RECV_TIMEOUT: float = 15.0
 # Timeout for opening websocket connection and for the auth check request.
 _CONNECT_TIMEOUT: float = 5.0
@@ -508,6 +517,26 @@ _AUTH_FAILED_DELAY: float = 30.0
 # How long to wait for the loop thread on stop. The thread is daemon so
 #   it can't block process exit even if it does not finish in time.
 _STOP_TIMEOUT: float = 1.0
+
+
+def _get_requests_ca_bundle() -> str | None:
+    """CA bundle used by 'requests' for ssl verification.
+
+    Returns:
+        str | None: Path to CA bundle file or directory.
+
+    """
+    # Same order as 'requests' uses when 'trust_env' is enabled
+    for env_key in ("REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
+        path = os.environ.get(env_key)
+        if path:
+            return path
+    try:
+        from requests.certs import where
+
+        return where()
+    except Exception:
+        return None
 
 
 def _abort_ws(ws_con: WebSocket) -> None:
@@ -573,6 +602,8 @@ class _LoopState:
     auth_required: bool = False
     # Some message was received with current websocket connection
     received_message: bool = False
+    # Receive timeouts in a row with current websocket connection
+    recv_timeouts: int = 0
     # Connection state reported via events
     #   - 'None' means unknown (nothing was reported yet)
     connected: bool | None = None
@@ -596,6 +627,9 @@ class EventHub:
     Internal topics:
         - 'connection.opened' first message received after (re)connection.
         - 'connection.closed' connection was lost or could not be created.
+        - 'connection.interrupted' connection was lost and is reconnected
+            without reporting it as closed. Events might have been missed,
+            'connection.opened' is emitted once reconnected.
         - 'auth.failed' server rejected the token.
 
     Args:
@@ -892,8 +926,19 @@ class EventHub:
         cert = con.get_cert()
         if ssl_verify is False:
             prepared_sslopt.setdefault("cert_reqs", ssl.CERT_NONE)
-        elif isinstance(ssl_verify, str):
-            prepared_sslopt.setdefault("ca_certs", ssl_verify)
+        else:
+            # Verify with the same CA bundle as REST requests do. Without
+            #   it 'websocket' uses system certificates of the python ssl
+            #   module, which might be missing (e.g. python on macOS), so
+            #   REST would work but websocket would always fail.
+            ca_bundle = ssl_verify
+            if not isinstance(ca_bundle, str):
+                ca_bundle = _get_requests_ca_bundle()
+            if ca_bundle:
+                key = "ca_certs"
+                if os.path.isdir(ca_bundle):
+                    key = "ca_cert_path"
+                prepared_sslopt.setdefault(key, ca_bundle)
 
         if cert:
             prepared_sslopt.setdefault("certfile", cert)
@@ -909,9 +954,9 @@ class EventHub:
             ws_con = self._connection.create_websocket("ws")
         else:
             ws_con = self._create_websocket("ws", timeout=_CONNECT_TIMEOUT)
-        # Server sends heartbeat periodically, so timeout on receive means
-        #   that the connection is dead.
-        ws_con.settimeout(_RECV_TIMEOUT)
+        # Timeout on receive does not mean that the connection is dead,
+        #   the server is pinged on timeout (see '_loop').
+        ws_con.settimeout(_PING_INTERVAL)
         return ws_con
 
     def _close_ws_connection(self) -> None:
@@ -982,7 +1027,11 @@ class EventHub:
         else:
             self.emit_event(Event("connection.closed"))
 
-    def _on_connection_lost(self, stop_event: threading.Event) -> None:
+    def _on_connection_lost(
+        self,
+        stop_event: threading.Event,
+        exc: Exception | None = None,
+    ) -> None:
         state = self._loop_state
         received_message = state.received_message
         state.received_message = False
@@ -990,6 +1039,29 @@ class EventHub:
         if stop_event.is_set():
             return
 
+        reason = exc if exc is not None else "Closed by server"
+        # Working connection can be closed by the server when the client
+        #   did not answer its pings (host held the GIL for a long time),
+        #   by a proxy or a network hiccup. Report it as lost only if
+        #   reconnecting fails. Server restart is reported right away, the
+        #   restart overlay is hidden only by 'connection.opened'.
+        if received_message and not state.server_is_restarting:
+            self._log.info(
+                "Websocket connection closed, reconnecting: %s", reason
+            )
+            # State is unknown until reconnected, tools don't show it as
+            #   lost and 'connection.opened' is emitted on first message
+            with self._state_lock:
+                state.connected = None
+            self.emit_event(Event("connection.interrupted"))
+            stop_event.wait(_RECONNECT_DELAYS[0])
+            return
+
+        # Log only first failure, reconnection attempts would spam the log
+        if state.connected is not False:
+            self._log.warning(
+                "Lost connection to AYON server websocket: %s", reason
+            )
         self._set_connected(False)
 
         # Server closes unauthorized clients after few seconds without
@@ -1008,6 +1080,11 @@ class EventHub:
         stop_event.wait(delay)
 
     def _thread_loop(self, stop_event: threading.Event) -> None:
+        # Writing to a connection closed by the server raises SIGPIPE.
+        #   Python ignores it, but some hosts reset it to the default
+        #   action which terminates the process (e.g. Silhouette on Linux).
+        if hasattr(signal, "pthread_sigmask"):
+            signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGPIPE})
         try:
             self._loop(stop_event)
         except Exception:
@@ -1027,10 +1104,10 @@ class EventHub:
 
                 try:
                     ws_con = self._create_ws_connection()
-                except Exception:
+                except Exception as exc:
                     # Server is not available (connection refused, timeout,
                     #   502 from proxy during restart, ssl error...)
-                    self._on_connection_lost(stop_event)
+                    self._on_connection_lost(stop_event, exc)
                     continue
 
                 with self._thread_lock:
@@ -1039,6 +1116,7 @@ class EventHub:
                         break
                     self._ws_connection = ws_con
                 state.received_message = False
+                state.recv_timeouts = 0
                 state.auth_required = True
 
             if state.auth_required:
@@ -1050,19 +1128,38 @@ class EventHub:
                 }
                 try:
                     ws_con.send(json.dumps(subscribe_payload))
-                except Exception:
-                    self._on_connection_lost(stop_event)
+                except Exception as exc:
+                    self._on_connection_lost(stop_event, exc)
                 continue
 
             try:
-                op_code, message = ws_con.recv_data()
-            except Exception:
-                # Timeout (no heartbeat), closed connection, socket error...
+                op_code, message = ws_con.recv_data(control_frame=True)
+            except WebSocketTimeoutException as exc:
+                state.recv_timeouts += 1
+                if state.recv_timeouts * _PING_INTERVAL >= _RECV_TIMEOUT:
+                    # Server did not respond to ping
+                    self._on_connection_lost(stop_event, exc)
+                    continue
+                # Nothing received for a while, server might be busy and
+                #   not sending heartbeat. Pong will confirm it is alive.
+                try:
+                    ws_con.ping()
+                except Exception as ping_exc:
+                    self._on_connection_lost(stop_event, ping_exc)
+                continue
+            except Exception as exc:
+                # Closed connection, socket error...
+                self._on_connection_lost(stop_event, exc)
+                continue
+
+            state.recv_timeouts = 0
+            if op_code == ABNF.OPCODE_CLOSE:
                 self._on_connection_lost(stop_event)
                 continue
 
-            if op_code == ABNF.OPCODE_CLOSE:
-                self._on_connection_lost(stop_event)
+            # Ping and pong only confirm that the connection is alive, they
+            #   don't tell if the client is authorized.
+            if op_code in (ABNF.OPCODE_PING, ABNF.OPCODE_PONG):
                 continue
 
             if not state.received_message:
@@ -1138,6 +1235,20 @@ class _GlobalContext:
             return
         event_hub, cls.event_hub = cls.event_hub, None
         event_hub.stop()
+
+
+def get_event_hub() -> EventHub:
+    """Global event hub, created if it does not exist yet.
+
+    Creating the hub does not connect to server. Callbacks added with
+        'connect=False' receive events once a tool starts the connection
+        (see 'WSEventsModel'), so headless usage stays without websocket.
+
+    Returns:
+        EventHub: Global event hub.
+
+    """
+    return _GlobalContext.get_event_hub()
 
 
 class WSEventsModel:

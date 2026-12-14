@@ -1,5 +1,4 @@
 import collections
-import logging
 from functools import partial
 
 from qtpy import QtWidgets, QtCore, QtGui
@@ -20,6 +19,7 @@ from ayon_core.tools.utils.lib import (
     get_qt_icon,
 )
 from ayon_core.tools.utils.delegates import StatusDelegate
+from ayon_core.lib import Logger
 from ayon_core.ui.components import AYMenu
 
 from .switch_dialog import SwitchAssetDialog
@@ -43,7 +43,7 @@ VERSION_UP_SHORTCUT = "Ctrl+Up"
 VERSION_DOWN_SHORTCUT = "Ctrl+Down"
 VERSION_LATEST_SHORTCUT = "Ctrl+Shift+Up"
 
-log = logging.getLogger("SceneInventory")
+log = Logger.get_logger("SceneInventory")
 
 
 class SceneInventoryView(QtWidgets.QTreeView):
@@ -1272,6 +1272,8 @@ class SceneInventoryView(QtWidgets.QTreeView):
 
             repre_info_by_id = repres_info_by_project[project_name]
             repre_info = repre_info_by_id[repre_id]
+            if not repre_info.is_valid:
+                continue
 
             version_items_by_product_id = (
                 version_items_by_project[project_name]
@@ -1297,8 +1299,8 @@ class SceneInventoryView(QtWidgets.QTreeView):
             update_containers.append(container_item.item_id)
             update_versions.append(version)
 
-            # Specify version per item to update to
-            self._update_containers(update_containers, update_versions)
+        # Specify version per item to update to
+        self._update_containers(update_containers, update_versions)
 
     def _update_containers(self, item_ids, versions):
         """Helper to update items to given version (or version per item)

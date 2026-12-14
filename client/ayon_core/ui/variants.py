@@ -127,6 +127,12 @@ class QStyledItemDelegateVariants(Enum):
     Default = "default"
 
 
+class AYEmptyPlaceholderVariants(Enum):
+    Default = "default"
+    # Prompt that waits for something, e.g. a selection elsewhere
+    Muted = "muted"
+
+
 class AYHeaderViewVariants(Enum):
     Default = "default"
 
@@ -159,6 +165,11 @@ class AYCardViewVariants(Enum):
     Default = "default"
     Low = "low"
     High = "high"
+
+
+class AYProgressBarVariants(Enum):
+    Default = "default"
+    Inline = "inline"
 
 
 # END OF VARIANTs DEFINITIONS -------------------------------------------------

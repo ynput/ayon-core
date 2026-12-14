@@ -919,7 +919,8 @@ class FoldersWidget(QtWidgets.QWidget):
         header.setSectionResizeMode(
             1, QtWidgets.QHeaderView.ResizeMode.Fixed
         )
-        header.resizeSection(1, 30)
+        header.setMinimumSectionSize(28)
+        header.resizeSection(1, 28)
         folders_view.setColumnHidden(1, True)
         folders_view.setItemDelegateForColumn(
             1,
@@ -944,6 +945,7 @@ class FoldersWidget(QtWidgets.QWidget):
         )
 
         main_layout = QtWidgets.QHBoxLayout(self)
+        main_layout.setSpacing(6)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.addWidget(folders_view, 1)
 
@@ -1096,6 +1098,23 @@ class FoldersWidget(QtWidgets.QWidget):
         if index.isValid():
             return index.data(QtCore.Qt.DisplayRole)
         return None
+
+    def get_folder_id_by_path(self, folder_path: str | None) -> str | None:
+        """Folder id of a folder path from loaded folders.
+
+        Does not query the server. Folders are available once the widget
+        is not refreshing ('is_refreshing' or 'refreshed' signal).
+
+        Args:
+            folder_path (str | None): Folder path.
+
+        Returns:
+            str | None: Folder id or None if folder is not loaded.
+
+        """
+        if not folder_path:
+            return None
+        return self._folders_model.get_item_id_by_path(folder_path)
 
     def set_selected_folder(self, folder_id):
         """Change selection.

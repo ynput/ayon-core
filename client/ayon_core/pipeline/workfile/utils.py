@@ -25,6 +25,7 @@ from .path_resolving import (
 
 if typing.TYPE_CHECKING:
     from ayon_core.pipeline import Anatomy
+    from ayon_core.host.interfaces import SaveWorkfileContext
 
 
 class MissingWorkdirError(Exception):
@@ -56,6 +57,8 @@ def get_workfiles_info(
 
     """
     if anatomy is None:
+        from ayon_core.pipeline import Anatomy
+
         anatomy = Anatomy(project_name)
 
     if workfile_entities is None:
@@ -336,7 +339,7 @@ def save_current_workfile_to(
     comment: Optional[str] = None,
     description: Optional[str] = None,
     prepared_data: Optional[SaveWorkfileOptionalData] = None,
-) -> None:
+) -> SaveWorkfileContext | None:
     """Save current workfile to new location or context.
 
     Args:
@@ -348,6 +351,11 @@ def save_current_workfile_to(
         description (Optional[str]): Workfile description.
         prepared_data (Optional[SaveWorkfileOptionalData]): Prepared data
             for speed enhancements.
+
+    Returns:
+        SaveWorkfileContext | None: Workfile context used during save logic.
+            Might return None if host did override the method and did not
+            return the output.
 
     """
     from ayon_core.pipeline.context_tools import registered_host
@@ -361,7 +369,7 @@ def save_current_workfile_to(
     task_entity = ayon_api.get_task_by_name(
         project_name, folder_entity["id"], task_name
     )
-    host.save_workfile_with_context(
+    return host.save_workfile_with_context(
         workfile_path,
         folder_entity,
         task_entity,
@@ -379,7 +387,7 @@ def save_workfile_with_current_context(
     comment: Optional[str] = None,
     description: Optional[str] = None,
     prepared_data: Optional[SaveWorkfileOptionalData] = None,
-) -> None:
+) -> SaveWorkfileContext | None:
     """Save current workfile to new location using current context.
 
     Helper function to save workfile using current context. Calls
@@ -392,6 +400,11 @@ def save_workfile_with_current_context(
         description (Optional[str]): Workfile description.
         prepared_data (Optional[SaveWorkfileOptionalData]): Prepared data
             for speed enhancements.
+
+    Returns:
+        SaveWorkfileContext | None: Workfile context used during save logic.
+            Might return None if host did override the method and did not
+            return the output.
 
     """
     from ayon_core.pipeline.context_tools import registered_host
@@ -409,7 +422,7 @@ def save_workfile_with_current_context(
                 project_name, folder_entity["id"], task_name
             )
 
-    host.save_workfile_with_context(
+    return host.save_workfile_with_context(
         workfile_path,
         folder_entity,
         task_entity,
@@ -426,7 +439,7 @@ def save_next_version(
     description: Optional[str] = None,
     *,
     prepared_data: Optional[SaveWorkfileOptionalData] = None,
-) -> None:
+) -> SaveWorkfileContext | None:
     """Save workfile using current context, version and comment.
 
     Helper function to save a workfile using the current context. Last
@@ -440,6 +453,11 @@ def save_next_version(
         description (Optional[str]): Workfile description.
         prepared_data (Optional[SaveWorkfileOptionalData]): Prepared data
             for speed enhancements.
+
+    Returns:
+        SaveWorkfileContext | None: Workfile context used during save logic.
+            Might return None if host did override the method and did not
+            return the output.
 
     """
     from ayon_core.pipeline import Anatomy
@@ -554,16 +572,17 @@ def save_next_version(
     #   uses directory instead of a file.
     # 1. Use the current file extension.
     # 2. Use the last known workfile extension.
-    # 3. Use the first extensions from 'get_workfile_extensions'.
+    # 3. Use the first extensions from 'get_workfile_save_extensions'.
+    # Extensions 1. and 2. are used only if they are save extensions.
     ext = None
-    workfile_extensions = host.get_workfile_extensions()
-    if workfile_extensions:
+    save_extensions = host.get_workfile_save_extensions()
+    if save_extensions:
         if current_path:
             ext = os.path.splitext(current_path)[1]
         elif last_workfile is not None:
             ext = os.path.splitext(last_workfile.filepath)[1]
-        else:
-            ext = next(iter(workfile_extensions))
+        if ext not in save_extensions:
+            ext = next(iter(save_extensions))
         ext = ext.lstrip(".")
 
     if ext:
@@ -576,7 +595,7 @@ def save_next_version(
         rootless_path = rootless_path.replace("\\", "/")
     prepared_data.rootless_path = rootless_path
 
-    host.save_workfile_with_context(
+    return host.save_workfile_with_context(
         workfile_path,
         folder_entity,
         task_entity,
@@ -597,7 +616,7 @@ def copy_workfile_to_context(
     description: Optional[str] = None,
     open_workfile: bool = True,
     prepared_data: Optional[CopyWorkfileOptionalData] = None,
-) -> None:
+) -> str:
     """Copy workfile to a context.
 
     Copy workfile to a specified folder and task. Destination path is
@@ -611,9 +630,13 @@ def copy_workfile_to_context(
             passed.
         comment (optional[str]): Workfile comment.
         description (Optional[str]): Workfile description.
+        open_workfile (bool): Open the workfile when copied.
         prepared_data (Optional[CopyWorkfileOptionalData]): Prepared data
             for speed enhancements. Rootless path is calculated in this
             function.
+
+    Returns:
+        str: Path to the destination workfile.
 
     """
     from ayon_core.pipeline import Anatomy
@@ -622,12 +645,14 @@ def copy_workfile_to_context(
     host = registered_host()
     project_name = host.get_current_project_name()
 
+    if prepared_data is None:
+        prepared_data = CopyWorkfileOptionalData()
+
+    if prepared_data.project_entity is None:
+        prepared_data.project_entity = ayon_api.get_project(project_name)
+
     anatomy = prepared_data.anatomy
     if anatomy is None:
-        if prepared_data.project_entity is None:
-            prepared_data.project_entity = ayon_api.get_project(
-                project_name
-            )
         anatomy = Anatomy(
             project_name, project_entity=prepared_data.project_entity
         )
@@ -639,14 +664,12 @@ def copy_workfile_to_context(
         prepared_data.project_settings = project_settings
 
     if version is None:
-        list_prepared_data = None
-        if prepared_data is not None:
-            list_prepared_data = ListWorkfilesOptionalData(
-                project_entity=prepared_data.project_entity,
-                anatomy=prepared_data.anatomy,
-                project_settings=prepared_data.project_settings,
-                workfile_entities=prepared_data.workfile_entities,
-            )
+        list_prepared_data = ListWorkfilesOptionalData(
+            project_entity=prepared_data.project_entity,
+            anatomy=prepared_data.anatomy,
+            project_settings=prepared_data.project_settings,
+            workfile_entities=prepared_data.workfile_entities,
+        )
 
         workfiles = host.list_workfiles(
             project_name,
@@ -654,11 +677,13 @@ def copy_workfile_to_context(
             task_entity,
             prepared_data=list_prepared_data
         )
-        if workfiles:
-            version = max(
-                workfile.version
-                for workfile in workfiles
-            ) + 1
+        versions = [
+            workfile.version
+            for workfile in workfiles
+            if workfile.version is not None
+        ]
+        if versions:
+            version = max(versions) + 1
         else:
             version = get_versioning_start(
                 project_name,
@@ -708,6 +733,7 @@ def copy_workfile_to_context(
         open_workfile=open_workfile,
         prepared_data=prepared_data,
     )
+    return str(workfile_path)
 
 
 def find_workfile_rootless_path(

@@ -1,4 +1,5 @@
-"""Tests for CreateContext reset performance related behavior."""
+"""Tests for CreateContext."""
+import copy
 from unittest.mock import patch
 
 import pyblish.api
@@ -90,6 +91,23 @@ class _CollectTaskEntity(
         return super().get_attr_defs_for_instance(create_context, instance)
 
 
+class _OptionalContextPlugin(
+    pyblish.api.ContextPlugin, OptionalPyblishPluginMixin
+):
+    optional = True
+
+
+class _ContextStoringHost(_Host):
+    def __init__(self):
+        self.context_data = {}
+
+    def get_context_data(self):
+        return copy.deepcopy(self.context_data)
+
+    def update_context_data(self, data, changes):
+        self.context_data = copy.deepcopy(data)
+
+
 @pytest.fixture
 def server_calls():
     calls = {"folders": 0, "tasks": 0}
@@ -116,7 +134,7 @@ def server_calls():
 
     def discover():
         result = DiscoverResult(pyblish.api.Plugin)
-        result.plugins = [_CollectTaskEntity]
+        result.plugins = [_CollectTaskEntity, _OptionalContextPlugin]
         return result
 
     context_module = "ayon_core.pipeline.create.context"
@@ -171,3 +189,21 @@ def test_missing_task_is_invalid(server_calls):
         assert context_info.folder_is_valid
         expected = instance["folderPath"] in FOLDERS_WITH_TASK
         assert context_info.task_is_valid is expected
+
+
+def test_context_change_saved_after_previous_save(server_calls):
+    """A context value set back to its value of the last reset is saved."""
+    host = _ContextStoringHost()
+    create_context = CreateContext(host)
+    plugin_name = _OptionalContextPlugin.__name__
+    create_context.save_changes()
+    create_context.reset_context_data()
+
+    attributes = create_context.publish_attributes[plugin_name]
+    attributes["active"] = False
+    create_context.save_changes()
+    attributes["active"] = True
+    create_context.save_changes()
+
+    stored = host.get_context_data()["publish_attributes"][plugin_name]
+    assert stored["active"] is True

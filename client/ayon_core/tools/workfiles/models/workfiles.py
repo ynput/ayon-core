@@ -17,13 +17,13 @@ from ayon_core.host import (
     IWorkfileHost,
     WorkfileInfo,
     PublishedWorkfileInfo,
+    WorkfileError,
 )
 from ayon_core.host.interfaces import (
     OpenWorkfileOptionalData,
     ListWorkfilesOptionalData,
     ListPublishedWorkfilesOptionalData,
     SaveWorkfileOptionalData,
-    CopyWorkfileOptionalData,
     CopyPublishedWorkfileOptionalData,
 )
 from ayon_core.pipeline.template_data import (
@@ -61,7 +61,7 @@ class WorkfilesModel:
         self._log = Logger.get_logger("WorkfilesModel")
         extensions = None
         if controller.is_host_valid():
-            extensions = controller.get_workfile_extensions()
+            extensions = controller.get_workfile_save_extensions()
         self._extensions: list[str] | None = extensions
 
         self._current_username: str | None = None
@@ -110,8 +110,14 @@ class WorkfilesModel:
         self._emit_event("open_workfile.started")
 
         failed = False
+        error_message = None
         try:
             self._open_workfile(folder_id, task_id, filepath)
+
+        except WorkfileError as exc:
+            failed = True
+            error_message = str(exc)
+            self._log.warning(f"Open of workfile failed: {exc}")
 
         except Exception:
             failed = True
@@ -119,7 +125,7 @@ class WorkfilesModel:
 
         self._emit_event(
             "open_workfile.finished",
-            {"failed": failed},
+            {"failed": failed, "error_message": error_message},
         )
 
     def save_current_workfile(self) -> None:
@@ -158,6 +164,7 @@ class WorkfilesModel:
             workfile_entities=self.get_workfile_entities(task_id),
         )
         failed = False
+        error_message = None
         try:
             self._host.save_workfile_with_context(
                 filepath,
@@ -172,13 +179,18 @@ class WorkfilesModel:
                 task_id, rootless_path, description
             )
 
+        except WorkfileError as exc:
+            failed = True
+            error_message = str(exc)
+            self._log.warning(f"Save as failed: {exc}")
+
         except Exception:
             failed = True
             self._log.warning("Save as failed", exc_info=True)
 
         self._emit_event(
             "save_as.finished",
-            {"failed": failed},
+            {"failed": failed, "error_message": error_message},
         )
 
     def copy_workfile_representation(
@@ -218,6 +230,7 @@ class WorkfilesModel:
             src_anatomy=self._controller.project_anatomy,
         )
         failed = False
+        error_message = None
         try:
             self._host.copy_workfile_representation(
                 project_name,
@@ -234,6 +247,13 @@ class WorkfilesModel:
                 task_id, rootless_path, description
             )
 
+        except WorkfileError as exc:
+            failed = True
+            error_message = str(exc)
+            self._log.warning(
+                f"Copy of workfile representation failed: {exc}"
+            )
+
         except Exception:
             failed = True
             self._log.warning(
@@ -242,62 +262,7 @@ class WorkfilesModel:
 
         self._emit_event(
             "copy_representation.finished",
-            {"failed": failed},
-        )
-
-    def duplicate_workfile(
-        self,
-        folder_id: str,
-        task_id: str,
-        src_filepath: str,
-        rootless_workdir: str,
-        workdir: str,
-        filename: str,
-        version: int,
-        comment: str | None,
-        description: str | None,
-    ) -> None:
-        self._emit_event("workfile_duplicate.started")
-
-        project_name = self._controller.get_current_project_name()
-        project_entity = self._controller.get_project_entity(project_name)
-        folder_entity = self._controller.get_folder_entity(
-            project_name, folder_id
-        )
-        task_entity = self._controller.get_task_entity(project_name, task_id)
-        workfile_entities = self.get_workfile_entities(task_id)
-        rootless_path = f"{rootless_workdir}/{filename}"
-        workfile_path = os.path.join(workdir, filename)
-
-        prepared_data = CopyWorkfileOptionalData(
-            project_entity=project_entity,
-            project_settings=self._controller.project_settings,
-            anatomy=self._controller.project_anatomy,
-            rootless_path=rootless_path,
-            workfile_entities=workfile_entities,
-        )
-        failed = False
-        try:
-            self._host.copy_workfile(
-                src_filepath,
-                workfile_path,
-                folder_entity,
-                task_entity,
-                version=version,
-                comment=comment,
-                description=description,
-                # Duplicated workfile should not be opened
-                open_workfile=False,
-                prepared_data=prepared_data,
-            )
-
-        except Exception:
-            failed = True
-            self._log.warning("Duplication of workfile failed", exc_info=True)
-
-        self._emit_event(
-            "workfile_duplicate.finished",
-            {"failed": failed},
+            {"failed": failed, "error_message": error_message},
         )
 
     def get_workfile_entities(
@@ -328,6 +293,29 @@ class WorkfilesModel:
             self._cache_file_items(folder_id, task_id)
             mapping = self._workarea_file_items_mapping[task_id]
         return mapping.get(rootless_path)
+
+    def get_published_representation_entity(
+        self, folder_id: str | None, representation_id: str | None
+    ) -> dict[str, Any] | None:
+        """Representation entity of a published workfile.
+
+        Published workfiles of the folder are listed if they are not
+            cached or the cache is outdated.
+
+        Args:
+            folder_id (str | None): Folder id.
+            representation_id (str | None): Representation id.
+
+        Returns:
+            dict[str, Any] | None: Representation entity or None if is not
+                found.
+
+        """
+        if not folder_id or not representation_id:
+            return None
+        # Make sure published workfiles of the folder are cached
+        self.get_published_file_items(folder_id, None)
+        return self._repre_by_id.get(representation_id)
 
     def save_workfile_info(
         self,
@@ -423,6 +411,8 @@ class WorkfilesModel:
                 "comment_hints": None,
                 "last_version": None,
                 "extensions": None,
+                "folder_path": None,
+                "task_name": None,
             }
 
         anatomy = self._controller.project_anatomy
@@ -437,7 +427,7 @@ class WorkfilesModel:
             current_ext = os.path.splitext(current_filename)[1].lower()
 
         extensions = self._extensions
-        if not current_ext and extensions:
+        if extensions and current_ext not in extensions:
             current_ext = extensions[0]
 
         workdir = self._get_workdir(anatomy, template_key, fill_data)
@@ -482,6 +472,8 @@ class WorkfilesModel:
             "comment_hints": comment_hints,
             "last_version": last_version,
             "extensions": extensions,
+            "folder_path": folder_entity["path"],
+            "task_name": task_entity["name"],
         }
 
     def fill_workarea_filepath(

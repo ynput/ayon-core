@@ -1,8 +1,9 @@
 import os
-import platform
-import subprocess
 from string import Formatter
 
+import ayon_api
+
+from ayon_core.lib import open_in_file_browser
 from ayon_core.pipeline import (
     Anatomy,
     LauncherAction,
@@ -23,7 +24,22 @@ class OpenTaskPath(LauncherAction):
     def process(self, selection, **kwargs):
         from qtpy import QtCore, QtWidgets
 
-        path = self._get_workdir(selection)
+        anatomy = Anatomy(
+            selection.project_name,
+            project_entity=selection.project_entity
+        )
+        path = None
+        if selection.is_workfile_selected:
+            path = self._get_workfile_dir(
+                selection.workfile_entity, anatomy
+            )
+
+        if not path and selection.is_task_selected:
+            path = self._get_last_workfile_dir(selection, anatomy)
+
+        if not path:
+            path = self._get_workdir(selection, anatomy)
+
         if not path:
             return
 
@@ -33,7 +49,7 @@ class OpenTaskPath(LauncherAction):
             # Copy path to clipboard
             self.copy_path_to_clipboard(path)
         else:
-            self.open_in_explorer(path)
+            open_in_file_browser(path)
 
     def _find_first_filled_path(self, path):
         if not path:
@@ -54,17 +70,76 @@ class OpenTaskPath(LauncherAction):
             path = path.split(field, 1)[0]
         return path
 
-    def _get_workdir(self, selection):
+    def _get_last_workfile_dir(self, selection, anatomy):
+        """Directory of the last updated workfile of the selected task.
+
+        Workfiles are checked from the most recently updated and the first
+        one with an existing directory is used.
+
+        Returns:
+            Optional[str]: Existing directory of a workfile, or None.
+
+        """
+        workfile_entities = list(ayon_api.get_workfiles_info(
+            selection.project_name,
+            task_ids={selection.task_id},
+            fields={"id", "path", "updatedAt"},
+        ))
+        workfile_entities.sort(
+            key=lambda entity: entity.get("updatedAt") or "",
+            reverse=True,
+        )
+        checked_dirs = set()
+        for workfile_entity in workfile_entities:
+            workfile_dir = self._get_workfile_dir(
+                workfile_entity, anatomy, checked_dirs
+            )
+            if workfile_dir:
+                return workfile_dir
+        return None
+
+    def _get_workfile_dir(self, workfile_entity, anatomy, checked_dirs=None):
+        """Directory of the workfile if it exists.
+
+        Args:
+            workfile_entity (Optional[dict[str, Any]]): Workfile entity.
+            anatomy (Anatomy): Project anatomy.
+            checked_dirs (Optional[set[str]]): Directories that were already
+                checked and do not exist. Directories that do not exist are
+                added to it.
+
+        Returns:
+            Optional[str]: Existing directory of the workfile, or None.
+
+        """
+        if not workfile_entity or not workfile_entity.get("path"):
+            return None
+
+        try:
+            workfile_path = anatomy.fill_root(workfile_entity["path"])
+        except Exception:
+            self.log.warning(
+                "Failed to fill root for workfile path", exc_info=True
+            )
+            return None
+
+        workfile_dir = os.path.dirname(os.path.normpath(workfile_path))
+        if checked_dirs is not None:
+            if workfile_dir in checked_dirs:
+                return None
+            checked_dirs.add(workfile_dir)
+
+        if os.path.isdir(workfile_dir):
+            return workfile_dir
+        return None
+
+    def _get_workdir(self, selection, anatomy):
         data = get_template_data(
             selection.project_entity,
             selection.folder_entity,
             selection.task_entity
         )
 
-        anatomy = Anatomy(
-            selection.project_name,
-            project_entity=selection.project_entity
-        )
         workdir = anatomy.get_template_item(
             "work", "default", "folder"
         ).format(data)
@@ -92,21 +167,6 @@ class OpenTaskPath(LauncherAction):
             if os.path.exists(valid_workdir):
                 return valid_workdir
         raise AssertionError("Folder does not exist yet.")
-
-    @staticmethod
-    def open_in_explorer(path):
-        platform_name = platform.system().lower()
-        if platform_name == "windows":
-            os.startfile(path)
-            return
-        elif platform_name == "darwin":
-            args = ["open", "-R", path]
-        elif platform_name == "linux":
-            args = ["xdg-open", path]
-        else:
-            raise RuntimeError(f"Unknown platform {platform.system()}")
-        # Make sure path is converted correctly for 'os.system'
-        os.system(subprocess.list2cmdline(args))
 
     @staticmethod
     def copy_path_to_clipboard(path):

@@ -21,7 +21,9 @@ from ayon_core.lib import (
     is_func_signature_supported,
     TrackDictChangesItem,
     ButtonDef,
+    Logger,
 )
+
 from ayon_core.lib.events import QueuedEventSystem
 from ayon_core.lib.attribute_definitions import get_default_values
 from ayon_core.host import IWorkfileHost, IPublishHost
@@ -193,7 +195,7 @@ class CreateContext:
         self.host = host
 
         # Prepare attribute for logger (Created on demand in `log` property)
-        self._log = logging.getLogger(self.__class__.__name__)
+        self._log = Logger.get_logger(self.__class__.__name__)
         self._event_hub = QueuedEventSystem()
 
         # Publish context plugins attributes and it's values
@@ -502,7 +504,9 @@ class CreateContext:
         """
         if self._current_project_anatomy is None:
             self._current_project_anatomy = Anatomy(
-                self._current_project_name)
+                self._current_project_name,
+                project_entity=self.get_current_project_entity(),
+            )
         return self._current_project_anatomy
 
     def get_current_project_settings(self) -> dict[str, Any]:
@@ -870,7 +874,7 @@ class CreateContext:
             elif not plugin.__instanceEnabled__:
                 output = plugin.convert_attribute_values(publish_attributes)
                 if output:
-                    publish_attributes.update(output)
+                    self._publish_attributes.update(output)
 
         for plugin in self.plugins_with_defs:
             try:
@@ -2226,6 +2230,9 @@ class CreateContext:
         if changes:
             data = self.context_data_to_store()
             self.host.update_context_data(data, changes)
+            self._original_context_data = copy.deepcopy(
+                self.context_data_to_store()
+            )
 
     def _save_instance_changes(self) -> None:
         """Save instance specific values."""

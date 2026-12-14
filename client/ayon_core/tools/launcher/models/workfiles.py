@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from typing import Optional, Any
+from typing import Optional
 
 import arrow
 import ayon_api
@@ -17,13 +17,31 @@ from ayon_core.tools.launcher.abstract import (
 )
 
 
+def _ignore_auto_generated_description(description: str) -> str:
+    """Clear auto-generated comments from the description.
+
+    TODO: This is a temporary hack.
+      Filter these with an explicit or customizable state instead
+      see https://github.com/ynput/ayon-core/pull/2282#discussion_r4424589237
+
+    Args:
+        description: The description to clear.
+
+    Returns:
+        The description with the auto-generated comments cleared.
+
+    """
+    if description.startswith("Incremented by publishing"):
+        return ""
+    return description
+
+
 class WorkfilesModel:
     def __init__(self, controller: AbstractLauncherBackend):
         self._controller = controller
 
         self._log = Logger.get_logger(self.__class__.__name__)
 
-        self._host_icons = None
         self._workfile_items = NestedCacheItem(
             levels=2, default_factory=list, lifetime=60,
         )
@@ -44,12 +62,15 @@ class WorkfilesModel:
             return cache.get_data()
 
         project_entity = self._controller.get_project_entity(project_name)
+        host_icons = self._get_host_icons(project_name)
         anatomy = Anatomy(project_name, project_entity=project_entity)
         items = []
         for workfile_entity in ayon_api.get_workfiles_info(
             project_name,
             task_ids={task_id},
-            fields={"id", "path", "data", "updatedAt", "updatedBy"},
+            fields={
+                "id", "path", "data", "updatedAt", "updatedBy", "attrib",
+            },
         ):
             rootless_path = workfile_entity["path"]
             exists = False
@@ -78,48 +99,28 @@ class WorkfilesModel:
             workfile_data = workfile_entity["data"]
             host_name = workfile_data.get("host_name")
             version = workfile_data.get("version")
+            attrib = workfile_entity.get("attrib") or {}
+            description = attrib.get("description") or ""
+            description = _ignore_auto_generated_description(description)
 
             items.append(WorkfileItem(
                 workfile_id=workfile_entity["id"],
                 filename=os.path.basename(rootless_path),
                 exists=exists,
                 host_name=host_name,
-                icon=self._get_host_icon(host_name),
+                icon=host_icons.get(host_name),
                 version=version,
                 updated_at_time=mod_time,
                 file_size=file_size,
                 updated_by=workfile_entity.get("updatedBy"),
+                description=description,
             ))
         cache.update_data(items)
         return items
 
-    def _get_host_icon(
-        self, host_name: Optional[str]
-    ) -> str | None:
-        if self._host_icons is None:
-            host_icons = {}
-            try:
-                host_icons = self._get_host_icons()
-            except Exception:
-                self._log.warning(
-                    "Failed to get host icons",
-                    exc_info=True,
-                )
-            self._host_icons = host_icons
-        return self._host_icons.get(host_name)
-
-    def _get_host_icons(self) -> dict[str, Any]:
-        addons_manager = self._controller.get_addons_manager()
-        applications_addon = addons_manager["applications"]
-        apps_manager = applications_addon.get_applications_manager()
-        output = {}
-        for app_group in apps_manager.app_groups.values():
-            host_name = app_group.host_name
-            icon_filename = app_group.icon
-            if not host_name or not icon_filename:
-                continue
-            icon_url = applications_addon.get_app_icon_url(
-                icon_filename, server=True
-            )
-            output[host_name] = icon_url
-        return output
+    def _get_host_icons(self, project_name: str) -> dict[str, str]:
+        try:
+            return self._controller.get_app_host_icons(project_name)
+        except Exception:
+            self._log.warning("Failed to get host icons", exc_info=True)
+        return {}

@@ -340,11 +340,12 @@ def test_setters_update_displayed_rows(qtbot) -> None:
     stream.set_status_definitions(list(STATUSES))
     assert stream._widgets[1][1] is new_status_row
 
-    stream.set_user_list(
-        [User(name="roy", short_name="roy", full_name="Roy", email="")]
-    )
-    assert stream._widgets[0][1] is not comment_row
+    # Users are only used to mention, rows are not created for them
+    users = [User(name="roy", short_name="roy", full_name="Roy", email="")]
+    stream.mention_source().set_users(users)
+    assert stream._widgets[0][1] is comment_row
     assert stream._widgets[1][1] is new_status_row
+    assert stream.mention_source().get_items("@") == users
 
 
 def test_relative_date_of_a_future_date_is_just_now() -> None:
@@ -448,6 +449,19 @@ def test_stream_filters_checklists(qtbot) -> None:
     ] == ["checklist"]
 
 
+def _wait_for_rows_sized(qtbot, scroll_bar) -> None:
+    """Wait until the rows finished sizing and the scroll range is stable.
+
+    The first range can be off while the rows still adjust their height,
+        e.g. to the final viewport width.
+    """
+    qtbot.waitUntil(lambda: scroll_bar.maximum() > 0)
+    maximum = None
+    while maximum != scroll_bar.maximum():
+        maximum = scroll_bar.maximum()
+        qtbot.wait(50)
+
+
 def test_stick_to_bottom_follows_the_end_of_the_feed(qtbot) -> None:
     stream = AYActivityStream(stick_to_bottom=True)
     qtbot.addWidget(stream)
@@ -455,7 +469,7 @@ def test_stick_to_bottom_follows_the_end_of_the_feed(qtbot) -> None:
     stream.show()
     stream.set_activities(_comments(30))
     scroll_bar = stream._scroll.verticalScrollBar()
-    qtbot.waitUntil(lambda: scroll_bar.maximum() > 0)
+    _wait_for_rows_sized(qtbot, scroll_bar)
     # A new feed starts at its end, where the newest activity is
     assert scroll_bar.value() == scroll_bar.maximum()
 

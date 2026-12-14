@@ -12,6 +12,7 @@ from .interfaces import (
     ILoadHost,
     IPublishHost,
     INewPublisher,
+    WorkfileError,
 )
 
 from .dirmap import HostDirmap
@@ -32,6 +33,7 @@ __all__ = (
     "ILoadHost",
     "IPublishHost",
     "INewPublisher",
+    "WorkfileError",
 
     "HostDirmap",
 )

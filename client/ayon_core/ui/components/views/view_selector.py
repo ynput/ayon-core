@@ -13,7 +13,6 @@ It owns the wiring between :class:`ViewManager` (persistence),
 
 from __future__ import annotations
 
-import logging
 from typing import Callable
 
 import ayon_api
@@ -28,6 +27,8 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
+from ayon_core.lib import Logger
+
 from ..buttons import AYButton, AYButtonMenu
 from ..container import AYClickableRow, AYContainer
 from ..frame import HoverReveal, RowHoverTracker
@@ -40,7 +41,7 @@ from .view_bindings import ViewBindings
 from .view_editor import AYViewEditor
 from .view_manager import ViewManager, DEFAULT_VIEW_LABEL
 
-log = logging.getLogger(__name__)
+log = Logger.get_logger(__name__)
 
 # Default access level granted to the current user in standalone demos.
 # Real consumer apps should pass the user's actual project access level
@@ -366,10 +367,16 @@ class AYViewSelector(AYButtonMenu):
         # Natural content height, capped — lets the scroll area shrink
         # to fit a short list instead of always reserving max height.
         scroll_content.adjustSize()
-        content_height = scroll_content.sizeHint().height()
+        content_size = scroll_content.sizeHint()
         scroll_area.setFixedHeight(
-            min(content_height, _VIEWS_LIST_MAX_HEIGHT)
+            min(content_size.height(), _VIEWS_LIST_MAX_HEIGHT)
         )
+        # QScrollArea caps its size hint width and leaves no room for an
+        # as-needed scrollbar, which would clip the rows' right edge.
+        content_width = content_size.width()
+        if content_size.height() > _VIEWS_LIST_MAX_HEIGHT:
+            content_width += scroll_area.verticalScrollBar().sizeHint().width()
+        scroll_area.setMinimumWidth(content_width)
         return scroll_area
 
     # ------------------------------------------------------------------
@@ -886,7 +893,7 @@ class AYViewSelector(AYButtonMenu):
             if not name or name in seen or name == self._current_user:
                 continue
 
-            full_name = user.get("ownAttrib", {}).get("fullName", "") or name
+            full_name = user["attrib"].get("fullName") or name
 
             seen.add(name)
             users_data.append({"name": name, "fullName": full_name})
@@ -956,7 +963,7 @@ class AYViewSelector(AYButtonMenu):
 
         working_view = View(
             label="Working",
-            settings=self._bindings.capture(),
+            settings=self._initial_working_settings(),
             working=True,
             visibility=Visibility.PRIVATE,
             view_type=self._view_type,
@@ -981,6 +988,24 @@ class AYViewSelector(AYButtonMenu):
         if refreshed_working is not None:
             return refreshed_working
         return working_view
+
+    def _initial_working_settings(self) -> ViewSettings:
+        """Return the settings a new working view starts from.
+
+        The project default view wins, then the studio default view, then
+        the consumer's built-in defaults - the same order the frontend
+        resets a working view in.  The live widgets are not a source:
+        after a project switch they still show the previous project.
+        """
+        studio_default, project_default = (
+            self._default_view_control._fetch_default_views()
+        )
+        default_view = project_default or studio_default
+        if default_view is not None:
+            return default_view.settings
+        if self._bindings.default_settings is not None:
+            return self._bindings.default_settings()
+        return ViewSettings()
 
     def _mark_modified(self, *_args) -> None:
         """Set the dirty flag on the first UI change after a view is applied.

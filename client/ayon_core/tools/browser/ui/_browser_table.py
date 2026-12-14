@@ -6,8 +6,10 @@ from enum import Enum
 from typing import Any, Iterator, Literal
 
 from ayon_core.ui.components.card_view import AYCardView
+from ayon_core.ui.components.entity_card import AYEntityCard
 from ayon_core.ui.components.buttons import AYButton
 from ayon_core.ui.components.container import AYContainer
+from ayon_core.ui.components.empty_placeholder import AYEmptyPlaceholder
 from ayon_core.ui.components.table_filter import (
     AYTableFilter,
     FilterCriterion,
@@ -20,7 +22,6 @@ from ayon_core.ui.components.table_model import (
 from ayon_core.ui.components.table_view import AYTableView
 from ayon_core.ui.components.task_queue import AsyncTask, get_task_queue
 from ayon_core.ui.components.user_avatars import UserAvatarCache
-from ayon_core.ui.components.label import AYLabel
 from ayon_core.ui.components.views import (
     AYViewSelector,
     ServerViewManager,
@@ -52,10 +53,16 @@ from ._browser_cell_delegates import (
     BooleanCheckboxDelegate,
     EntityLinkDelegate,
     PrettyTimeDelegate,
+    StatusDelegate,
     TagsDelegate,
     UserDelegate,
 )
 from ._browser_model import VisibilityAwarePaginatedTableModel
+from ._browser_filmstrip import (
+    FilmstripOverlay,
+    filmstrips_enabled,
+    get_card_filmstrip,
+)
 from ._browser_thumbnails import (
     LazyThumbnailWidget,
     PlaceholderThumbnail,
@@ -137,6 +144,7 @@ class BrowserTable(AYContainer):
                 "task", "taskId", parent=self._table
             ),
         }
+        self._status_delegate = StatusDelegate(self._table)
         self._tags_delegate = TagsDelegate(self._table)
         self._boolean_delegate = BooleanCheckboxDelegate(self._table)
         self._time_delegate = PrettyTimeDelegate(self._table)
@@ -148,6 +156,9 @@ class BrowserTable(AYContainer):
             self._avatar_cache, parent=self._table
         )
         self._table.viewport().installEventFilter(self)
+        self._table.viewport().setMouseTracking(True)
+        # Filmstrip of the thumbnail cell under the cursor
+        self._scrubbed_filmstrip: FilmstripOverlay | None = None
         self._table.header().setSectionsMovable(True)
         # Qt's default floor (38 px here) is wider than an icon-only cell,
         # so columns whose content degrades to a single glyph - an avatar,
@@ -224,6 +235,7 @@ class BrowserTable(AYContainer):
             card_data_mapper=_card_mapper,
         )
         self._card_view.setModel(self._table_filter.filter_model)
+        self._card_view.viewport().installEventFilter(self)
 
         self._table.header().setSortIndicator(
             1, QtCore.Qt.SortOrder.AscendingOrder
@@ -436,37 +448,19 @@ class BrowserTable(AYContainer):
         self._views_stack = QtWidgets.QStackedLayout()
         self._views_stack.addWidget(self._table)
         self._views_stack.addWidget(self._card_view)
-        self._empty_overlay = QtWidgets.QWidget(self)
-        self._empty_overlay.setAttribute(
-            QtCore.Qt.WidgetAttribute.WA_TranslucentBackground
-        )
+        self._empty_overlay = AYEmptyPlaceholder(parent=self)
         self._empty_overlay.setAttribute(
             QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents
         )
         self._empty_overlay.setFocusPolicy(
             QtCore.Qt.FocusPolicy.NoFocus
         )
-        self._empty_overlay.setAutoFillBackground(False)
-        empty_layout = QtWidgets.QVBoxLayout(self._empty_overlay)
-        empty_layout.setContentsMargins(8, 8, 8, 8)
-        empty_layout.setSpacing(16)
-        empty_layout.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-
-        info_icon = AYLabel(
-            icon="info",
-            icon_size=48,
-            icon_color="#d3e5f6",
-        )
-        info_icon.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        empty_layout.addWidget(info_icon)
-
-        self._empty_label = AYLabel("", dim=True)
-        self._empty_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        empty_layout.addWidget(self._empty_label)
 
         self._views_stack.setCurrentWidget(self._table)
         views_container = QtWidgets.QWidget(self)
         views_layout = QtWidgets.QGridLayout(views_container)
+        views_layout.setHorizontalSpacing(6)
+        views_layout.setVerticalSpacing(6)
         views_layout.setContentsMargins(0, 0, 0, 0)
         views_layout.addLayout(self._views_stack, 0, 0)
         views_layout.addWidget(self._empty_overlay, 0, 0)
@@ -513,6 +507,16 @@ class BrowserTable(AYContainer):
         Returns:
             ``False`` to allow the event to propagate.
         """
+        if event.type() in (
+            QtCore.QEvent.Type.MouseMove,
+            QtCore.QEvent.Type.Leave,
+            QtCore.QEvent.Type.Wheel,
+        ) and (
+            obj is self._table.viewport()
+            or obj is self._card_view.viewport()
+        ):
+            self._update_thumbnail_scrub(obj, event)
+
         if obj is self._table.viewport():
             if event.type() != QtCore.QEvent.Type.Resize:
                 return False
@@ -525,6 +529,68 @@ class BrowserTable(AYContainer):
             elif event.type() == QtCore.QEvent.Type.Leave:
                 self._add_column_btn.set_revealed(False)
         return False
+
+    def _get_filmstrip_at(
+        self, viewport: QtWidgets.QWidget, pos: QtCore.QPoint
+    ) -> FilmstripOverlay | None:
+        """Return the filmstrip of the thumbnail cell or card at *pos*.
+
+        Args:
+            viewport: Viewport of the table or of the card view.
+            pos: Position in the viewport.
+        """
+        if viewport is self._table.viewport():
+            widget = self._table.indexWidget(self._table.indexAt(pos))
+            if isinstance(widget, PlaceholderThumbnail):
+                return widget.get_filmstrip()
+            return None
+
+        widget = viewport.childAt(pos)
+        while widget is not None and not isinstance(widget, AYEntityCard):
+            widget = widget.parentWidget()
+        if widget is None:
+            return None
+        return get_card_filmstrip(widget)
+
+    def _update_thumbnail_scrub(
+        self, viewport: QtWidgets.QWidget, event: QtCore.QEvent
+    ) -> None:
+        """Scrub the filmstrip of the thumbnail under the cursor.
+
+        Thumbnail cell widgets are transparent for mouse events, so row
+        selection keeps working, and card thumbnails are covered by their
+        chips. Neither can track the cursor themselves. The filmstrips are
+        created only for the thumbnails the cursor gets to.
+
+        Args:
+            viewport: Viewport of the table or of the card view.
+            event: Mouse move, wheel or leave event of the viewport.
+        """
+        if not filmstrips_enabled():
+            return
+        filmstrip: FilmstripOverlay | None = None
+        position = 0.0
+        if event.type() == QtCore.QEvent.Type.MouseMove:
+            pos = event.pos()
+            filmstrip = self._get_filmstrip_at(viewport, pos)
+            if filmstrip is not None:
+                host = filmstrip.parentWidget()
+                local_pos = host.mapFrom(viewport, pos)
+                if host.rect().contains(local_pos):
+                    position = local_pos.x() / host.width()
+                else:
+                    filmstrip = None
+
+        previous = self._scrubbed_filmstrip
+        if (
+            previous is not None
+            and previous is not filmstrip
+            and shiboken.isValid(previous)
+        ):
+            previous.stop()
+        self._scrubbed_filmstrip = filmstrip
+        if filmstrip is not None:
+            filmstrip.scrub(position)
 
     def _on_viewport_resize(self) -> None:
         """Debounced handler for viewport resize events.
@@ -630,6 +696,31 @@ class BrowserTable(AYContainer):
     # ------------------------------------------------------------------
     # Public methods
     # ------------------------------------------------------------------
+
+    def get_all_child_rows(
+        self, row_id: str
+    ) -> list[dict[str, Any]] | None:
+        """Return the rows under a row when all of them are loaded.
+
+        Only rows passing the table's filters are returned, which
+        includes the filters of column providers applied client-side.
+
+        Args:
+            row_id: Row ``id`` of the parent row.
+
+        Returns:
+            Row-data dicts of the shown children, or ``None`` when not
+            all of them are loaded.
+        """
+        children = self._model.get_children_rows(row_id)
+        if children is None:
+            return None
+        proxy = self._table_filter.filter_model
+        return [
+            row_data
+            for row_data, index in children
+            if proxy.mapFromSource(index).isValid()
+        ]
 
     def reset_data(self) -> None:
         """Reset the underlying model data."""
@@ -739,11 +830,12 @@ class BrowserTable(AYContainer):
             self._deferred_expand_queue.clear()
             self._expansion_phase = _ExpansionPhase.IDLE
 
-    def _enum_filter_values(self) -> dict[str, list[str]]:
+    def _enum_filter_values(self) -> dict[str, list[str | ValueOption]]:
         """Return the project's known values for each enum-backed filter.
 
         Statuses are scoped per entity by the project config; a scope
         that names none falls back to every status the project defines.
+        Statuses and tags carry their colour, so they show as pills.
 
         Returns:
             Mapping of filter key to its values, sorted for display.
@@ -774,17 +866,31 @@ class BrowserTable(AYContainer):
             if not values:
                 status_values[key] = all_status_names
 
+        statuses_by_name = by_name.get("statuses", {})
+        tags = [
+            ValueOption(name, name, color=tag.get("color") or None)
+            for name, tag in sorted(by_name.get("tags", {}).items())
+        ]
         return {
             "productBaseType": sorted(by_name.get("productBaseTypes", {})),
             **{
-                key: sorted(values)
+                key: [
+                    ValueOption(
+                        name,
+                        name,
+                        icon=statuses_by_name.get(name, {}).get("icon"),
+                        color=statuses_by_name.get(name, {}).get("color"),
+                        filled=True,
+                    )
+                    for name in sorted(values)
+                ]
                 for key, values in status_values.items()
             },
             "productType": sorted(by_name.get("productTypes", {})),
             "taskType": sorted(by_name.get("taskTypes", {})),
-            "tags": sorted(by_name.get("tags", {})),
-            "taskTags": sorted(by_name.get("tags", {})),
-            "representationTags": sorted(by_name.get("tags", {})),
+            "tags": tags,
+            "taskTags": tags,
+            "representationTags": tags,
         }
 
     def on_project_info_changed(self) -> None:
@@ -1002,7 +1108,9 @@ class BrowserTable(AYContainer):
         self._empty_overlay.setVisible(show_empty)
         if show_empty:
             has_selection = self._controller.has_selection
+            variant = AYEmptyPlaceholder.Variants.Default
             if not has_selection:
+                variant = AYEmptyPlaceholder.Variants.Muted
                 if not self._controller.current_project:
                     text = "Select a project"
                 else:
@@ -1011,7 +1119,8 @@ class BrowserTable(AYContainer):
                 text = "No versions or products match the active filters"
             else:
                 text = "No versions or products found"
-            self._empty_label.setText(text)
+            self._empty_overlay.set_variant(variant)
+            self._empty_overlay.set_text(text)
             self._empty_overlay.raise_()
 
     def _on_group_by_options_changed(
@@ -1706,7 +1815,8 @@ class BrowserTable(AYContainer):
             TableColumn(
                 "thumb",
                 "Thumbnail",
-                width=_w("Thumbnail"),
+                width=46,
+                icon="image",
                 sortable=False,
                 filterable=False,
                 widget_factory=_thumb_widget_factory,
@@ -1722,8 +1832,9 @@ class BrowserTable(AYContainer):
             TableColumn(
                 "status",
                 "Status",
-                width=_w("Status", 120),
+                width=_w("Status", 150),
                 icon="circle",
+                delegate=self._status_delegate,
             ),
         ]
 
@@ -1799,7 +1910,10 @@ class BrowserTable(AYContainer):
             TableColumn(
                 "createdAt",
                 "Time",
-                width=_w("Time", 110),
+                width=_w(
+                    "Time",
+                    metrics.horizontalAdvance("Dec 30 2026 20:00") + 16,
+                ),
                 icon="schedule",
                 delegate=self._time_delegate,
             ),
@@ -1903,7 +2017,10 @@ class BrowserTable(AYContainer):
             TableColumn(
                 "createdAt",
                 "Time",
-                width=_w("Time", 110),
+                width=_w(
+                    "Time",
+                    metrics.horizontalAdvance("Dec 30 2026 20:00") + 16,
+                ),
                 icon="schedule",
                 delegate=self._time_delegate,
             ),
@@ -1957,21 +2074,25 @@ class BrowserTable(AYContainer):
                 "productType", "Type",
                 options=enum_values["productType"],
                 icon="category", entity="Product",
+                allows_custom_values=True,
             ),
             FilterEntry(
                 "productBaseType", "Base Type",
                 options=enum_values["productBaseType"],
                 icon="category", entity="Product",
+                allows_custom_values=True,
             ),
             FilterEntry(
                 "productStatus", "Status",
                 options=enum_values["productStatus"],
                 icon="arrow_circle_right", entity="Product",
+                allows_custom_values=True,
             ),
             FilterEntry(
                 "status", "Status",
                 options=enum_values["status"],
                 icon="arrow_circle_right", entity="Version",
+                allows_custom_values=True,
             ),
             FilterEntry(
                 "version", "Version",
@@ -1981,6 +2102,7 @@ class BrowserTable(AYContainer):
             FilterEntry(
                 "author", "Author",
                 icon="person", entity="Version",
+                allows_custom_values=True,
             ),
             FilterEntry(
                 "hasReviewables", "Has Reviewables",
@@ -2002,21 +2124,25 @@ class BrowserTable(AYContainer):
                 "folderStatus", "Status",
                 options=enum_values["folderStatus"],
                 icon="arrow_circle_right", entity="Folder",
+                allows_custom_values=True,
             ),
             FilterEntry(
                 "task", "Task",
                 icon="task", entity="Task",
                 show_has_value_filters=True,
+                allows_custom_values=True,
             ),
             FilterEntry(
                 "taskType", "Type",
                 options=enum_values["taskType"],
                 icon="task_alt", entity="Task",
+                allows_custom_values=True,
             ),
             FilterEntry(
                 "taskStatus", "Status",
                 options=enum_values["taskStatus"],
                 icon="arrow_circle_right", entity="Task",
+                allows_custom_values=True,
             ),
             FilterEntry(
                 "taskTags", "Tags",
@@ -2046,7 +2172,7 @@ class BrowserTable(AYContainer):
                     text_search=True,
                 ),
                 FilterEntry(
-                    "representationExtension", "Extension",
+                    "representationExtension", "File Extension",
                     icon="description", entity="Representation",
                     text_search=True,
                 ),
@@ -2054,6 +2180,7 @@ class BrowserTable(AYContainer):
                     "representationStatus", "Status",
                     options=enum_values["representationStatus"],
                     icon="arrow_circle_right", entity="Representation",
+                    allows_custom_values=True,
                 ),
                 FilterEntry(
                     "representationTags", "Tags",
@@ -2070,6 +2197,11 @@ class BrowserTable(AYContainer):
                 continue
             entity = scope.capitalize()
             for name, data in definitions.items():
+                # The integrator does not fill the representation
+                #   'extension' attribute, so it would match nothing. The
+                #   'File Extension' filter above matches the path instead.
+                if scope == "representation" and name == "extension":
+                    continue
                 attribute_type = str(data.get("type", "")).lower()
                 if attribute_type in {
                     "date",
@@ -2130,6 +2262,16 @@ class BrowserTable(AYContainer):
                     text_search=attribute_type == "string" and not enum,
                     single_select=is_boolean,
                     show_has_value_filters=allow_empty,
+                    # Typed text is matched against the stored values, so
+                    # it would miss values whose labels read differently.
+                    allows_custom_values=(
+                        attribute_type == "string"
+                        and bool(options)
+                        and all(
+                            option.label == option.value
+                            for option in options
+                        )
+                    ),
                 ))
         core_keys = {item.key for item in filters}
         filters.extend(

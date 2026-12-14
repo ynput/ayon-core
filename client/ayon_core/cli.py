@@ -3,16 +3,14 @@
 
 import os
 import sys
-import logging
 import code
-import traceback
 from pathlib import Path
 
 import click
 import ayon_api
 
 from ayon_core import AYON_CORE_ROOT
-from ayon_core.addon import AddonsManager
+from ayon_core.addon import get_addons_manager
 from ayon_core.settings import get_general_environments
 from ayon_core.lib import (
     initialize_ayon_connection,
@@ -101,7 +99,9 @@ def addon(ctx):
 @click.argument("path", required=True)
 @click.option("-t", "--targets", help="Targets", default=None,
               multiple=True)
-def publish(ctx, path, targets):
+@click.option("--progress", is_flag=True, default=False,
+              help="Print progress line before each publish plugin")
+def publish(ctx, path, targets, progress):
     """Start CLI publishing.
 
     Publish collects json from path provided as an argument.
@@ -109,7 +109,9 @@ def publish(ctx, path, targets):
     """
     from ayon_core.pipeline.publish import main_cli_publish
 
-    main_cli_publish(path, targets, ctx.obj["addons_manager"])
+    main_cli_publish(
+        path, targets, ctx.obj["addons_manager"], print_progress=progress
+    )
 
 
 @main_cli.command(context_settings={"ignore_unknown_options": True})
@@ -285,10 +287,8 @@ def deliver(
         version_ids (str): Comma separated version ids.
 
     """
-
-    print(f">>> Launching browser for Delivery action '{project}'.")
-
     log = Logger.get_logger("delivery")
+    log.debug(f"Launching browser for Delivery action for '{project}'.")
 
     try:
         from ayon_core.tools.delivery.delivery import DeliveryOptionsDialog
@@ -411,8 +411,7 @@ def _cleanup_project_args():
 
 
 def main(*args, **kwargs):
-    logging.basicConfig()
-
+    logger = Logger.get_logger("main")
     initialize_ayon_connection()
     python_path = os.getenv("PYTHONPATH", "")
     split_paths = python_path.split(os.pathsep)
@@ -429,11 +428,10 @@ def main(*args, **kwargs):
             sys.path.insert(0, path)
     os.environ["PYTHONPATH"] = os.pathsep.join(split_paths)
 
-    print(">>> loading environments ...")
-    print("  - global AYON ...")
+    logger.debug("Loading environment for AYON.")
     _set_global_environments()
-    print("  - for addons ...")
-    addons_manager = AddonsManager()
+    logger.debug("Loading environment for addons.")
+    addons_manager = get_addons_manager()
     _set_addons_environments(addons_manager)
     _add_addons(addons_manager)
 
@@ -446,7 +444,5 @@ def main(*args, **kwargs):
             args=(sys.argv[1:]),
         )
     except Exception:  # noqa
-        exc_info = sys.exc_info()
-        print("!!! AYON crashed:")
-        traceback.print_exception(*exc_info)
+        logger.exception("AYON crashed")
         sys.exit(1)
