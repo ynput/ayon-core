@@ -1150,7 +1150,7 @@ class SceneInventoryView(QtWidgets.QTreeView):
             dialog = SwitchAssetDialog(
                 self._controller,
                 project_name,
-                list(containers_by_id.values()),
+                containers_by_id,
                 self
             )
             dialog.switched.connect(self.data_changed.emit)
