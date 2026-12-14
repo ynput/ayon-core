@@ -76,12 +76,17 @@ def center_window(window):
 
 
 class WindowStateKeeper(QtCore.QObject):
-    """Remember size and position of a window and sizes of its splitters.
+    """Remember geometry of a window and sizes of its splitters.
 
     The state is stored by the controller on this machine, using
     'get_window_state' and 'set_window_state', whenever the window is
     closed or hidden. Sizes of a splitter are remembered only once the user
     moved it.
+
+    The state is restored only if the title bar of the window is on one of
+    the current screens and the window fits on that screen, otherwise the
+    window opens as the tool sets it up. E.g. a window that was on a screen
+    that is now disconnected opens on the main screen.
 
     Args:
         window: Window of a tool.
@@ -99,7 +104,7 @@ class WindowStateKeeper(QtCore.QObject):
         self._window = window
         self._controller = controller
         self._splitters = splitters
-        self._state: dict[str, Any] = {}
+        self._splitter_sizes: dict[str, list[int]] = {}
         for name, splitter in splitters.items():
             splitter.splitterMoved.connect(
                 partial(self._on_splitter_moved, name)
@@ -107,17 +112,27 @@ class WindowStateKeeper(QtCore.QObject):
         window.installEventFilter(self)
 
     def restore(self) -> bool:
-        """Restore the stored state, before the window is shown first time.
+        """Restore the stored state, when the window is shown first time.
 
         Returns:
-            bool: Whether size and position of the window were restored.
+            bool: Whether the state was restored.
 
         """
         state = self._controller.get_window_state()
-        self._state = state if isinstance(state, dict) else {}
-        sizes_by_name = self._state.get("splitters")
+        try:
+            rect = QtCore.QRect(*state["geometry"])
+        except (KeyError, TypeError):
+            return False
+        if not _fits_on_screen(rect):
+            return False
+
+        self._window.setGeometry(rect)
+        if state.get("maximized"):
+            self._window.setWindowState(QtCore.Qt.WindowMaximized)
+        # After the geometry, so the sizes are of the restored window size
+        sizes_by_name = state.get("splitters")
         if not isinstance(sizes_by_name, dict):
-            sizes_by_name = self._state["splitters"] = {}
+            return True
         for name, sizes in sizes_by_name.items():
             splitter = self._splitters.get(name)
             if (
@@ -126,13 +141,8 @@ class WindowStateKeeper(QtCore.QObject):
                 and len(sizes) == splitter.count()
             ):
                 splitter.setSizes(sizes)
-
-        geometry = self._state.get("geometry")
-        if not isinstance(geometry, str):
-            return False
-        return self._window.restoreGeometry(
-            QtCore.QByteArray.fromBase64(geometry.encode("ascii"))
-        )
+                self._splitter_sizes[name] = sizes
+        return True
 
     def eventFilter(self, obj, event) -> bool:
         # Spontaneous hide is a minimized window
@@ -141,14 +151,30 @@ class WindowStateKeeper(QtCore.QObject):
             and event.type() == QtCore.QEvent.Hide
             and not event.spontaneous()
         ):
-            geometry = self._window.saveGeometry().toBase64()
-            self._state["geometry"] = bytes(geometry).decode("ascii")
-            self._controller.set_window_state(self._state)
+            rect = self._window.normalGeometry()
+            self._controller.set_window_state({
+                "geometry": [rect.x(), rect.y(), rect.width(), rect.height()],
+                "maximized": self._window.isMaximized(),
+                "splitters": self._splitter_sizes,
+            })
         return False
 
     def _on_splitter_moved(self, name: str, *args) -> None:
-        sizes_by_name = self._state.setdefault("splitters", {})
-        sizes_by_name[name] = self._splitters[name].sizes()
+        self._splitter_sizes[name] = self._splitters[name].sizes()
+
+
+def _fits_on_screen(rect: QtCore.QRect) -> bool:
+    """Title bar of a window is on a screen and the window fits on it."""
+    top_center = QtCore.QPoint(rect.center().x(), rect.top())
+    screen = QtGui.QGuiApplication.screenAt(top_center)
+    if screen is None:
+        return False
+    available = screen.availableGeometry()
+    return (
+        available.contains(top_center)
+        and rect.width() <= available.width()
+        and rect.height() <= available.height()
+    )
 
 
 def html_escape(text):

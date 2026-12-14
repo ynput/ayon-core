@@ -305,8 +305,8 @@ def test_request_user_preference(qtbot, task_queue):
 
 
 class _StateController:
-    def __init__(self):
-        self.state = {}
+    def __init__(self, state=None):
+        self.state = state or {}
 
     def get_window_state(self):
         return self.state
@@ -315,7 +315,7 @@ class _StateController:
         self.state = state
 
 
-def _create_window(qtbot):
+def _create_window(qtbot, controller):
     window = QtWidgets.QWidget()
     qtbot.addWidget(window)
     splitter = QtWidgets.QSplitter(window)
@@ -327,14 +327,16 @@ def _create_window(qtbot):
     layout = QtWidgets.QVBoxLayout(window)
     layout.addWidget(splitter)
     layout.addWidget(other_splitter)
-    return window, splitter, other_splitter
+    keeper = WindowStateKeeper(
+        window, controller, {"main": splitter, "other": other_splitter}
+    )
+    return keeper, window, splitter, other_splitter
 
 
 def test_window_state_is_restored(qtbot):
     controller = _StateController()
-    window, splitter, other_splitter = _create_window(qtbot)
-    keeper = WindowStateKeeper(
-        window, controller, {"main": splitter, "other": other_splitter}
+    keeper, window, splitter, other_splitter = _create_window(
+        qtbot, controller
     )
     assert not keeper.restore()
     window.setGeometry(40, 50, 400, 300)
@@ -348,13 +350,16 @@ def test_window_state_is_restored(qtbot):
     window.close()
 
     # Only splitters the user moved are stored
-    assert controller.state["splitters"] == {"main": sizes}
+    assert controller.state == {
+        "geometry": [40, 50, 400, 300],
+        "maximized": False,
+        "splitters": {"main": sizes},
+    }
 
-    window, splitter, other_splitter = _create_window(qtbot)
-    other_splitter.setSizes([300, 100])
-    keeper = WindowStateKeeper(
-        window, controller, {"main": splitter, "other": other_splitter}
+    keeper, window, splitter, other_splitter = _create_window(
+        qtbot, controller
     )
+    other_splitter.setSizes([300, 100])
     assert keeper.restore()
     window.show()
     qtbot.waitExposed(window)
@@ -362,6 +367,43 @@ def test_window_state_is_restored(qtbot):
     assert window.geometry() == QtCore.QRect(40, 50, 400, 300)
     assert splitter.sizes() == sizes
     assert other_splitter.sizes() != other_sizes
+
+    # Sizes restored before are stored again
+    window.close()
+    assert controller.state["splitters"] == {"main": sizes}
+
+
+@pytest.mark.parametrize(
+    "geometry",
+    [
+        # Screen that was disconnected
+        [5000, 50, 400, 300],
+        # Title bar above the screen
+        [40, -200, 400, 300],
+        # Bigger than the screen
+        [0, 30, 4000, 3000],
+        # Not geometry of this version
+        "AdnQywADAAAAAAAA",
+    ],
+)
+def test_window_state_off_screen_is_not_restored(qtbot, geometry):
+    screen = QtGui.QGuiApplication.primaryScreen().availableGeometry()
+    assert screen.width() < 4000 and screen.height() < 3000
+    controller = _StateController({
+        "geometry": geometry,
+        "maximized": False,
+        "splitters": {"main": [5, 395]},
+    })
+    keeper, window, splitter, _ = _create_window(qtbot, controller)
+    window.resize(300, 200)
+
+    assert not keeper.restore()
+    window.show()
+    qtbot.waitExposed(window)
+    assert window.size() == QtCore.QSize(300, 200)
+    # Sizes of splitters belong to the size of the window
+    first, second = splitter.sizes()
+    assert abs(first - second) <= 1
 
 
 def _show_projects_widget(qtbot, controller):
