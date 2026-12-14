@@ -13,7 +13,7 @@ from ayon_core.ui.components import (
     AYLabel,
 )
 
-from .thumbnail_widget import ThumbnailWidget
+from .thumbnail_widget import IDENTITY_THUMBNAIL_SIZE, ThumbnailWidget
 from .widgets import ExpandingFilterWidget, SectionWidget
 from .product_context import GlobalAttrsWidget
 from .product_attributes import (
@@ -40,8 +40,6 @@ class ProductInfoWidget(QtWidgets.QWidget):
     """
     convert_requested = QtCore.Signal()
 
-    thumbnail_width = 150
-
     def __init__(
         self, controller: AbstractPublisherFrontend, parent: QtWidgets.QWidget
     ):
@@ -59,11 +57,7 @@ class ProductInfoWidget(QtWidgets.QWidget):
 
         global_attrs_widget = GlobalAttrsWidget(controller, identity_widget)
         thumbnail_widget = ThumbnailWidget(controller, global_attrs_widget)
-        thumbnail_widget.setFixedWidth(self.thumbnail_width)
-        thumbnail_widget.setMinimumHeight(self.thumbnail_width * 9 // 16)
-        thumbnail_widget.setSizePolicy(
-            QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Ignored
-        )
+        thumbnail_widget.setFixedSize(*IDENTITY_THUMBNAIL_SIZE)
         thumbnail_widget.set_buttons_on_hover(True)
         global_attrs_widget.set_thumbnail_widget(thumbnail_widget)
 

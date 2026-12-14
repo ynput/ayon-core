@@ -32,8 +32,8 @@ from .screenshot_widget import capture_to_file
 
 
 class ThumbnailPainterWidget(QtWidgets.QWidget):
-    width_ratio = 3.0
-    height_ratio = 2.0
+    width_ratio = 16.0
+    height_ratio = 9.0
     border_width = 1
     max_thumbnails = 3
     offset_sep = 4
@@ -48,6 +48,7 @@ class ThumbnailPainterWidget(QtWidgets.QWidget):
             palette["--md-sys-color-surface-container-low-dark"]
         )
         overlay_color = get_objected_colors("font").get_qcolor()
+        outline_color = get_objected_colors("border").get_qcolor()
 
         default_image = get_image("thumbnail")
         default_pix = paint_image_with_color(default_image, border_color)
@@ -55,6 +56,7 @@ class ThumbnailPainterWidget(QtWidgets.QWidget):
         self.border_color = border_color
         self.thumbnail_bg_color = thumbnail_bg_color
         self.overlay_color = overlay_color
+        self.outline_color = outline_color
         self._default_pix = default_pix
 
         self._cached_pix = None
@@ -254,15 +256,22 @@ class ThumbnailPainterWidget(QtWidgets.QWidget):
 
         final_painter.setRenderHints(render_hints)
 
-        final_painter.setBrush(QtGui.QBrush(self.thumbnail_bg_color))
-        final_painter.setPen(QtCore.Qt.NoPen)
-        final_painter.drawRoundedRect(rect, 4, 4)
+        outline_path = QtGui.QPainterPath()
+        outline_path.addRoundedRect(
+            QtCore.QRectF(rect).adjusted(0.5, 0.5, -0.5, -0.5), 4, 4
+        )
+        final_painter.fillPath(outline_path, self.thumbnail_bg_color)
+        final_painter.setClipPath(outline_path)
 
         for idx, pix in enumerate(thumbnail_images):
             x_offset = full_width_offset - (width_offset_part * idx)
             y_offset = (height_offset_part * idx) + pix_y_offset
             final_painter.drawPixmap(x_offset, y_offset, pix)
 
+        final_painter.setClipping(False)
+        final_painter.strokePath(
+            outline_path, QtGui.QPen(self.outline_color, self.border_width)
+        )
         final_painter.end()
 
         self._cached_pix = final_pix
@@ -277,7 +286,7 @@ class ThumbnailPainterWidget(QtWidgets.QWidget):
 
 
 # Thumbnail next to identity fields of create and publish options
-IDENTITY_THUMBNAIL_SIZE = (120, 80)
+IDENTITY_THUMBNAIL_SIZE = (150, 84)
 
 
 class ThumbnailWidget(QtWidgets.QWidget):
