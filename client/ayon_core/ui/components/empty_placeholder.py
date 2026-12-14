@@ -29,7 +29,7 @@ class _PlaceholderIcon(QtWidgets.QWidget):
         self._icon = None
 
     def set_style(self, style) -> None:
-        self._icon_size = style.get("icon-size", 64)
+        self._icon_size = style.get("icon-size", 32)
         self._padding = style.get("icon-padding", 8)
         self._icon_color = QColor(style.get("icon-color", "#d3e5f6"))
         self._bg_color = QColor(
@@ -73,9 +73,10 @@ class _PlaceholderIcon(QtWidgets.QWidget):
 class AYEmptyPlaceholder(QtWidgets.QWidget):
     """Icon and message centred in the widget, for a view without items.
 
-    Desktop counterpart of the frontend 'EmptyPlaceholder'. Use 'Compact'
-    variants in narrow columns and side panels, 'Muted' variants for a
-    prompt that waits for something else, e.g. a selection elsewhere.
+    Desktop counterpart of the frontend 'EmptyPlaceholder', at the size of
+    its compact variant to suit smaller tool windows. Use the 'Muted'
+    variant for a prompt that waits for something else, e.g. a selection
+    elsewhere.
 
     Args:
         text: Message.
@@ -141,6 +142,6 @@ class AYEmptyPlaceholder(QtWidgets.QWidget):
             get_ayon_style().model.base_font
         ).pointSizeF()
         self._label.set_rel_text_size(
-            style.get("font-size", 22) * 0.75 - base_size
+            style.get("font-size", 16) * 0.75 - base_size
         )
-        self._layout.setSpacing(style.get("spacing", 24))
+        self._layout.setSpacing(style.get("spacing", 12))

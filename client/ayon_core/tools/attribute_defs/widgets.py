@@ -673,8 +673,7 @@ class BoolAttrWidget(BaseAttrDefWidget):
                 return
             value = tuple(set_value)[0]
 
-        if value != self.current_value():
-            self._input_widget.setChecked(value)
+        self._input_widget.setChecked(value)
 
 
 class EnumAttrWidget(BaseAttrDefWidget):
@@ -697,6 +696,8 @@ class EnumAttrWidget(BaseAttrDefWidget):
             combo_delegate = QtWidgets.QStyledItemDelegate(input_widget)
             input_widget.setItemDelegate(combo_delegate)
             self._combo_delegate = combo_delegate
+
+        input_widget.setMinimumContentsLength(1)
 
         if self.attr_def.tooltip:
             input_widget.setToolTip(self.attr_def.tooltip)

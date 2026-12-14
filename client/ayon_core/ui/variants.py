@@ -132,11 +132,8 @@ class QStyledItemDelegateVariants(Enum):
 
 class AYEmptyPlaceholderVariants(Enum):
     Default = "default"
-    # Narrow columns and side panels
-    Compact = "compact"
     # Prompt that waits for something, e.g. a selection elsewhere
     Muted = "muted"
-    Compact_Muted = "compact-muted"
 
 
 class AYHeaderViewVariants(Enum):

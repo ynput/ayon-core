@@ -1253,17 +1253,8 @@ class PublishInstancesViewWidget(QtWidgets.QWidget):
 
     def set_report(self, report: PublishReport):
         self.clear()
-        identifiers = {
-            instance_info.creator_identifier
-            for instance_info in report.instances_by_id.values()
-        }
-        identifier_icons = {
-            identifier: get_creator_qt_icon(
-                self._controller.get_creator_icon(identifier)
-            )
-            for identifier in identifiers
-        }
-        identifier_icons[CONTEXT_ID] = {
+        icons_by_instance_id = self._controller.get_publish_instance_icons()
+        context_icon = icons_by_instance_id.get(CONTEXT_ID) or {
             "type": "material-symbols",
             "name": "description",
             "color": get_ayon_style().model.palette()[
@@ -1285,7 +1276,7 @@ class PublishInstancesViewWidget(QtWidgets.QWidget):
         context_widget = PublishInstanceCardWidget(
             CONTEXT_ID,
             report.context.label,
-            identifier_icons[CONTEXT_ID],
+            context_icon,
             logs_summary,
             publish_can_continue,
             self._instance_view
@@ -1308,7 +1299,9 @@ class PublishInstancesViewWidget(QtWidgets.QWidget):
 
             instance_infos.sort(key=lambda i: i.label)
             for instance_info in instance_infos:
-                icon = identifier_icons[instance_info.creator_identifier]
+                icon = get_creator_qt_icon(
+                    icons_by_instance_id.get(instance_info.id)
+                )
 
                 widget = PublishInstanceCardWidget(
                     instance_info.id,
@@ -2043,16 +2036,24 @@ class PublishFailWidget(QtWidgets.QWidget):
     def set_error_item(self, error_item, title=None):
         detail = ""
         description = ""
+        description_is_markdown = True
         if error_item:
             description = error_item.description or description
             detail = error_item.detail or detail
+            description_is_markdown = error_item.description_is_markdown
 
         if title:
             description = _strip_title_heading(description, title)
 
         self._error_details_widget.set_detail(detail)
 
-        if commonmark:
+        if not description_is_markdown:
+            self._error_description_input.setCurrentCharFormat(
+                QtGui.QTextCharFormat()
+            )
+            self._error_description_input.setPlainText(description)
+
+        elif commonmark:
             self._error_description_input.setHtml(
                 commonmark.commonmark(description)
             )
@@ -2300,17 +2301,12 @@ class ReportsWidget(QtWidgets.QWidget):
         }
 
         self._publish_errors_by_id = publish_errors_by_id
-        icons_by_identifier = {}
-        icons_by_instance_id = {}
-        for instance_id, instance_info in report.instances_by_id.items():
-            identifier = instance_info.creator_identifier
-            if identifier not in icons_by_identifier:
-                icons_by_identifier[identifier] = get_creator_qt_icon(
-                    self._controller.get_creator_icon(identifier)
-                )
-            icons_by_instance_id[instance_id] = (
-                icons_by_identifier[identifier]
+        icons_by_instance_id = {
+            instance_id: get_creator_qt_icon(icon_def)
+            for instance_id, icon_def in (
+                self._controller.get_publish_instance_icons().items()
             )
+        }
         self._publish_error_view.set_errors(
             publish_errors_reports, icons_by_instance_id
         )

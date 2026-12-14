@@ -206,6 +206,8 @@ class UIPublishErrorItem:
         title (str | None): Error title.
         description (str | None): Error description.
         detail (str): Error detail.
+        description_is_markdown (bool): Description is Markdown, otherwise
+            plain text.
 
     """
     instance_id: str | None
@@ -216,6 +218,7 @@ class UIPublishErrorItem:
     title: str | None
     description: str | None
     detail: str | None
+    description_is_markdown: bool = True
 
     @classmethod
     def from_error_item(
@@ -235,6 +238,7 @@ class UIPublishErrorItem:
             title=error_info.title,
             description=error_info.description,
             detail=error_info.detail,
+            description_is_markdown=error_info.description_is_markdown,
         )
 
     def to_data(self) -> dict[str, str | bool | None]:
@@ -253,6 +257,7 @@ class UIPublishErrorItem:
             title=self.title,
             description=self.description,
             detail=self.detail,
+            description_is_markdown=self.description_is_markdown,
         )
 
     @classmethod
@@ -462,6 +467,24 @@ class AbstractPublisherCommon(ABC):
         This can define how the Comment field should behave, like having
         a minimum amount of required characters before being allowed to
         publish.
+
+        """
+        pass
+
+    @abstractmethod
+    def get_creator_icon(
+        self, identifier: str
+    ) -> str | dict[str, Any] | None:
+        """Receive creator's icon by identifier.
+
+        Todos:
+            Icon should be part of 'CreatorItem'.
+
+        Args:
+            identifier (str): Creator's identifier.
+
+        Returns:
+            str | dict[str, Any] | None: Creator's icon string.
 
         """
         pass
@@ -728,24 +751,6 @@ class AbstractPublisherFrontend(AbstractPublisherCommon):
 
         Returns:
             CreatorItem | None: Creator item or None.
-
-        """
-        pass
-
-    @abstractmethod
-    def get_creator_icon(
-        self, identifier: str
-    ) -> str | dict[str, Any] | None:
-        """Receive creator's icon by identifier.
-
-        Todos:
-            Icon should be part of 'CreatorItem'.
-
-        Args:
-            identifier (str): Creator's identifier.
-
-        Returns:
-            str | dict[str, Any] | None: Creator's icon string.
 
         """
         pass
@@ -1097,6 +1102,22 @@ class AbstractPublisherFrontend(AbstractPublisherCommon):
 
     @abstractmethod
     def get_publish_report(self) -> PublishReport:
+        pass
+
+    @abstractmethod
+    def get_publish_instance_icons(
+        self
+    ) -> dict[str, str | dict[str, Any] | None]:
+        """Icons of publish instances.
+
+        Icon from instance data, or icon of the instance's creator. The
+            context icon is under 'CONTEXT_ID' from its data.
+
+        Returns:
+            dict[str, str | dict[str, Any] | None]: Icon by publish
+                instance id.
+
+        """
         pass
 
     @abstractmethod
