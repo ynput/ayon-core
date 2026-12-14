@@ -1139,8 +1139,7 @@
                 "low": {
                     "background-color": "--md-sys-color-surface-container-low-dark",
                     "background-color-item": "--md-sys-color-surface-container-low-dark",
-                    "background-color-group": "--md-sys-color-surface-container-low-dark",
-                    "header-background-color": "--md-sys-color-surface-container-low-dark"
+                    "background-color-group": "--md-sys-color-surface-container-low-dark"
                 },
                 "high": {
                     "background-color": "--md-sys-color-surface-container-dark"
