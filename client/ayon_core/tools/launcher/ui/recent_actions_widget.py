@@ -374,6 +374,9 @@ class RecentActionsPopup(AYDropdownPopup):
         # Urls of icons that were downloaded by the refresh thread. Until
         # then an icon is not asked for, as that would download it here.
         self._fetched_icon_urls = set()
+        # Urls of icons that failed to download, not tried again. Used by
+        #   the refresh thread only.
+        self._failed_icon_urls = set()
 
         scroll_area = AYScrollArea(self)
         scroll_area.setWidgetResizable(True)
@@ -419,23 +422,42 @@ class RecentActionsPopup(AYDropdownPopup):
         self._controller.refresh_recent_action_items()
         items = self._controller.get_recent_action_items()
         # Download url icons here so building the rows does not wait
-        fetched_icon_urls = prefetch_qt_icons([item.icon for item in items])
+        fetched_icon_urls = self._prefetch_icons(items)
 
         # The addon may not serve the icon of a webaction anymore
-        missing_icon_ids = []
-        for item in items:
-            icon_url = _get_icon_url(item.icon)
-            if item.action_type == "webaction" and (
+        missing_icon_ids = [
+            item.record_id
+            for item in items
+            if item.action_type == "webaction"
+            and (
                 item.icon is None
-                or (icon_url and icon_url not in fetched_icon_urls)
-            ):
-                missing_icon_ids.append(item.record_id)
+                or _get_icon_url(item.icon) in self._failed_icon_urls
+            )
+        ]
         if missing_icon_ids:
             self._controller.refresh_recent_action_icons(missing_icon_ids)
-            items = self._controller.get_recent_action_items()
-            fetched_icon_urls |= prefetch_qt_icons(
-                [item.icon for item in items]
+            fetched_icon_urls |= self._prefetch_icons(
+                self._controller.get_recent_action_items()
             )
+        return fetched_icon_urls
+
+    def _prefetch_icons(self, items):
+        """Download url icons of items, except those that failed before.
+
+        Returns:
+            set[str]: Urls of downloaded icons.
+
+        """
+        icon_defs = [
+            item.icon
+            for item in items
+            if _get_icon_url(item.icon) not in self._failed_icon_urls
+        ]
+        fetched_icon_urls = prefetch_qt_icons(icon_defs)
+        for icon_def in icon_defs:
+            icon_url = _get_icon_url(icon_def)
+            if icon_url and icon_url not in fetched_icon_urls:
+                self._failed_icon_urls.add(icon_url)
         return fetched_icon_urls
 
     def _on_refresh_finished(self):

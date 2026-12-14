@@ -208,3 +208,33 @@ def test_popup_looks_up_webaction_icons_that_are_not_found(
 
     assert popup._fetch_items() == {"found.png", "new.png"}
     assert looked_up == ["renamed"]
+
+
+def test_popup_does_not_download_an_icon_again_that_failed(
+    qapp, parent, monkeypatch
+):
+    controller = FakeController(supported=True)
+    controller.items = [RecentActionItem(
+        record_id="gone",
+        action_type="webaction",
+        identifier="gone",
+        timestamp=time.time(),
+        icon={"type": "ayon_url", "url": "gone.png"},
+    )]
+    # Not found in its context either
+    controller.refresh_recent_action_icons = lambda record_ids: None
+    downloaded = []
+
+    def prefetch_qt_icons(icon_defs):
+        downloaded.extend(icon_def["url"] for icon_def in icon_defs)
+        return set()
+
+    monkeypatch.setattr(
+        recent_actions_widget, "prefetch_qt_icons", prefetch_qt_icons
+    )
+    popup = RecentActionsPopup(controller, parent)
+
+    for _ in range(3):
+        assert popup._fetch_items() == set()
+
+    assert downloaded == ["gone.png"]
