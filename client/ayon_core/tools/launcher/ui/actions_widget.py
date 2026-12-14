@@ -1,28 +1,39 @@
+from __future__ import annotations
+
 import time
 import collections
+import platform
 
 from qtpy import QtWidgets, QtCore, QtGui
 
 from ayon_core.lib import Logger
+from ayon_core.lib.icon_definitions import MaterialSymbolsIcon
 from ayon_core.pipeline.actions import webaction_fields_to_attribute_defs
 from ayon_core.tools.flickcharm import FlickCharm
-from ayon_core.tools.utils import get_qt_icon
+from ayon_core.tools.utils import get_qt_icon, prefetch_qt_icons
 from ayon_core.tools.attribute_defs import AttributeDefinitionsDialog
 from ayon_core.tools.launcher.abstract import WebactionContext
+from ayon_core.ui.components import AYContainer, AYLabel, AYGridLayout
+from ayon_core.ui.components.scroll_area import AYScrollBar
+from ayon_core.ui.components.task_queue import AsyncTask, get_task_queue
 
 ANIMATION_LEN = 7
 SHADOW_FRAME_MARGINS = (1, 1, 1, 1)
+IS_MACOS = platform.system().lower() == "darwin"
 
 ACTION_ID_ROLE = QtCore.Qt.UserRole + 1
 ACTION_TYPE_ROLE = QtCore.Qt.UserRole + 2
 ACTION_IS_GROUP_ROLE = QtCore.Qt.UserRole + 3
 ACTION_HAS_CONFIGS_ROLE = QtCore.Qt.UserRole + 4
-ACTION_SORT_ROLE = QtCore.Qt.UserRole + 5
-ACTION_ADDON_NAME_ROLE = QtCore.Qt.UserRole + 6
-ACTION_ADDON_VERSION_ROLE = QtCore.Qt.UserRole + 7
-PLACEHOLDER_ITEM_ROLE = QtCore.Qt.UserRole + 8
-ANIMATION_START_ROLE = QtCore.Qt.UserRole + 9
-ANIMATION_STATE_ROLE = QtCore.Qt.UserRole + 10
+ACTION_ORDER_ROLE = QtCore.Qt.UserRole + 5
+ACTION_SUBORDER_ROLE = QtCore.Qt.UserRole + 6
+ACTION_ADDON_NAME_ROLE = QtCore.Qt.UserRole + 7
+ACTION_ADDON_VERSION_ROLE = QtCore.Qt.UserRole + 8
+PLACEHOLDER_ITEM_ROLE = QtCore.Qt.UserRole + 9
+ANIMATION_START_ROLE = QtCore.Qt.UserRole + 10
+ANIMATION_STATE_ROLE = QtCore.Qt.UserRole + 11
+
+log = Logger.get_logger(__name__)
 
 
 def _variant_label_sort_getter(action_item):
@@ -40,6 +51,27 @@ def _variant_label_sort_getter(action_item):
     return action_item.variant_label or ""
 
 
+def _get_action_tooltip(label: str, description: str | None) -> str:
+    if description:
+        return f"{label}\n{description}"
+    return label
+
+
+def _get_action_icon(icon_def) -> QtGui.QIcon:
+    """Get Qt icon of an action, neutral icon if it has none or is broken."""
+    fallback_icon = get_qt_icon(MaterialSymbolsIcon("category"))
+    if not icon_def:
+        return fallback_icon
+    try:
+        icon = get_qt_icon(icon_def, default=fallback_icon)
+    except Exception:
+        log.warning("Failed to parse icon definition", exc_info=True)
+        return fallback_icon
+    if icon.isNull():
+        return fallback_icon
+    return icon
+
+
 # --- Replacement for QAction for action variants ---
 class LauncherSettingsLabel(QtWidgets.QWidget):
     _settings_icon = None
@@ -47,10 +79,9 @@ class LauncherSettingsLabel(QtWidgets.QWidget):
     @classmethod
     def _get_settings_icon(cls):
         if cls._settings_icon is None:
-            cls._settings_icon = get_qt_icon({
-                "type": "material-symbols",
-                "name": "settings",
-            })
+            cls._settings_icon = get_qt_icon(
+                MaterialSymbolsIcon("settings")
+            )
         return cls._settings_icon
 
     def paintEvent(self, event):
@@ -82,7 +113,7 @@ class ActionOverlayWidget(QtWidgets.QFrame):
         settings_icon.setToolTip("Right click for options")
         settings_icon.setVisible(False)
 
-        main_layout = QtWidgets.QGridLayout(self)
+        main_layout = AYGridLayout(self)
         main_layout.setContentsMargins(5, 5, 0, 0)
         main_layout.addWidget(settings_icon, 0, 0)
         main_layout.setColumnStretch(0, 1)
@@ -111,8 +142,12 @@ class ActionsQtModel(QtGui.QStandardItemModel):
     refreshed = QtCore.Signal()
 
     def __init__(self, controller):
-        self._log = Logger.get_logger(self.__class__.__name__)
         super().__init__()
+
+        self._refresh_id = 0
+        # Selection for which shown actions were collected
+        self._filled_context = None
+        self._context_id = f"launcher_actions_model_{id(self)}"
 
         controller.register_event_callback(
             "selection.project.changed",
@@ -187,13 +222,63 @@ class ActionsQtModel(QtGui.QStandardItemModel):
         root = self.invisibleRootItem()
         root.removeRows(0, root.rowCount())
 
-    def refresh(self):
-        items = self._controller.get_action_items(
+    def is_outdated(self) -> bool:
+        """Shown actions were collected for a different selection.
+
+        Returns:
+            bool: Shown actions don't match current selection.
+        """
+        return self._filled_context != self._get_context()
+
+    def _get_context(self):
+        return (
             self._selected_project_name,
             self._selected_folder_id,
             self._selected_task_id,
             self._selected_workfile_id,
         )
+
+    def refresh(self):
+        """Collect actions for current selection.
+
+        Collecting actions can take a while, it happens in the shared task
+        queue so the UI stays responsive.
+        """
+        self._refresh_id += 1
+        refresh_id = self._refresh_id
+        context = self._get_context()
+        task_queue = get_task_queue()
+        # Drop pending collections of previous selection
+        task_queue.clear_context_tasks(self._context_id)
+        task_queue.enqueue(AsyncTask(
+            name="collect_launcher_actions",
+            function=lambda: self._collect_items(*context),
+            callback=lambda items: self._on_items_collected(
+                refresh_id, context, items
+            ),
+            priority=1,
+            context_id=self._context_id,
+            cancellable=True,
+        ))
+
+    def _collect_items(self, project_name, folder_id, task_id, workfile_id):
+        """Called in a worker thread, must not touch the model."""
+        items = self._controller.get_action_items(
+            project_name, folder_id, task_id, workfile_id
+        )
+        # Download url icons here so filling the model does not wait
+        prefetch_qt_icons([item.icon for item in items])
+        return items
+
+    def _on_items_collected(self, refresh_id: int, context, items) -> None:
+        # Selection changed meanwhile, newer refresh is running
+        if refresh_id != self._refresh_id:
+            return
+        # 'None' means collection failed
+        self._filled_context = context
+        self._fill(items or [])
+
+    def _fill(self, items):
         if not items:
             self._clear_items()
             self.refreshed.emit()
@@ -218,29 +303,18 @@ class ActionsQtModel(QtGui.QStandardItemModel):
             all_action_items_info.append((first_item, len(action_items) > 1))
             groups_by_id[first_item.identifier] = action_items
 
-        transparent_icon = {"type": "transparent", "size": 256}
         new_items = []
         items_by_id = {}
         for action_item_info in all_action_items_info:
             action_item, is_group = action_item_info
-            icon_def = action_item.icon
-            if not icon_def:
-                icon_def = transparent_icon.copy()
-
-            try:
-                icon = get_qt_icon(icon_def)
-            except Exception:
-                self._log.warning(
-                    "Failed to parse icon definition", exc_info=True
-                )
-                # Use empty icon if failed to parse definition
-                icon = get_qt_icon(transparent_icon.copy())
-
+            icon = _get_action_icon(action_item.icon)
             if is_group:
                 has_configs = False
                 label = action_item.label
+                tooltip = label
             else:
                 label = action_item.full_label
+                tooltip = _get_action_tooltip(label, action_item.description)
                 has_configs = bool(action_item.config_fields)
 
             item = self._items_by_id.get(action_item.identifier)
@@ -251,14 +325,15 @@ class ActionsQtModel(QtGui.QStandardItemModel):
 
             item.setFlags(QtCore.Qt.ItemIsEnabled)
             item.setData(label, QtCore.Qt.DisplayRole)
-            item.setData(label, QtCore.Qt.ToolTipRole)
+            item.setData(tooltip, QtCore.Qt.ToolTipRole)
             item.setData(icon, QtCore.Qt.DecorationRole)
             item.setData(is_group, ACTION_IS_GROUP_ROLE)
             item.setData(has_configs, ACTION_HAS_CONFIGS_ROLE)
             item.setData(action_item.action_type, ACTION_TYPE_ROLE)
             item.setData(action_item.addon_name, ACTION_ADDON_NAME_ROLE)
             item.setData(action_item.addon_version, ACTION_ADDON_VERSION_ROLE)
-            item.setData(action_item.order, ACTION_SORT_ROLE)
+            item.setData(action_item.order, ACTION_ORDER_ROLE)
+            item.setData(action_item.suborder, ACTION_SUBORDER_ROLE)
             items_by_id[action_item.identifier] = item
 
         if new_items:
@@ -316,33 +391,26 @@ class ActionMenuPopupModel(QtGui.QStandardItemModel):
         root_item = self.invisibleRootItem()
         root_item.removeRows(0, root_item.rowCount())
 
-        transparent_icon = {"type": "transparent", "size": 256}
         new_items = []
         for action_item in action_items:
-            icon_def = action_item.icon
-            if not icon_def:
-                icon_def = transparent_icon.copy()
-
-            try:
-                icon = get_qt_icon(icon_def)
-            except Exception:
-                self._log.warning(
-                    "Failed to parse icon definition", exc_info=True
-                )
-                # Use empty icon if failed to parse definition
-                icon = get_qt_icon(transparent_icon.copy())
-
+            icon = _get_action_icon(action_item.icon)
             item = QtGui.QStandardItem()
             item.setFlags(QtCore.Qt.ItemIsEnabled)
             item.setData(action_item.variant_label, QtCore.Qt.DisplayRole)
-            item.setData(action_item.full_label, QtCore.Qt.ToolTipRole)
+            item.setData(
+                _get_action_tooltip(
+                    action_item.full_label, action_item.description
+                ),
+                QtCore.Qt.ToolTipRole
+            )
             item.setData(icon, QtCore.Qt.DecorationRole)
             item.setData(action_item.identifier, ACTION_ID_ROLE)
             item.setData(
                 bool(action_item.config_fields),
                 ACTION_HAS_CONFIGS_ROLE
             )
-            item.setData(action_item.order, ACTION_SORT_ROLE)
+            item.setData(action_item.order, ACTION_ORDER_ROLE)
+            item.setData(action_item.suborder, ACTION_SUBORDER_ROLE)
 
             new_items.append(item)
 
@@ -405,7 +473,14 @@ class ActionMenuPopup(QtWidgets.QWidget):
     def __init__(self, parent):
         super().__init__(parent)
 
-        self.setWindowFlags(QtCore.Qt.Tool | QtCore.Qt.FramelessWindowHint)
+        self.setWindowFlags(
+            # Use ToolTip which allows to position window exactly where needed
+            #   on linux. (Tool would be positioned by compositor).
+            # Because of ToolTip we also have to define NoDropShadowWindowHint
+            QtCore.Qt.ToolTip
+            | QtCore.Qt.FramelessWindowHint
+            | QtCore.Qt.NoDropShadowWindowHint
+        )
         self.setAttribute(QtCore.Qt.WA_ShowWithoutActivating, True)
         self.setAttribute(QtCore.Qt.WA_TranslucentBackground, True)
 
@@ -420,7 +495,7 @@ class ActionMenuPopup(QtWidgets.QWidget):
 
         sh_l, sh_t, sh_r, sh_b = SHADOW_FRAME_MARGINS
 
-        group_label = QtWidgets.QLabel("|", self)
+        group_label = AYLabel("|", parent=self)
         group_label.setObjectName("GroupLabel")
 
         # View with actions
@@ -432,11 +507,11 @@ class ActionMenuPopup(QtWidgets.QWidget):
         view.stackUnder(group_label)
 
         # Background draw
-        bg_frame = QtWidgets.QFrame(self)
+        bg_frame = QtWidgets.QFrame(parent=self)
         bg_frame.setObjectName("ShadowFrame")
         bg_frame.stackUnder(view)
 
-        wrapper = QtWidgets.QFrame(self)
+        wrapper = QtWidgets.QFrame(parent=self)
         wrapper.setObjectName("Wrapper")
 
         effect = QtWidgets.QGraphicsBlurEffect(wrapper)
@@ -444,6 +519,7 @@ class ActionMenuPopup(QtWidgets.QWidget):
         wrapper.setGraphicsEffect(effect)
 
         bg_layout = QtWidgets.QVBoxLayout(bg_frame)
+        bg_layout.setSpacing(6)
         bg_layout.setContentsMargins(sh_l, sh_t, sh_r, sh_b)
         bg_layout.addWidget(wrapper)
 
@@ -490,6 +566,13 @@ class ActionMenuPopup(QtWidgets.QWidget):
 
     def leaveEvent(self, event):
         super().leaveEvent(event)
+        # On macOs the popup does not get focus on show so leave
+        #   event is triggered when the animation is still running.
+        if (
+            IS_MACOS
+            and self._expand_anim.state() == QtCore.QAbstractAnimation.Running
+        ):
+            return
         self._close_timer.start()
 
     def show_items(self, group_label, action_id, action_items, pos):
@@ -627,6 +710,7 @@ class ActionMenuPopup(QtWidgets.QWidget):
         self._group_label.move(label_pos_x, sh_t)
         self._bg_frame.setGeometry(bg_geo)
         self.setUpdatesEnabled(True)
+        self.update()
 
     def _on_expand_finish(self):
         # Make sure that size is recalculated if src and targe size is same
@@ -765,10 +849,9 @@ class ActionDelegate(QtWidgets.QStyledItemDelegate):
     @classmethod
     def _get_extender_pixmap(cls):
         if cls._extender_icon is None:
-            cls._extender_icon = get_qt_icon({
-                "type": "material-symbols",
-                "name": "more_horiz",
-            })
+            cls._extender_icon = get_qt_icon(
+                MaterialSymbolsIcon("more_horiz")
+            )
         return cls._extender_icon
 
     def paint(self, painter, option, index):
@@ -810,24 +893,16 @@ class ActionsProxyModel(QtCore.QSortFilterProxyModel):
         if right.data(PLACEHOLDER_ITEM_ROLE):
             return False
 
-        left_value = left.data(ACTION_SORT_ROLE)
-        right_value = right.data(ACTION_SORT_ROLE)
+        left_order_value: int = left.data(ACTION_ORDER_ROLE) or 0
+        right_order_value: int = right.data(ACTION_ORDER_ROLE) or 0
+        if left_order_value != right_order_value:
+            return left_order_value < right_order_value
 
-        # Values are same -> use super sorting
-        if left_value == right_value:
-            # Default behavior is using DisplayRole
-            return super().lessThan(left, right)
-
-        # Validate 'None' values
-        if right_value is None:
-            return True
-        if left_value is None:
-            return False
-        # Sort values and handle incompatible types
-        try:
-            return left_value < right_value
-        except TypeError:
-            return True
+        left_suborder_value: int = left.data(ACTION_SUBORDER_ROLE) or 0
+        right_suborder_value: int = right.data(ACTION_SUBORDER_ROLE) or 0
+        if left_suborder_value != right_suborder_value:
+            return left_suborder_value < right_suborder_value
+        return super().lessThan(left, right)
 
 
 class ActionsView(QtWidgets.QListView):
@@ -848,8 +923,9 @@ class ActionsView(QtWidgets.QListView):
         self.setWordWrap(True)
         self.setMouseTracking(True)
 
-        vertical_scroll = self.verticalScrollBar()
-        vertical_scroll.setSingleStep(8)
+        vsb = AYScrollBar(self)
+        self.setVerticalScrollBar(vsb)
+        vsb.setSingleStep(8)
 
         delegate = ActionDelegate(self)
         self.setItemDelegate(delegate)
@@ -902,9 +978,14 @@ class ActionsView(QtWidgets.QListView):
         self._overlay_widgets = overlay_widgets
 
 
-class ActionsWidget(QtWidgets.QWidget):
+class ActionsWidget(AYContainer):
     def __init__(self, controller, parent):
-        super().__init__(parent)
+        super().__init__(
+            parent,
+            layout=AYContainer.Layout.HBox,
+            layout_margin=0,
+            layout_spacing=0,
+        )
 
         self._controller = controller
 
@@ -918,9 +999,7 @@ class ActionsWidget(QtWidgets.QWidget):
         proxy_model.setSourceModel(model)
         view.setModel(proxy_model)
 
-        layout = QtWidgets.QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(view)
+        self.add_widget(view)
 
         animation_timer = QtCore.QTimer()
         animation_timer.setInterval(40)
@@ -1054,6 +1133,9 @@ class ActionsWidget(QtWidgets.QWidget):
         )
 
     def _trigger_action(self, action_id, index=None):
+        # Shown actions were collected for previous selection
+        if self._model.is_outdated():
+            return
         project_name = self._model.get_selected_project_name()
         folder_id = self._model.get_selected_folder_id()
         task_id = self._model.get_selected_task_id()

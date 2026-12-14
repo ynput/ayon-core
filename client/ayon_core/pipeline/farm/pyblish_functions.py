@@ -2,22 +2,34 @@ from __future__ import annotations
 
 import copy
 import os
+from pathlib import Path
+import platform
 import re
-import warnings
-from copy import deepcopy
+import typing
 from typing import Any, Union, Optional
+import warnings
 
 import attr
 import ayon_api
 import clique
+
 from ayon_core.lib import Logger
+from ayon_core.lib.file_transaction import copyfile
+from ayon_core.settings import get_project_settings
 from ayon_core.pipeline import (
     get_current_project_name,
     get_representation_path,
 )
 from ayon_core.pipeline.create import get_product_name
 from ayon_core.pipeline.farm.patterning import match_aov_pattern
-from ayon_core.pipeline.publish import KnownPublishError
+from ayon_core.pipeline.publish import PublishError
+from ayon_core.pipeline.publish.lib import get_file_collections
+from ayon_core.pipeline.publish.input_versions import serialize_input_versions
+
+if typing.TYPE_CHECKING:
+    from ayon_core.pipeline import Anatomy
+
+log = Logger.get_logger(__name__)
 
 
 @attr.s
@@ -50,11 +62,47 @@ def remap_source(path, anatomy):
         anatomy.find_root_template_from_path(path)
     )
     if success:
-        source = rootless_path
-    else:
-        raise ValueError(
-            "Root from template path cannot be found: {}".format(path))
-    return source
+        return rootless_path
+    raise ValueError(
+        f"Root from template path cannot be found: {path}"
+    )
+
+
+def find_colorspace_template(
+    colorspace_path: str,
+    anatomy: Anatomy,
+) -> str | None:
+    """Find template for colorspace path.
+
+    Try to use builtin OCIO if path is relative to it. If not, try to
+        remap path using anatomy. If that fails, return None.
+
+    Args:
+        colorspace_path (str): Path to colorspace.
+        anatomy (Anatomy): Project anatomy object.
+
+    Returns:
+        str | None: Template to use for colorspace path.
+
+    """
+    builtin_path = os.getenv("BUILTIN_OCIO_ROOT")
+    if builtin_path:
+        builtin_path = Path(builtin_path).resolve().absolute()
+        path = Path(colorspace_path).resolve().absolute()
+        if path.is_relative_to(builtin_path):
+            relative = str(path.relative_to(builtin_path))
+            if platform.system().lower() == "windows":
+                relative = relative.replace("\\", "/")
+            return f"{{BUILTIN_OCIO_ROOT}}/{relative}"
+
+    output = None
+    try:
+        output = remap_source(colorspace_path, anatomy)
+        if platform.system().lower() == "windows":
+            output = output.replace("\\", "/")
+    except ValueError:
+        pass
+    return output
 
 
 def extend_frames(folder_path, product_name, start, end):
@@ -156,7 +204,6 @@ def get_transferable_representations(instance):
             try:
                 trans_rep["stagingDir"] = remap_source(staging_dir, anatomy)
             except ValueError:
-                log = Logger.get_logger("farm_publishing")
                 log.warning(
                     ("Could not find root path for remapping \"{}\". "
                      "This may cause issues on farm.").format(staging_dir))
@@ -166,7 +213,10 @@ def get_transferable_representations(instance):
 
 
 def create_skeleton_instance(
-        instance, families_transfer=None, instance_transfer=None):
+    instance,
+    families_transfer=None,
+    instance_transfer=None,
+):
     """Create skeleton instance from original instance data.
 
     This will create dictionary containing skeleton
@@ -188,6 +238,11 @@ def create_skeleton_instance(
 
     """
     # list of family names to transfer to new family if present
+    if families_transfer is None:
+        families_transfer = []
+
+    if instance_transfer is None:
+        instance_transfer = {}
 
     context = instance.context
     data = instance.data.copy()
@@ -212,14 +267,31 @@ def create_skeleton_instance(
         source = rootless_path
     else:
         # `rootless_path` is not set to `source` if none of roots match
-        log = Logger.get_logger("farm_publishing")
         log.warning(("Could not find root path for remapping \"{}\". "
                      "This may cause issues.").format(source))
 
-    # QUESTION why is 'render' product base type enforced here?
+    # This is a hack to keep the value of 'productType'.
+    # Because this function does not use product base type from source
+    #   instance and we don't know if product type of the instance was
+    #   customized or not, only way how to guess custom product type is
+    #   to check if is same as product base type.
+    i_product_base_type = instance.data.get("productBaseType")
+    i_product_type = instance.data.get("productType")
+    product_type = None
+    if (
+        i_product_base_type
+        and i_product_base_type != i_product_type
+    ):
+        product_type = i_product_type
+
+    # This is the old way of defining product base type
+    # - hard-coded product base type
     product_base_type = "render"
     if "prerender.farm" in instance.data["families"]:
         product_base_type = "prerender"
+
+    if not product_type:
+        product_type = product_base_type
 
     families = [product_base_type]
 
@@ -231,7 +303,7 @@ def create_skeleton_instance(
         # TODO find out how to define product type
         # - Right now product base type is hardcoded, from where should be
         #   product type taken?
-        "productType": product_base_type,
+        "productType": product_type,
         "productBaseType": product_base_type,
         "productName": data["productName"],
         "task": data["task"],
@@ -254,11 +326,15 @@ def create_skeleton_instance(
         "multipartExr": data.get("multipartExr", False),
         "jobBatchName": data.get("jobBatchName", ""),
         "useSequenceForReview": data.get("useSequenceForReview", True),
-        # map inputVersions `ObjectId` -> `str` so json supports it
-        "inputVersions": list(map(str, data.get("inputVersions", []))),
+        "inputVersions": serialize_input_versions(data.get("inputVersions")),
         "colorspace": data.get("colorspace"),
         "hasExplicitFrames": data.get("hasExplicitFrames", False),
         "reuseLastVersion": data.get("reuseLastVersion", False),
+        # Extra burnin data collected in the host (e.g. camera focal
+        # length). Burnins are created by the farm publish job.
+        "burninDataMembers": copy.deepcopy(
+            data.get("burninDataMembers") or {}
+        ),
     }
 
     # Pass on the OCIO metadata of what the source display and view are
@@ -277,6 +353,9 @@ def create_skeleton_instance(
     if data.get("renderlayer"):
         instance_skeleton_data["renderlayer"] = data["renderlayer"]
 
+    if data.get("status"):
+        instance_skeleton_data["status"] = data["status"]
+
     # skip locking version if we are creating v01
     instance_version = data.get("version")  # take this if exists
     if instance_version != 1:
@@ -286,6 +365,15 @@ def create_skeleton_instance(
     for item in families_transfer:
         if item in instance.data.get("families", []):
             instance_skeleton_data["families"] += [item]
+
+    slate_representation_ext = instance.data.get(
+        "slateRepresentationExt")
+    if (
+        "slate" in families_transfer
+        and slate_representation_ext
+    ):
+        instance_skeleton_data["slateRepresentationExt"] = \
+            slate_representation_ext
 
     # transfer specific properties from original instance based on
     # mapping dictionary `instance_transfer`
@@ -355,10 +443,9 @@ def prepare_representations(
 
     """
     representations = []
+    slate_representation_ext = skeleton_data.get("slateRepresentationExt", [])
     host_name = os.environ.get("AYON_HOST_NAME", "")
-    collections, remainders = clique.assemble(exp_files)
-
-    log = Logger.get_logger("farm_publishing")
+    collections, remainders = get_file_collections(exp_files)
 
     if frames_to_render is not None:
         frames_to_render = convert_frames_str_to_list(frames_to_render)
@@ -367,6 +454,9 @@ def prepare_representations(
         frame_start = int(skeleton_data.get("frameStartHandle"))
         frame_end = int(skeleton_data.get("frameEndHandle"))
         frames_to_render = list(range(frame_start, frame_end + 1))
+
+    if skeleton_data.get("slate"):
+        frames_to_render.insert(0, frames_to_render[0] - 1)
 
     # create representation for every collected sequence
     for collection in collections:
@@ -406,9 +496,6 @@ def prepare_representations(
 
         frame_start = frames_to_render[0]
         frame_end = frames_to_render[-1]
-        if skeleton_data.get("slate"):
-            frame_start -= 1
-            frames_to_render.insert(0, frame_start)
 
         filenames = [
             os.path.basename(filepath)
@@ -432,6 +519,9 @@ def prepare_representations(
         # poor man exclusion
         if ext in skip_integration_repre_list:
             rep["tags"].append("delete")
+
+        if ext == slate_representation_ext:
+            rep["tags"].append("slate-frame")
 
         if skeleton_data.get("multipartExr", False):
             rep["tags"].append("multipartExr")
@@ -610,7 +700,6 @@ def create_instances_for_aov(
     """
     # we cannot attach AOVs to other products as we consider every
     # AOV product of its own.
-    log = Logger.get_logger("farm_publishing")
 
     # if there are product to attach to and more than one AOV,
     # we cannot proceed.
@@ -618,9 +707,10 @@ def create_instances_for_aov(
         len(instance.data.get("attachTo", [])) > 0
         and len(instance.data.get("expectedFiles")[0].keys()) != 1
     ):
-        raise KnownPublishError(
-            "attaching multiple AOVs or renderable cameras to "
-            "product is not supported yet.")
+        raise PublishError(
+            "Attaching multiple AOVs or renderable cameras to"
+            " product is not supported yet."
+        )
 
     additional_data = {
         "renderProducts": instance.data["renderProducts"],
@@ -638,12 +728,8 @@ def create_instances_for_aov(
 
         # Get templated path from absolute config path.
         anatomy = instance.context.data["anatomy"]
-        try:
-            additional_data["colorspaceTemplate"] = remap_source(
-                colorspace_config, anatomy)
-        except ValueError as e:
-            log.warning(e)
-            additional_data["colorspaceTemplate"] = colorspace_config
+        template = find_colorspace_template(colorspace_config, anatomy)
+        additional_data["colorspaceTemplate"] = template or colorspace_config
 
     # create instances for every AOV we found in expected files.
     # NOTE: this is done for every AOV and every render camera (if
@@ -690,8 +776,15 @@ def _get_legacy_product_name_and_group(
         tuple: product name and group name
 
     """
-    warnings.warn("Using legacy product name for renders",
-                  DeprecationWarning)
+    log.warning(
+        "Using legacy product name logic for renders. The logic is coming"
+        " from OpenPype please change 'ayon+settings://core/tools/creator/"
+        "use_legacy_product_names_for_renders' and will be removed."
+    )
+    warnings.warn(
+        "Using legacy product name for renders",
+        DeprecationWarning
+    )
 
     # create product name `<product type><Task><Product name>`
     if not source_product_name.startswith(product_type):
@@ -731,7 +824,7 @@ def get_product_name_and_group_from_template(
     host_name: str,
     dynamic_data: Optional[dict[str, Any]] = None,
     *,
-    folder_entity: Union[dict[str, Any], None],
+    folder_entity: Union[dict[str, Any], None] = None,
     product_base_type: str = None,
     project_entity: Optional[dict[str, Any]] = None,
     project_settings: Optional[dict[str, Any]] = None,
@@ -773,17 +866,30 @@ def get_product_name_and_group_from_template(
     if not folder_entity and task_entity:
         folder_entity = None
         if task_entity:
-            folder_entity = ayon_api.get_folder_by_path(
+            folder_entity = ayon_api.get_folder_by_id(
                 project_name, task_entity["folderId"]
             )
 
     if not product_base_type:
+        log.warning(
+            f"DEPRECATION WARNING: Product base type not provided,"
+            f" using product type: {product_type}"
+        )
         product_base_type = product_type
+
+    if not project_entity:
+        project_entity = ayon_api.get_project(project_name)
+
+    if not project_settings:
+        project_settings = get_project_settings(project_name)
 
     # remove 'aov' from data used to format group. See todo comment above
     # for possible solution.
-    _dynamic_data = deepcopy(dynamic_data) or {}
+    if dynamic_data is None:
+        dynamic_data = {}
+    _dynamic_data = copy.deepcopy(dynamic_data)
     _dynamic_data.pop("aov", None)
+
     resulting_group_name = get_product_name(
         project_name=project_name,
         folder_entity=folder_entity,
@@ -844,13 +950,10 @@ def _create_instances_for_aov(
         ValueError:
 
     """
-
-    project_entity = instance.context.data["projectEntity"]
     anatomy = instance.context.data["anatomy"]
     source_product_name = skeleton["productName"]
     cameras = instance.data.get("cameras", [])
     expected_files = instance.data["expectedFiles"]
-    log = Logger.get_logger("farm_publishing")
 
     instances = []
     # go through AOVs in expected files
@@ -866,7 +969,7 @@ def _create_instances_for_aov(
             and isinstance(collected_files, (list, tuple))  # not single file
         ):
             aov_frames_to_render = convert_frames_str_to_list(frames_to_render)
-            collections, _ = clique.assemble(collected_files)
+            collections, _ = get_file_collections(collected_files)
             collected_files = _get_real_files_to_render(
                 collections[0], aov_frames_to_render)
         else:
@@ -897,16 +1000,13 @@ def _create_instances_for_aov(
 
         project_settings = instance.context.data.get("project_settings")
 
-        try:
-            use_legacy_product_name = (
-                project_settings
-                ["core"]
-                ["tools"]
-                ["creator"]
-                ["use_legacy_product_names_for_renders"]
-            )
-        except KeyError:
-            use_legacy_product_name = False
+        use_legacy_product_name = (
+            project_settings
+            ["core"]
+            ["tools"]
+            ["creator"]
+            ["use_legacy_product_names_for_renders"]
+        )
 
         product_base_type = skeleton.get("productBaseType")
         product_type = skeleton["productType"]
@@ -925,6 +1025,7 @@ def _create_instances_for_aov(
                 product_name, group_name
             ) = get_product_name_and_group_from_template(
                 project_name=instance.context.data["projectName"],
+                project_entity=instance.context.data["projectEntity"],
                 folder_entity=instance.data["folderEntity"],
                 task_entity=instance.data["taskEntity"],
                 host_name=instance.context.data["hostName"],
@@ -932,7 +1033,6 @@ def _create_instances_for_aov(
                 product_type=product_type,
                 variant=instance.data.get("variant", source_product_name),
                 dynamic_data=dynamic_data,
-                project_entity=project_entity,
                 project_settings=project_settings,
             )
 
@@ -953,7 +1053,7 @@ def _create_instances_for_aov(
             host_name, aov_patterns, render_file_name
         )
 
-        new_instance = deepcopy(skeleton)
+        new_instance = copy.deepcopy(skeleton)
         new_instance["productName"] = product_name
         new_instance["productGroup"] = group_name
         new_instance["aov"] = aov
@@ -1060,6 +1160,9 @@ def _create_instances_for_aov(
 def _collect_expected_files_for_aov(files):
     """Collect expected files.
 
+    Frame sequences remain lists even when they contain only one file.
+    Non-sequence single files are returned as strings.
+
     Args:
         files (list): List of files.
 
@@ -1070,7 +1173,7 @@ def _collect_expected_files_for_aov(files):
         ValueError: If there are multiple collections.
 
     """
-    cols, rem = clique.assemble(files)
+    cols, rem = get_file_collections(files)
     # we shouldn't have any reminders. And if we do, it should
     # be just one item for single frame renders.
     if not cols and rem:
@@ -1186,7 +1289,6 @@ def create_skeleton_instance_cache(instance):
         source = rootless_path
     else:
         # `rootless_path` is not set to `source` if none of roots match
-        log = Logger.get_logger("farm_publishing")
         log.warning(("Could not find root path for remapping \"{}\". "
                      "This may cause issues.").format(source))
 
@@ -1218,8 +1320,7 @@ def create_skeleton_instance_cache(instance):
         "extendFrames": data.get("extendFrames"),
         "overrideExistingFrame": data.get("overrideExistingFrame"),
         "jobBatchName": data.get("jobBatchName", ""),
-        # map inputVersions `ObjectId` -> `str` so json supports it
-        "inputVersions": list(map(str, data.get("inputVersions", []))),
+        "inputVersions": serialize_input_versions(data.get("inputVersions")),
     }
 
     # skip locking version if we are creating v01
@@ -1254,8 +1355,6 @@ def prepare_cache_representations(skeleton_data, exp_files, anatomy):
     """
     representations = []
     collections, _remainders = clique.assemble(exp_files)
-
-    log = Logger.get_logger("farm_publishing")
 
     # create representation for every collected sequence
     for collection in collections:
@@ -1316,7 +1415,6 @@ def create_instances_for_cache(instance, skeleton):
     if not product_base_type:
         product_base_type = product_type
     exp_files = instance.data["expectedFiles"]
-    log = Logger.get_logger("farm_publishing")
 
     instances = []
     # go through AOVs in expected files
@@ -1349,7 +1447,7 @@ def create_instances_for_cache(instance, skeleton):
         except ValueError as e:
             log.warning(e)
 
-        new_instance = deepcopy(skeleton)
+        new_instance = copy.deepcopy(skeleton)
 
         log.info("Creating data for: {}".format(product_name))
         new_instance["productName"] = product_name
@@ -1396,12 +1494,10 @@ def copy_extend_frames(instance, representation):
         representation (dict): presentation to operate on
 
     """
-    import speedcopy
 
     R_FRAME_NUMBER = re.compile(
         r".+\.(?P<frame>[0-9]+)\..+")
 
-    log = Logger.get_logger("farm_publishing")
     log.info("Preparing to copy ...")
     start = instance.data.get("frameStart")
     end = instance.data.get("frameEnd")
@@ -1465,7 +1561,7 @@ def copy_extend_frames(instance, representation):
 
     # copy files
     for source in resource_files:
-        speedcopy.copy(source[0], source[1])
+        copyfile(source[0], source[1])
         log.info("  > {}".format(source[1]))
 
     log.info("Finished copying %i files" % len(resource_files))
@@ -1509,8 +1605,6 @@ def create_metadata_path(instance, anatomy):
     # Ensure output dir exists
     output_dir = ins_data.get(
         "publishRenderMetadataFolder", ins_data["outputDir"])
-
-    log = Logger.get_logger("farm_publishing")
 
     try:
         if not os.path.isdir(output_dir):

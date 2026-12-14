@@ -1,6 +1,7 @@
-# -*- coding: utf-8 -*-
+from __future__ import annotations
+
 import collections
-import logging
+from dataclasses import dataclass
 
 try:
     import commonmark
@@ -10,6 +11,13 @@ except Exception:
 from qtpy import QtWidgets, QtCore, QtGui
 
 from ayon_core.style import get_objected_colors
+from ayon_core.pipeline.publish.report import (
+    PublishReport,
+    PublishInstanceInfo,
+    ReportLog,
+    LogsSummary,
+    CONTEXT_ID,
+)
 from ayon_core.tools.utils import (
     BaseClickableFrame,
     ClickableFrame,
@@ -19,10 +27,13 @@ from ayon_core.tools.utils import (
     paint_image_with_color,
     SeparatorWidget,
 )
-from ayon_core.tools.publisher.abstract import AbstractPublisherFrontend
+from ayon_core.tools.publisher.abstract import (
+    AbstractPublisherFrontend,
+    UIPublishErrorReport,
+    UIFailInfo,
+)
 from ayon_core.tools.publisher.constants import (
     INSTANCE_ID_ROLE,
-    CONTEXT_ID,
     CONTEXT_LABEL,
 )
 
@@ -39,6 +50,20 @@ LOG_ERROR_VISIBLE = 1 << 3
 LOG_CRITICAL_VISIBLE = 1 << 4
 ERROR_VISIBLE = 1 << 5
 INFO_VISIBLE = 1 << 6
+LOG_LEVEL_TO_FLAG = {
+    10: LOG_DEBUG_VISIBLE,
+    20: LOG_INFO_VISIBLE,
+    30: LOG_WARNING_VISIBLE,
+    40: LOG_ERROR_VISIBLE,
+    50: LOG_CRITICAL_VISIBLE,
+}
+
+
+@dataclass
+class ReportLogWrap:
+    log: ReportLog
+    instance_id: str
+    plugin_id: str
 
 
 class VerticalScrollArea(QtWidgets.QScrollArea):
@@ -117,7 +142,7 @@ class ActionButton(BaseClickableFrame):
     Action may have label or icon or both.
 
     Args:
-        plugin_action_item (PublishPluginActionItem): Action item that can be
+        plugin_action_item (UIPublishPluginActionItem): Action item that can be
             triggered by its id.
     """
 
@@ -138,6 +163,7 @@ class ActionButton(BaseClickableFrame):
             icon_label = IconValuePixmapLabel(action_icon, self)
 
         layout = QtWidgets.QHBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(5, 0, 5, 0)
         layout.addWidget(label_widget, 1)
         if icon_label:
@@ -173,6 +199,7 @@ class PublishActionsWidget(QtWidgets.QFrame):
         content_layout.setContentsMargins(0, 0, 0, 0)
 
         layout = QtWidgets.QHBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(content_widget)
 
@@ -222,7 +249,7 @@ class PublishActionsWidget(QtWidgets.QFrame):
             self.setVisible(False)
             return
 
-        plugin_action_items = error_info["plugin_action_items"]
+        plugin_action_items = error_info.plugin_action_items
         for plugin_action_item in plugin_action_items:
             if not plugin_action_item.active:
                 continue
@@ -284,12 +311,17 @@ class PublishErrorTitleWidget(QtWidgets.QWidget):
     instance_changed = QtCore.Signal(str)
     _error_pixmap = None
 
-    def __init__(self, title_id, error_info, parent):
+    def __init__(
+        self,
+        title_id: str,
+        error_info: UIPublishErrorReport,
+        parent: QtWidgets.QWidget,
+    ):
         super().__init__(parent)
 
-        self._title_id = title_id
-        self._error_info = error_info
-        self._selected = False
+        self._title_id: str = title_id
+        self._error_info: UIPublishErrorReport = error_info
+        self._selected: bool = False
 
         instances_model = QtGui.QStandardItemModel()
 
@@ -298,7 +330,7 @@ class PublishErrorTitleWidget(QtWidgets.QWidget):
         items = []
         is_context_plugin = False
         is_crashing_error = False
-        for error_item in error_info["error_items"]:
+        for error_item in error_info.error_items:
             is_crashing_error = not error_item.is_validation_error
             is_context_plugin = error_item.is_context_plugin
             if is_context_plugin:
@@ -336,7 +368,7 @@ class PublishErrorTitleWidget(QtWidgets.QWidget):
             error_pixmap = self._get_error_pixmap()
             icon_label = PublishPixmapLabel(error_pixmap, self)
 
-        label_widget = QtWidgets.QLabel(error_info["title"], title_frame)
+        label_widget = QtWidgets.QLabel(error_info.title, title_frame)
 
         title_frame_layout = QtWidgets.QHBoxLayout(title_frame)
         title_frame_layout.setContentsMargins(8, 8, 8, 8)
@@ -383,11 +415,11 @@ class PublishErrorTitleWidget(QtWidgets.QWidget):
         self._instances_model = instances_model
         self._instances_view = instances_view
 
-        self._is_context_plugin = is_context_plugin
-        self._is_crashing_error = is_crashing_error
+        self._is_context_plugin: bool = is_context_plugin
+        self._is_crashing_error: bool = is_crashing_error
 
-        self._instance_ids = instance_ids
-        self._expanded = False
+        self._instance_ids: list[str] = instance_ids
+        self._expanded: bool = False
 
     def sizeHint(self):
         result = super().sizeHint()
@@ -407,13 +439,13 @@ class PublishErrorTitleWidget(QtWidgets.QWidget):
     def minimumSizeHint(self):
         return self.sizeHint()
 
-    def _mouse_release_callback(self):
+    def _mouse_release_callback(self) -> None:
         """Mark this widget as selected on click."""
 
         self.set_selected(True)
 
     @property
-    def is_selected(self):
+    def is_selected(self) -> bool:
         """Is widget marked a selected.
 
         Returns:
@@ -423,21 +455,21 @@ class PublishErrorTitleWidget(QtWidgets.QWidget):
         return self._selected
 
     @property
-    def id(self):
+    def id(self) -> str:
         return self._title_id
 
     @property
-    def is_crashing_error(self):
+    def is_crashing_error(self) -> bool:
         return self._is_crashing_error
 
-    def _change_style_property(self, selected):
+    def _change_style_property(self, selected: bool) -> None:
         """Change style of widget based on selection."""
 
         value = "1" if selected else ""
         self._title_frame.setProperty("selected", value)
         self._title_frame.style().polish(self._title_frame)
 
-    def set_selected(self, selected=None):
+    def set_selected(self, selected: bool | None = None) -> None:
         """Change selected state of widget."""
 
         if selected is None:
@@ -463,12 +495,12 @@ class PublishErrorTitleWidget(QtWidgets.QWidget):
             cls._error_pixmap = get_pixmap("error")
         return cls._error_pixmap
 
-    def _on_toggle_btn_click(self):
+    def _on_toggle_btn_click(self) -> None:
         """Show/hide instances list."""
 
         self._set_expanded()
 
-    def _set_expanded(self, expanded=None):
+    def _set_expanded(self, expanded: bool | None = None) -> None:
         if expanded is None:
             expanded = not self._expanded
 
@@ -485,10 +517,10 @@ class PublishErrorTitleWidget(QtWidgets.QWidget):
         else:
             self._toggle_instance_btn.setArrowType(QtCore.Qt.RightArrow)
 
-    def _on_selection_change(self):
+    def _on_selection_change(self) -> None:
         self.instance_changed.emit(self._title_id)
 
-    def get_selected_instances(self):
+    def get_selected_instances(self) -> list[str]:
         if self._is_context_plugin:
             return [CONTEXT_ID]
         sel_model = self._instances_view.selectionModel()
@@ -498,7 +530,7 @@ class PublishErrorTitleWidget(QtWidgets.QWidget):
             if index.isValid()
         ]
 
-    def get_available_instances(self):
+    def get_available_instances(self) -> list[str]:
         return list(self._instance_ids)
 
 
@@ -517,18 +549,20 @@ class PublishErrorsView(QtWidgets.QWidget):
         errors_scroll.setWidget(errors_widget)
 
         errors_layout = QtWidgets.QVBoxLayout(errors_widget)
+        errors_layout.setSpacing(6)
         # Add 5 margin to left so the is not directly on the edge of the
         #   scroll widget
         errors_layout.setContentsMargins(5, 0, 0, 0)
 
         main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.setSpacing(6)
         main_layout.setContentsMargins(8, 8, 8, 8)
         main_layout.addWidget(errors_scroll, 1)
 
         self._errors_widget = errors_widget
         self._errors_layout = errors_layout
-        self._title_widgets = {}
-        self._previous_select = None
+        self._title_widgets: dict[str, PublishErrorTitleWidget] = {}
+        self._previous_select: PublishErrorTitleWidget | None = None
 
     def _clear(self):
         """Delete all dynamic widgets and hide all wrappers."""
@@ -541,11 +575,13 @@ class PublishErrorsView(QtWidgets.QWidget):
             if widget:
                 widget.deleteLater()
 
-    def set_errors(self, grouped_error_items):
+    def set_errors(
+        self, grouped_error_items: list[UIPublishErrorReport]
+    ) -> None:
         """Set errors into context and created titles.
 
         Args:
-            grouped_error_items (List[Dict[str, Any]]): Report
+            grouped_error_items (list[UIPublishErrorReport]): Report
                 with information about publish errors and publish plugin
                 actions.
         """
@@ -554,7 +590,7 @@ class PublishErrorsView(QtWidgets.QWidget):
 
         select_id = None
         for title_item in grouped_error_items:
-            title_id = title_item["id"]
+            title_id = title_item.id
             if select_id is None:
                 select_id = title_id
             widget = PublishErrorTitleWidget(title_id, title_item, self)
@@ -574,7 +610,7 @@ class PublishErrorsView(QtWidgets.QWidget):
 
         self.updateGeometry()
 
-    def _on_select(self, title_id):
+    def _on_select(self, title_id: str) -> None:
         if self._previous_select:
             if self._previous_select.id == title_id:
                 return
@@ -583,13 +619,13 @@ class PublishErrorsView(QtWidgets.QWidget):
         self._previous_select = self._title_widgets[title_id]
         self.selection_changed.emit()
 
-    def _on_instance_change(self, title_id):
+    def _on_instance_change(self, title_id: str) -> None:
         if self._previous_select and self._previous_select.id != title_id:
             self._title_widgets[title_id].set_selected(True)
         else:
             self.selection_changed.emit()
 
-    def get_selected_items(self):
+    def get_selected_items(self) -> tuple[str | None, list[str]]:
         if not self._previous_select:
             return None, []
 
@@ -600,47 +636,13 @@ class PublishErrorsView(QtWidgets.QWidget):
         return title_id, instance_ids
 
 
-# ----- Publish instance report -----
-class _InstanceItem:
-    """Publish instance item for report UI.
-
-    Contains only data related to an instance in publishing. Has implemented
-    sorting methods and prepares information, e.g. if contains error or
-    warnings.
-    """
-
-    _attrs = (
-        "creator_identifier",
-        "family",
-        "label",
-        "name",
-    )
-
-    def __init__(
-        self,
-        instance_id,
-        creator_identifier,
-        family,
-        name,
-        label,
-        exists,
-        logs,
-        errored,
-        warned
-    ):
-        self.id = instance_id
-        self.creator_identifier = creator_identifier
-        self.family = family
-        self.name = name
-        self.label = label
-        self.exists = exists
-        self.logs = logs
-        self.errored = errored
-        self.warned = warned
+class _SortHelper:
+    def __init__(self, instance: PublishInstanceInfo) -> None:
+        self.instance = instance
 
     def __eq__(self, other):
-        for attr in self._attrs:
-            if getattr(self, attr) != getattr(other, attr):
+        for s_v, o_v in self._o_iter(other):
+            if s_v != o_v:
                 return False
         return True
 
@@ -648,30 +650,39 @@ class _InstanceItem:
         return not self.__eq__(other)
 
     def __gt__(self, other):
-        for attr in self._attrs:
-            self_value = getattr(self, attr)
-            other_value = getattr(other, attr)
-            if self_value == other_value:
+        for s_v, o_v in self._o_iter(other):
+            if s_v == o_v:
                 continue
-            values = [self_value, other_value]
+            if s_v is None:
+                return False
+            if o_v is None:
+                return True
+            values = [s_v, o_v]
             values.sort()
-            return values[0] == other_value
+            return values[0] == o_v
         return None
 
     def __lt__(self, other):
-        for attr in self._attrs:
-            self_value = getattr(self, attr)
-            other_value = getattr(other, attr)
-            if self_value == other_value:
+        for s_v, o_v in self._o_iter(other):
+            if s_v == o_v:
                 continue
-            if self_value is None:
-                return False
-            if other_value is None:
+            if s_v is None:
                 return True
-            values = [self_value, other_value]
+            if o_v is None:
+                return False
+            values = [s_v, o_v]
             values.sort()
-            return values[0] == self_value
+            return values[0] == s_v
         return None
+
+    def _o_iter(self, other):
+        yield (
+            self.instance.creator_identifier,
+            other.instance.creator_identifier
+        )
+        yield self.instance.family, other.instance.family
+        yield self.instance.label, other.instance.label
+        yield self.instance.name, other.instance.name
 
     def __ge__(self, other):
         if self == other:
@@ -682,53 +693,6 @@ class _InstanceItem:
         if self == other:
             return True
         return self.__lt__(other)
-
-    @classmethod
-    def from_report(cls, instance_id, instance_data, logs):
-        errored, warned = cls.extract_basic_log_info(logs)
-
-        return cls(
-            instance_id,
-            instance_data["creator_identifier"],
-            instance_data["family"],
-            instance_data["name"],
-            instance_data["label"],
-            instance_data["exists"],
-            logs,
-            errored,
-            warned,
-        )
-
-    @classmethod
-    def create_context_item(cls, context_label, logs):
-        errored, warned = cls.extract_basic_log_info(logs)
-        return cls(
-            CONTEXT_ID,
-            None,
-            "",
-            CONTEXT_LABEL,
-            context_label,
-            True,
-            logs,
-            errored,
-            warned
-        )
-
-    @staticmethod
-    def extract_basic_log_info(logs):
-        warned = False
-        errored = False
-        for log in logs:
-            if log["type"] == "error":
-                errored = True
-            elif log["type"] == "record":
-                level_no = log["levelno"]
-                if level_no and level_no >= logging.WARNING:
-                    warned = True
-
-            if warned and errored:
-                break
-        return errored, warned
 
 
 class FamilyGroupLabel(QtWidgets.QWidget):
@@ -760,7 +724,15 @@ class PublishInstanceCardWidget(BaseClickableFrame):
     _success_pix = None
     _in_progress_pix = None
 
-    def __init__(self, instance, icon, publish_can_continue, parent):
+    def __init__(
+        self,
+        instance_id: str,
+        label: str,
+        icon,
+        logs_summary: LogsSummary,
+        publish_can_continue: bool,
+        parent: QtWidgets.QWidget,
+    ):
         super().__init__(parent)
 
         self.setObjectName("CardViewWidget")
@@ -768,11 +740,11 @@ class PublishInstanceCardWidget(BaseClickableFrame):
         icon_widget = IconValuePixmapLabel(icon, self)
         icon_widget.setObjectName("ProductTypeIconLabel")
 
-        label_widget = QtWidgets.QLabel(instance.label, self)
+        label_widget = QtWidgets.QLabel(label, self)
 
-        if instance.errored:
+        if instance_id in logs_summary.errored_instance_ids:
             state_pix = self.get_error_pix()
-        elif instance.warned:
+        elif instance_id in logs_summary.warned_instance_ids:
             state_pix = self.get_warning_pix()
         elif publish_can_continue:
             state_pix = self.get_in_progress_pix()
@@ -782,6 +754,7 @@ class PublishInstanceCardWidget(BaseClickableFrame):
         state_label = IconValuePixmapLabel(state_pix, self)
 
         layout = QtWidgets.QHBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(10, 7, 10, 7)
         layout.addWidget(icon_widget, 0)
         layout.addWidget(label_widget, 1)
@@ -791,7 +764,7 @@ class PublishInstanceCardWidget(BaseClickableFrame):
         #   left side
         self.setLayoutDirection(QtCore.Qt.LeftToRight)
 
-        self._id = instance.id
+        self._id = instance_id
 
         self._selected = False
 
@@ -911,10 +884,12 @@ class PublishInstancesViewWidget(QtWidgets.QWidget):
         scroll_area.setWidget(instance_view)
 
         instance_layout = QtWidgets.QVBoxLayout(instance_view)
+        instance_layout.setSpacing(6)
         instance_layout.setContentsMargins(0, 0, 0, 0)
         instance_layout.addStretch(1)
 
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(scroll_area, 1)
 
@@ -958,11 +933,11 @@ class PublishInstancesViewWidget(QtWidgets.QWidget):
             if widget.is_selected
         ]
 
-    def get_selected_instance_ids(self):
-        return [
+    def get_selected_instance_ids(self) -> set[str]:
+        return {
             widget.id
             for widget in self._get_selected_widgets()
-        ]
+        }
 
     def clear(self):
         """Remove actions from widget."""
@@ -976,44 +951,54 @@ class PublishInstancesViewWidget(QtWidgets.QWidget):
         self._group_widgets = []
         self._widgets_by_instance_id = {}
 
-    def update_instances(self, instance_items):
+    def set_report(self, report: PublishReport):
         self.clear()
-        identifiers = {
-            instance_item.creator_identifier
-            for instance_item in instance_items
-        }
-        identifier_icons = {
-            identifier: self._controller.get_creator_icon(identifier)
-            for identifier in identifiers
-        }
+        icons_by_instance_id = self._controller.get_publish_instance_icons()
 
-        widgets = []
-        group_widgets = []
+        widgets: list[PublishInstanceCardWidget] = []
+        group_widgets: list[FamilyGroupLabel] = []
+        logs_summary: LogsSummary = report.get_logs_summary()
 
-        publish_can_continue = self._controller.publish_can_continue()
+        publish_can_continue: bool = self._controller.publish_can_continue()
         instances_by_family = collections.defaultdict(list)
-        for instance_item in instance_items:
-            if not instance_item.exists:
+        for instance_info in report.instances_by_id.values():
+            if not instance_info.exists:
                 continue
-            instances_by_family[instance_item.family].append(instance_item)
+            instances_by_family[instance_info.family].append(instance_info)
+
+        context_widget = PublishInstanceCardWidget(
+            CONTEXT_ID,
+            report.context.label,
+            icons_by_instance_id.get(CONTEXT_ID),
+            logs_summary,
+            publish_can_continue,
+            self._instance_view
+        )
+        context_widget.selection_requested.connect(self._on_selection_request)
+        self._instance_layout.addWidget(context_widget, 0)
+
+        widgets.append(context_widget)
+        self._widgets_by_instance_id[context_widget.id] = context_widget
 
         sorted_by_family = sorted(
             instances_by_family.items(), key=lambda i: i[0]
         )
-        for family, instance_items in sorted_by_family:
+        for family, instance_infos in sorted_by_family:
             # Only instance without family is context
             if family:
                 group_widget = FamilyGroupLabel(family, self._instance_view)
                 self._instance_layout.addWidget(group_widget, 0)
                 group_widgets.append(group_widget)
 
-            sorted_items = sorted(instance_items, key=lambda i: i.label)
-            for instance_item in sorted_items:
-                icon = identifier_icons[instance_item.creator_identifier]
+            instance_infos.sort(key=lambda i: i.label)
+            for instance_info in instance_infos:
+                icon = icons_by_instance_id.get(instance_info.id)
 
                 widget = PublishInstanceCardWidget(
-                    instance_item,
+                    instance_info.id,
+                    instance_info.label,
                     icon,
+                    logs_summary,
                     publish_can_continue,
                     self._instance_view
                 )
@@ -1038,16 +1023,35 @@ class PublishInstancesViewWidget(QtWidgets.QWidget):
         self.selection_changed.emit()
 
 
-class LogIconFrame(QtWidgets.QFrame):
-    """Draw log item icon next to message.
+def _get_log_info(log: ReportLog) -> tuple[int, int | None]:
+    log_type = log.type
+    if log_type == "error":
+        return ERROR_VISIBLE, None
 
-    Todos:
-        Paint event could be slow, maybe we could cache the image into pixmaps
-            so each item does not have to redraw it again.
+    if log_type != "record":
+        return INFO_VISIBLE, None
+
+    level_n = log.levelno
+    if level_n is None:
+        return ERROR_VISIBLE, None
+
+    if level_n < 10:
+        level_n = 10
+    elif level_n % 10 != 0:
+        level_n -= (level_n % 10) + 10
+
+    flag = LOG_LEVEL_TO_FLAG.get(level_n, LOG_CRITICAL_VISIBLE)
+    return flag, level_n
+
+
+class LogsTextView(QtWidgets.QTextEdit):
+    """Read-only text with logs of publish instances.
+
+    Logs of all instances are in a single document, each log is one block
+    with a left margin where its icon is painted. The widget does not
+    scroll, its height follows the document height.
     """
 
-    info_color = QtGui.QColor("#ffffff")
-    error_color = QtGui.QColor("#ff4a4a")
     level_to_color = dict((
         (10, QtGui.QColor("#ff66e8")),
         (20, QtGui.QColor("#66abff")),
@@ -1058,71 +1062,8 @@ class LogIconFrame(QtWidgets.QFrame):
     _error_pix = None
     _validation_error_pix = None
 
-    def __init__(self, parent, log_type, log_level, is_validation_error):
+    def __init__(self, parent: QtWidgets.QWidget):
         super().__init__(parent)
-
-        self.setAttribute(QtCore.Qt.WA_TranslucentBackground)
-
-        self._is_record = log_type == "record"
-        self._is_error = log_type == "error"
-        self._is_validation_error = bool(is_validation_error)
-        self._log_color = self.level_to_color.get(log_level)
-
-    @classmethod
-    def get_validation_error_icon(cls):
-        if cls._validation_error_pix is None:
-            cls._validation_error_pix = get_pixmap("warning")
-        return cls._validation_error_pix
-
-    @classmethod
-    def get_error_icon(cls):
-        if cls._error_pix is None:
-            cls._error_pix = get_pixmap("error")
-        return cls._error_pix
-
-    def minimumSizeHint(self):
-        fm = self.fontMetrics()
-        size = fm.height()
-        return QtCore.QSize(size, size)
-
-    def paintEvent(self, event):
-        painter = QtGui.QPainter(self)
-        painter.setRenderHints(
-            QtGui.QPainter.Antialiasing
-            | QtGui.QPainter.SmoothPixmapTransform
-        )
-        painter.setPen(QtCore.Qt.NoPen)
-        rect = self.rect()
-        new_size = min(rect.width(), rect.height())
-        new_rect = QtCore.QRect(1, 1, new_size - 2, new_size - 2)
-        if self._is_error:
-            if self._is_validation_error:
-                error_icon = self.get_validation_error_icon()
-            else:
-                error_icon = self.get_error_icon()
-            scaled_error_icon = error_icon.scaled(
-                new_rect.size(),
-                QtCore.Qt.KeepAspectRatio,
-                QtCore.Qt.SmoothTransformation
-            )
-            painter.drawPixmap(new_rect, scaled_error_icon)
-
-        else:
-            if self._is_record:
-                color = self._log_color
-            else:
-                color = QtGui.QColor(255, 255, 255)
-            painter.setBrush(color)
-            painter.drawEllipse(new_rect)
-        painter.end()
-
-
-class LogItemMessage(QtWidgets.QTextEdit):
-    def __init__(self, msg, parent):
-        super().__init__(parent)
-
-        # Set as plain text to propagate new line characters
-        self.setPlainText(msg)
 
         self.setObjectName("PublishLogMessage")
         self.setReadOnly(True)
@@ -1133,8 +1074,10 @@ class LogItemMessage(QtWidgets.QTextEdit):
         pal.setColor(QtGui.QPalette.Base, QtCore.Qt.transparent)
         self.setPalette(pal)
         self.setContentsMargins(0, 0, 0, 0)
+        self.setAttribute(QtCore.Qt.WA_TranslucentBackground)
         viewport = self.viewport()
         viewport.setContentsMargins(0, 0, 0, 0)
+        viewport.setAttribute(QtCore.Qt.WA_TranslucentBackground)
 
         self.setTextInteractionFlags(
             QtCore.Qt.TextBrowserInteraction)
@@ -1150,11 +1093,78 @@ class LogItemMessage(QtWidgets.QTextEdit):
         self.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         document = self.document()
+        document.setUndoRedoEnabled(False)
         document.documentLayout().documentSizeChanged.connect(
             self._adjust_minimum_size
         )
         document.setDocumentMargin(0.0)
         self._height = None
+        self._icon_size: int = 0
+        self._log_wraps: list[ReportLogWrap] = []
+
+    @classmethod
+    def get_validation_error_icon(cls):
+        if cls._validation_error_pix is None:
+            cls._validation_error_pix = get_pixmap("warning")
+        return cls._validation_error_pix
+
+    @classmethod
+    def get_error_icon(cls):
+        if cls._error_pix is None:
+            cls._error_pix = get_pixmap("error")
+        return cls._error_pix
+
+    def set_logs(
+        self, instance_logs: list[tuple[str, list[ReportLogWrap]]]
+    ) -> None:
+        """Show logs grouped by instance.
+
+        Args:
+            instance_logs (list[tuple[str, list[ReportLogWrap]]]): Instance
+                label with logs to show under it.
+
+        """
+        self.ensurePolished()
+        parent = self.parentWidget()
+        label_font = QtGui.QFont(
+            parent.font() if parent is not None else self.font()
+        )
+        self._icon_size = QtGui.QFontMetrics(label_font).height()
+        label_font.setBold(True)
+        label_char_format = QtGui.QTextCharFormat()
+        label_char_format.setFont(label_font)
+        log_char_format = QtGui.QTextCharFormat()
+
+        label_block_format = QtGui.QTextBlockFormat()
+        label_block_format.setTopMargin(15)
+        log_block_format = QtGui.QTextBlockFormat()
+        log_block_format.setLeftMargin(self._icon_size + 8)
+        log_block_format.setTopMargin(4)
+        first_log_block_format = QtGui.QTextBlockFormat(log_block_format)
+        first_log_block_format.setTopMargin(6)
+
+        self._log_wraps = []
+        self.clear()
+        cursor = QtGui.QTextCursor(self.document())
+        cursor.beginEditBlock()
+        for idx, (label, log_wraps) in enumerate(instance_logs):
+            if idx == 0:
+                cursor.setBlockCharFormat(label_char_format)
+            else:
+                cursor.insertBlock(label_block_format, label_char_format)
+            cursor.insertText(label, label_char_format)
+
+            block_format = first_log_block_format
+            for log_wrap in log_wraps:
+                cursor.insertBlock(block_format, log_char_format)
+                block_format = log_block_format
+                cursor.insertText(
+                    "\u2028".join(log_wrap.log.message.rstrip().splitlines()),
+                    log_char_format
+                )
+                cursor.block().setUserState(len(self._log_wraps))
+                self._log_wraps.append(log_wrap)
+        cursor.endEditBlock()
 
     def _adjust_minimum_size(self, size):
         self._height = size.height() + (2 * self.frameWidth())
@@ -1169,195 +1179,64 @@ class LogItemMessage(QtWidgets.QTextEdit):
     def minimumSizeHint(self):
         return self.sizeHint()
 
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if not self._log_wraps:
+            return
 
-class LogItemWidget(QtWidgets.QWidget):
-    log_level_to_flag = {
-        10: LOG_DEBUG_VISIBLE,
-        20: LOG_INFO_VISIBLE,
-        30: LOG_WARNING_VISIBLE,
-        40: LOG_ERROR_VISIBLE,
-        50: LOG_CRITICAL_VISIBLE,
-    }
+        rect = event.rect()
+        offset_x = self.horizontalScrollBar().value()
+        offset_y = self.verticalScrollBar().value()
+        doc_layout = self.document().documentLayout()
+        block = self.cursorForPosition(rect.topLeft()).block()
+        if block.previous().isValid():
+            block = block.previous()
 
-    def __init__(self, log, parent):
-        super().__init__(parent)
-
-        type_flag, level_n = self._get_log_info(log)
-        icon_label = LogIconFrame(
-            self, log["type"], level_n, log.get("is_validation_error"))
-        message_label = LogItemMessage(log["msg"].rstrip(), self)
-
-        main_layout = QtWidgets.QHBoxLayout(self)
-        main_layout.setContentsMargins(0, 0, 0, 0)
-        main_layout.setSpacing(8)
-        main_layout.addWidget(icon_label, 0)
-        main_layout.addWidget(message_label, 1)
-
-        self._type_flag = type_flag
-        self._plugin_id = log["plugin_id"]
-        self._log_type_filtered = False
-        self._plugin_filtered = False
-
-    @property
-    def type_flag(self):
-        return self._type_flag
-
-    @property
-    def plugin_id(self):
-        return self._plugin_id
-
-    def _get_log_info(self, log):
-        log_type = log["type"]
-        if log_type == "error":
-            return ERROR_VISIBLE, None
-
-        if log_type != "record":
-            return INFO_VISIBLE, None
-
-        level_n = log["levelno"]
-        if level_n < 10:
-            level_n = 10
-        elif level_n % 10 != 0:
-            level_n -= (level_n % 10) + 10
-
-        flag = self.log_level_to_flag.get(level_n, LOG_CRITICAL_VISIBLE)
-        return flag, level_n
-
-    def _update_visibility(self):
-        self.setVisible(
-            not self._log_type_filtered
-            and not self._plugin_filtered
+        painter = QtGui.QPainter(self.viewport())
+        painter.setRenderHints(
+            QtGui.QPainter.Antialiasing
+            | QtGui.QPainter.SmoothPixmapTransform
         )
+        painter.setPen(QtCore.Qt.NoPen)
+        icon_x = int(self.document().documentMargin()) + 1 - offset_x
+        icon_size = self._icon_size - 2
+        while block.isValid():
+            top = int(doc_layout.blockBoundingRect(block).top()) - offset_y
+            if top > rect.bottom():
+                break
+            log_idx = block.userState()
+            if log_idx >= 0:
+                self._paint_log_icon(
+                    painter,
+                    QtCore.QRect(icon_x, top + 1, icon_size, icon_size),
+                    self._log_wraps[log_idx].log,
+                )
+            block = block.next()
+        painter.end()
 
-    def set_log_type_filtered(self, filtered):
-        if filtered is self._log_type_filtered:
+    def _paint_log_icon(
+        self, painter: QtGui.QPainter, rect: QtCore.QRect, log: ReportLog
+    ) -> None:
+        if log.type == "error":
+            if log.is_validation_error:
+                error_icon = self.get_validation_error_icon()
+            else:
+                error_icon = self.get_error_icon()
+            scaled_error_icon = error_icon.scaled(
+                rect.size(),
+                QtCore.Qt.KeepAspectRatio,
+                QtCore.Qt.SmoothTransformation
+            )
+            painter.drawPixmap(rect, scaled_error_icon)
             return
-        self._log_type_filtered = filtered
-        self._update_visibility()
 
-    def set_plugin_filtered(self, filtered):
-        if filtered is self._plugin_filtered:
-            return
-        self._plugin_filtered = filtered
-        self._update_visibility()
-
-
-class LogsWithIconsView(QtWidgets.QWidget):
-    """Show logs in a grid with 2 columns.
-
-    First column is for icon second is for message.
-
-    Todos:
-        Add filtering by type (exception, debug, info, etc.).
-    """
-
-    def __init__(self, logs, parent):
-        super().__init__(parent)
-        self.setAttribute(QtCore.Qt.WA_TranslucentBackground)
-
-        logs_layout = QtWidgets.QVBoxLayout(self)
-        logs_layout.setContentsMargins(0, 0, 0, 0)
-        logs_layout.setSpacing(4)
-
-        widgets_by_flag = collections.defaultdict(list)
-        widgets_by_plugins_id = collections.defaultdict(list)
-
-        for log in logs:
-            widget = LogItemWidget(log, self)
-            widgets_by_flag[widget.type_flag].append(widget)
-            widgets_by_plugins_id[widget.plugin_id].append(widget)
-            logs_layout.addWidget(widget, 0)
-
-        self._widgets_by_flag = widgets_by_flag
-        self._widgets_by_plugins_id = widgets_by_plugins_id
-
-        self._visibility_by_flags = {
-            LOG_DEBUG_VISIBLE: True,
-            LOG_INFO_VISIBLE: True,
-            LOG_WARNING_VISIBLE: True,
-            LOG_ERROR_VISIBLE: True,
-            LOG_CRITICAL_VISIBLE: True,
-            ERROR_VISIBLE: True,
-            INFO_VISIBLE: True,
-        }
-        self._flags_filter = sum(self._visibility_by_flags.keys())
-        self._plugin_ids_filter = None
-
-    def _update_flags_filtering(self):
-        for flag in (
-            LOG_DEBUG_VISIBLE,
-            LOG_INFO_VISIBLE,
-            LOG_WARNING_VISIBLE,
-            LOG_ERROR_VISIBLE,
-            LOG_CRITICAL_VISIBLE,
-            ERROR_VISIBLE,
-            INFO_VISIBLE,
-        ):
-            visible = (self._flags_filter & flag) != 0
-            if visible is not self._visibility_by_flags[flag]:
-                self._visibility_by_flags[flag] = visible
-                for widget in self._widgets_by_flag[flag]:
-                    widget.set_log_type_filtered(not visible)
-
-    def _update_plugin_filtering(self):
-        if self._plugin_ids_filter is None:
-            for widgets in self._widgets_by_plugins_id.values():
-                for widget in widgets:
-                    widget.set_plugin_filtered(False)
-
+        if log.type == "record":
+            _, level_n = _get_log_info(log)
+            color = self.level_to_color.get(level_n)
         else:
-            for plugin_id, widgets in self._widgets_by_plugins_id.items():
-                filtered = plugin_id not in self._plugin_ids_filter
-                for widget in widgets:
-                    widget.set_plugin_filtered(filtered)
-
-    def set_log_filters(self, visibility_filter, plugin_ids):
-        if self._flags_filter != visibility_filter:
-            self._flags_filter = visibility_filter
-            self._update_flags_filtering()
-
-        if self._plugin_ids_filter != plugin_ids:
-            if plugin_ids is not None:
-                plugin_ids = set(plugin_ids)
-            self._plugin_ids_filter = plugin_ids
-            self._update_plugin_filtering()
-
-
-class InstanceLogsWidget(QtWidgets.QWidget):
-    """Widget showing logs of one publish instance.
-
-    Args:
-        instance (_InstanceItem): Item of instance used as data source.
-        parent (QtWidgets.QWidget): Parent widget.
-    """
-
-    def __init__(self, instance, parent):
-        super().__init__(parent)
-
-        self.setAttribute(QtCore.Qt.WA_TranslucentBackground)
-
-        label_widget = QtWidgets.QLabel(instance.label, self)
-        label_widget.setObjectName("PublishInstanceLogsLabel")
-        label_widget.setWordWrap(True)
-        logs_grid = LogsWithIconsView(instance.logs, self)
-
-        layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(label_widget, 0)
-        layout.addWidget(logs_grid, 0)
-
-        self._logs_grid = logs_grid
-
-    def set_log_filters(self, visibility_filter, plugin_ids):
-        """Change logs filter.
-
-        Args:
-            visibility_filter (int): Number contained of flags for each log
-                type and level.
-            plugin_ids (Iterable[str]): Plugin ids to which are logs filtered.
-        """
-
-        self._logs_grid.set_log_filters(visibility_filter, plugin_ids)
+            color = QtGui.QColor(255, 255, 255)
+        painter.setBrush(color)
+        painter.drawEllipse(rect)
 
 
 class InstancesLogsView(QtWidgets.QFrame):
@@ -1365,7 +1244,8 @@ class InstancesLogsView(QtWidgets.QFrame):
 
     def __init__(self, parent):
         super().__init__(parent)
-        self.setObjectName("InstancesLogsView")
+
+        self.setAttribute(QtCore.Qt.WA_TranslucentBackground)
 
         scroll_area = QtWidgets.QScrollArea(self)
         scroll_area.setWidgetResizable(True)
@@ -1377,24 +1257,21 @@ class InstancesLogsView(QtWidgets.QFrame):
             scrollbar_bg.setAttribute(QtCore.Qt.WA_TranslucentBackground)
 
         content_wrap_widget = QtWidgets.QWidget(scroll_area)
-        content_wrap_widget.setAttribute(QtCore.Qt.WA_TranslucentBackground)
         content_wrap_widget.setMinimumWidth(80)
+        content_wrap_widget.setObjectName("InstancesLogsView")
 
-        content_widget = QtWidgets.QWidget(content_wrap_widget)
-        content_widget.setAttribute(QtCore.Qt.WA_TranslucentBackground)
-
-        content_layout = QtWidgets.QVBoxLayout(content_widget)
-        content_layout.setContentsMargins(8, 8, 8, 8)
-        content_layout.setSpacing(15)
+        logs_text = LogsTextView(content_wrap_widget)
 
         scroll_area.setWidget(content_wrap_widget)
 
         content_wrap_layout = QtWidgets.QVBoxLayout(content_wrap_widget)
-        content_wrap_layout.setContentsMargins(0, 0, 0, 0)
-        content_wrap_layout.addWidget(content_widget, 0)
+        content_wrap_layout.setSpacing(6)
+        content_wrap_layout.setContentsMargins(8, 8, 8, 8)
+        content_wrap_layout.addWidget(logs_text, 0)
         content_wrap_layout.addStretch(1)
 
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(scroll_area, 1)
 
@@ -1407,17 +1284,13 @@ class InstancesLogsView(QtWidgets.QFrame):
             | INFO_VISIBLE
         )
 
-        self._content_widget = content_widget
-        self._content_layout = content_layout
+        self._logs_text = logs_text
 
-        self._instances_order = []
-        self._instances_by_id = {}
-        self._views_by_instance_id = {}
-        self._is_showed = False
-        self._clear_needed = False
-        self._update_needed = False
-        self._instance_ids_filter = []
-        self._plugin_ids_filter = None
+        self._instance_logs: list[tuple[str, str, list[ReportLogWrap]]] = []
+        self._is_showed: bool = False
+        self._update_needed: bool = False
+        self._instance_ids_filter: set[str] = set()
+        self._plugin_ids_filter: set[str] = set()
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -1432,92 +1305,104 @@ class InstancesLogsView(QtWidgets.QFrame):
         super().closeEvent(event)
         self._is_showed = False
 
-    def _update_instances(self):
-        if not self._is_showed:
-            return
-
-        if self._clear_needed:
-            self._clear_widgets()
-            self._clear_needed = False
-
-        if not self._update_needed:
-            return
-        self._update_needed = False
-
-        instance_ids = self._instance_ids_filter
-        to_hide = set()
-        if not instance_ids:
-            instance_ids = self._instances_by_id
-        else:
-            to_hide = set(self._instances_by_id) - set(instance_ids)
-
-        for instance_id in instance_ids:
-            widget = self._views_by_instance_id.get(instance_id)
-            if widget is None:
-                instance = self._instances_by_id[instance_id]
-                widget = InstanceLogsWidget(instance, self._content_widget)
-                self._views_by_instance_id[instance_id] = widget
-                self._content_layout.addWidget(widget, 0)
-
-            widget.setVisible(True)
-            widget.set_log_filters(
-                self._visible_filters, self._plugin_ids_filter
-            )
-
-        for instance_id in to_hide:
-            widget = self._views_by_instance_id.get(instance_id)
-            if widget is not None:
-                widget.setVisible(False)
-
-    def _clear_widgets(self):
-        """Remove all widgets from layout and from cache."""
-
-        while self._content_layout.count():
-            item = self._content_layout.takeAt(0)
-            widget = item.widget()
-            if widget:
-                widget.setVisible(False)
-                widget.deleteLater()
-        self._views_by_instance_id = {}
-
-    def update_instances(self, instances):
+    def update_report(self, report: PublishReport):
         """Update publish instance from report.
 
         Args:
-            instances (list[_InstanceItem]): Instance data from report.
-        """
+            report (PublishReport): Instance data from report.
 
-        self._instances_order = [
-            instance.id for instance in instances
+        """
+        instances_h = [
+            _SortHelper(i)
+            for i in report.instances_by_id.values()
         ]
-        self._instances_by_id = {
-            instance.id: instance
+        instances_h.sort()
+        instances = [i.instance for i in instances_h]
+
+        logs_by_instance_id = collections.defaultdict(list)
+        for plugin_id, instance_id, log in report.iter_logs():
+            logs_by_instance_id[instance_id].append(
+                ReportLogWrap(
+                    log=log,
+                    instance_id=instance_id,
+                    plugin_id=plugin_id,
+                )
+            )
+
+        instance_logs: list[tuple[str, str, list[ReportLogWrap]]] = [
+            (
+                instance.id,
+                instance.label,
+                logs_by_instance_id[instance.id]
+            )
             for instance in instances
-        }
-        self._instance_ids_filter = []
-        self._plugin_ids_filter = None
-        self._clear_needed = True
-        self._update_needed = True
+        ]
+        instance_logs.insert(
+            0,
+            (
+                CONTEXT_ID,
+                report.context.label,
+                logs_by_instance_id[CONTEXT_ID]
+            )
+        )
+
+        self._instance_logs = instance_logs
+        self._update_needed: bool = True
+        self._instance_ids_filter: set[str] = set()
+        self._plugin_ids_filter: set[str] = set()
         self._update_instances()
 
-    def set_instances_filter(self, instance_ids=None):
+    def set_instances_filter(self, instance_ids: set[str]) -> None:
         """Set instance filter.
 
         Args:
-            instance_ids (Optional[list[str]]): List of instances to keep
-                visible. Pass empty list to hide all items.
+            instance_ids (set[str] | None): Set of instance ids to keep
+                visible. Pass empty set to hide all items.
         """
+        if self._instance_ids_filter == instance_ids:
+            return
 
         self._instance_ids_filter = instance_ids
         self._update_needed = True
         self._update_instances()
 
-    def set_plugins_filter(self, plugin_ids=None):
+    def set_plugins_filter(self, plugin_ids: set[str]) -> None:
         if self._plugin_ids_filter == plugin_ids:
             return
         self._plugin_ids_filter = plugin_ids
         self._update_needed = True
         self._update_instances()
+
+    def _update_instances(self) -> None:
+        if not self._is_showed or not self._update_needed:
+            return
+
+        self._update_needed = False
+        instance_logs: list[tuple[str, list[ReportLogWrap]]] = []
+        for instance_id, instance_label, log_wraps in self._instance_logs:
+            if (
+                self._instance_ids_filter
+                and instance_id not in self._instance_ids_filter
+            ):
+                continue
+            instance_logs.append((
+                instance_label,
+                [
+                    log_wrap
+                    for log_wrap in log_wraps
+                    if self._is_log_visible(log_wrap)
+                ]
+            ))
+        self._logs_text.set_logs(instance_logs)
+
+    def _is_log_visible(self, log_wrap: ReportLogWrap) -> bool:
+        if (
+            self._plugin_ids_filter
+            and log_wrap.plugin_id not in self._plugin_ids_filter
+        ):
+            return False
+        type_flag, _ = _get_log_info(log_wrap.log)
+        return (self._visible_filters & type_flag) != 0
 
 
 class ErrorDetailWidget(QtWidgets.QWidget):
@@ -1534,6 +1419,7 @@ class ErrorDetailWidget(QtWidgets.QWidget):
         line_r_widget = SeparatorWidget(1, parent=error_detail_top)
 
         error_detail_top_l = QtWidgets.QHBoxLayout(error_detail_top)
+        error_detail_top_l.setSpacing(6)
         error_detail_top_l.setContentsMargins(0, 0, 10, 0)
         error_detail_top_l.addWidget(line_l_widget, 1)
         error_detail_top_l.addWidget(error_detail_expand_btn, 0)
@@ -1547,6 +1433,7 @@ class ErrorDetailWidget(QtWidgets.QWidget):
         )
 
         main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.setSpacing(6)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.addWidget(error_detail_top, 0)
         main_layout.addWidget(error_detail_input, 0)
@@ -1682,6 +1569,7 @@ class PublishFailWidget(QtWidgets.QWidget):
         inputs_layout.addWidget(error_details_widget, 1)
 
         main_layout = QtWidgets.QHBoxLayout(self)
+        main_layout.setSpacing(6)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.addWidget(inputs_widget, 1)
 
@@ -1691,13 +1579,21 @@ class PublishFailWidget(QtWidgets.QWidget):
     def set_error_item(self, error_item):
         detail = ""
         description = ""
+        description_is_markdown = True
         if error_item:
             description = error_item.description or description
             detail = error_item.detail or detail
+            description_is_markdown = error_item.description_is_markdown
 
         self._error_details_widget.set_detail(detail)
 
-        if commonmark:
+        if not description_is_markdown:
+            self._error_description_input.setCurrentCharFormat(
+                QtGui.QTextCharFormat()
+            )
+            self._error_description_input.setPlainText(description)
+
+        elif commonmark:
             self._error_description_input.setHtml(
                 commonmark.commonmark(description)
             )
@@ -1784,6 +1680,7 @@ class ReportsWidget(QtWidgets.QWidget):
 
         # Layout pages
         pages_layout = QtWidgets.QHBoxLayout(pages_widget)
+        pages_layout.setSpacing(6)
         pages_layout.setContentsMargins(0, 0, 0, 0)
         pages_layout.addWidget(crash_widget, 1)
         pages_layout.addWidget(logs_view, 1)
@@ -1797,6 +1694,7 @@ class ReportsWidget(QtWidgets.QWidget):
         details_layout.addWidget(pages_widget, 1)
 
         content_layout = QtWidgets.QHBoxLayout(self)
+        content_layout.setSpacing(6)
         content_layout.setContentsMargins(0, 0, 0, 0)
         content_layout.addWidget(views_widget, 0)
         content_layout.addWidget(details_widget, 1)
@@ -1818,46 +1716,19 @@ class ReportsWidget(QtWidgets.QWidget):
 
         self._controller: AbstractPublisherFrontend = controller
 
-        self._publish_errors_by_id = {}
-
-    def _get_instance_items(self):
-        report = self._controller.get_publish_report()
-        context_label = report["context"]["label"] or CONTEXT_LABEL
-        instances_by_id = report["instances"]
-        plugins_info = report["plugins_data"]
-        logs_by_instance_id = collections.defaultdict(list)
-        for plugin_info in plugins_info:
-            plugin_id = plugin_info["id"]
-            for instance_info in plugin_info["instances_data"]:
-                instance_id = instance_info["id"] or CONTEXT_ID
-                for log in instance_info["logs"]:
-                    log["plugin_id"] = plugin_id
-                logs_by_instance_id[instance_id].extend(instance_info["logs"])
-
-        context_item = _InstanceItem.create_context_item(
-            context_label, logs_by_instance_id[CONTEXT_ID])
-        instance_items = [
-            _InstanceItem.from_report(
-                instance_id, instance, logs_by_instance_id[instance_id]
-            )
-            for instance_id, instance in instances_by_id.items()
-            if instance["exists"]
-        ]
-        instance_items.sort()
-        instance_items.insert(0, context_item)
-        return instance_items
+        self._publish_errors_by_id: dict[str, UIPublishErrorReport] = {}
 
     def update_data(self):
         has_validation_error = self._controller.publish_has_validation_errors()
         has_finished = self._controller.publish_has_finished()
         has_crashed = self._controller.publish_has_crashed()
-        error_info = None
+        fail_info: UIFailInfo | None = None
         if has_crashed:
-            error_info = self._controller.get_publish_error_info()
+            fail_info = self._controller.get_publish_fail_info()
 
         publish_error_mode = False
-        if error_info is not None:
-            publish_error_mode = not error_info.is_unknown_error
+        if fail_info is not None:
+            publish_error_mode = fail_info.is_publish_error
         elif has_validation_error:
             publish_error_mode = True
 
@@ -1877,21 +1748,22 @@ class ReportsWidget(QtWidgets.QWidget):
         self._crash_widget.setVisible(not logs_visible)
 
         # Instance view & logs update
-        instance_items = self._get_instance_items()
-        self._instances_view.update_instances(instance_items)
-        self._logs_view.update_instances(instance_items)
+        report = self._controller.get_publish_report()
+        self._instances_view.set_report(report)
+        self._logs_view.update_report(report)
 
         # Publish errors
-        publish_errors_report = self._controller.get_publish_errors_report()
-        grouped_error_items = publish_errors_report.group_items_by_title()
+        publish_errors_reports: list[UIPublishErrorReport] = (
+            self._controller.get_publish_errors_reports()
+        )
 
         publish_errors_by_id = {
-            title_item["id"]: title_item
-            for title_item in grouped_error_items
+            title_item.id: title_item
+            for title_item in publish_errors_reports
         }
 
         self._publish_errors_by_id = publish_errors_by_id
-        self._publish_error_view.set_errors(grouped_error_items)
+        self._publish_error_view.set_errors(publish_errors_reports)
 
     def _on_instance_selection(self):
         instance_ids = self._instances_view.get_selected_instance_ids()
@@ -1907,10 +1779,10 @@ class ReportsWidget(QtWidgets.QWidget):
             return
 
         self._logs_view.set_instances_filter(instance_ids)
-        self._logs_view.set_plugins_filter([error_info["plugin_id"]])
+        self._logs_view.set_plugins_filter({error_info.plugin_id})
 
         match_error_item = None
-        for error_item in error_info["error_items"]:
+        for error_item in error_info.error_items:
             instance_id = error_item.instance_id or CONTEXT_ID
             if instance_id in instance_ids:
                 match_error_item = error_item
@@ -1948,6 +1820,7 @@ class ReportPageWidget(QtWidgets.QFrame):
         publish_instances_widget = ReportsWidget(controller, self)
 
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(header_label, 0)
         layout.addWidget(publish_instances_widget, 0)

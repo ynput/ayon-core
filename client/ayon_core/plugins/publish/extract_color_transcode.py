@@ -8,9 +8,10 @@ from ayon_core.pipeline import (
     publish,
     get_temp_dir
 )
-from ayon_core.lib import (
-    is_oiio_supported,
-)
+from ayon_core.pipeline.publish.lib import get_default_reviewable_layers
+from ayon_core.pipeline.colorspace import get_representation_ocio_config_path
+from ayon_core.lib import is_oiio_supported
+
 from ayon_core.lib.transcoding import (
     MissingRGBAChannelsError,
     oiio_color_convert,
@@ -29,7 +30,7 @@ class ExtractOIIOTranscode(publish.Extractor):
 
     Target colorspace is selected by profiles in the Settings, based on:
     - host names
-    - product types
+    - product base types
     - product names
     - task types
     - task names
@@ -62,13 +63,17 @@ class ExtractOIIOTranscode(publish.Extractor):
     optional = True
 
     # Supported extensions
-    supported_exts = {"exr", "jpg", "jpeg", "png", "dpx"}
+    supported_exts = {"exr", "jpg", "jpeg", "png", "dpx", "tif", "tiff"}
 
     # Configurable by Settings
     profiles = None
     options = None
 
     def process(self, instance):
+        if instance.data.get("farm"):
+            self.log.debug("Should be processed on farm, skipping.")
+            return
+
         if not self.profiles:
             self.log.debug("No profiles present for color transcode")
             return
@@ -99,7 +104,8 @@ class ExtractOIIOTranscode(publish.Extractor):
             # Backward compatibility
             instance.data.get("colorspaceView")
         )
-
+        project_settings = instance.context.data["project_settings"]
+        review_layers = get_default_reviewable_layers(project_settings)
         for idx, repre in enumerate(list(repres)):
             self.log.debug("repre ({}): `{}`".format(idx + 1, repre["name"]))
             if not self._repre_is_valid(repre, profile):
@@ -109,12 +115,33 @@ class ExtractOIIOTranscode(publish.Extractor):
             added_review = False
 
             colorspace_data = repre["colorspaceData"]
-            source_colorspace = colorspace_data["colorspace"]
+
+            config_path = get_representation_ocio_config_path(
+                repre,
+                anatomy=instance.context.data["anatomy"],
+                logger=self.log
+            )
+            if not config_path:
+                self.log.debug(
+                    "Skipping OIIO Color Transcode because no OCIO config"
+                    " path found on representation."
+                )
+                continue
+
+            # Source is either display + view pair or colorspace
             source_display = colorspace_data.get("display")
             source_view = colorspace_data.get("view")
-            config_path = colorspace_data.get("config", {}).get("path")
-            if not config_path or not os.path.exists(config_path):
-                self.log.warning("Config file doesn't exist, skipping")
+            source_colorspace = colorspace_data.get("colorspace")
+            if source_display and source_view:
+                source_colorspace = None
+            elif source_colorspace:
+                source_display = source_view = None
+            else:
+                self.log.warning(
+                    "Skipping OIIO Color Transcode because the"
+                    " representation has neither colorspace nor"
+                    " display and view in its colorspace data."
+                )
                 continue
 
             # Get representation files to convert
@@ -160,15 +187,20 @@ class ExtractOIIOTranscode(publish.Extractor):
                     target_view = display_view["view"] or scene_view
                     target_display = display_view["display"] or scene_display
 
-                # both could be already collected by DCC,
-                # but could be overwritten when transcoding
-                if target_view:
-                    new_repre["colorspaceData"]["view"] = target_view
-                if target_display:
-                    new_repre["colorspaceData"]["display"] = target_display
+                # Colorspace data of the new representation describe only
+                #   the target, keys copied from the source representation
+                #   must not be kept
+                new_colorspace_data = new_repre["colorspaceData"]
                 if target_colorspace:
-                    new_repre["colorspaceData"]["colorspace"] = \
-                        target_colorspace
+                    new_colorspace_data["colorspace"] = target_colorspace
+                    new_colorspace_data.pop("display", None)
+                    new_colorspace_data.pop("view", None)
+                else:
+                    new_colorspace_data["display"] = target_display
+                    new_colorspace_data["view"] = target_view
+                    # Display/view describe the pixels, the colorspace
+                    #   copied from the source does not
+                    new_colorspace_data.pop("colorspace", None)
 
                 additional_command_args = (output_def["oiiotool_args"]
                                            ["additional_command_args"])
@@ -218,7 +250,8 @@ class ExtractOIIOTranscode(publish.Extractor):
                             frames=frames,
                             frame_padding=frame_padding,
                             parallel_frames=parallel_frames,
-                            logger=self.log
+                            review_layers=review_layers,
+                            logger=self.log,
                         )
                     except MissingRGBAChannelsError as exc:
                         missing_rgba_review_channels = True
@@ -279,6 +312,21 @@ class ExtractOIIOTranscode(publish.Extractor):
             tags = repre.get("tags") or []
             if "delete" in tags and "thumbnail" not in tags:
                 instance.data["representations"].remove(repre)
+
+            # In case instance is not flagged for reviewable workflow
+            # by `review` family we have to add it so it can be processed
+            # by ExtractReview plugin
+            if (
+                added_review
+                and "review" not in instance.data["families"]
+            ):
+                # TODO: Preferably we do not mess with families
+                #  at this point in processing, but ExtractReview
+                #  currently requires it. And this is the only way
+                #  to have a representation with `review` tag
+                #  actually getting picked up for non-review
+                #  families.
+                instance.data["families"].append("review")
 
         instance.data["representations"].extend(new_representations)
 
@@ -359,8 +407,8 @@ class ExtractOIIOTranscode(publish.Extractor):
         task_name = task_data.get("name")
         task_type = task_data.get("type")
         filtering_criteria = {
-            "hosts": host_name,
-            "product_types": product_base_type,
+            "host_names": host_name,
+            "product_base_types": product_base_type,
             "product_names": product_name,
             "task_names": task_name,
             "task_types": task_type,
@@ -375,8 +423,8 @@ class ExtractOIIOTranscode(publish.Extractor):
             self.log.debug(
                 "Skipped instance. None of profiles in presets are for"
                 f" Host name: \"{host_name}\""
-                f" | Product types: \"{product_base_type}\""
-                f" | Product names: \"{product_name}\""
+                f" | Product base type: \"{product_base_type}\""
+                f" | Product name: \"{product_name}\""
                 f" | Task name \"{task_name}\""
                 f" | Task type \"{task_type}\""
             )

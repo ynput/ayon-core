@@ -1,6 +1,8 @@
-from qtpy import QtWidgets, QtCore
+from __future__ import annotations
 
-from ayon_core.tools.publisher.abstract import AbstractPublisherFrontend
+import typing
+
+from qtpy import QtWidgets, QtCore
 
 from .widgets import (
     StopBtn,
@@ -9,6 +11,12 @@ from .widgets import (
     PublishBtn,
     PublishReportBtn,
 )
+
+if typing.TYPE_CHECKING:
+    from ayon_core.tools.publisher.abstract import (
+        AbstractPublisherFrontend,
+        UIFailInfo,
+    )
 
 
 class PublishFrame(QtWidgets.QWidget):
@@ -76,6 +84,7 @@ class PublishFrame(QtWidgets.QWidget):
             QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter
         )
         instance_plugin_layout = QtWidgets.QHBoxLayout(instance_plugin_widget)
+        instance_plugin_layout.setSpacing(6)
         instance_plugin_layout.setContentsMargins(0, 0, 0, 0)
         instance_plugin_layout.addWidget(instance_label, 1)
         instance_plugin_layout.addWidget(plugin_label, 1)
@@ -116,12 +125,17 @@ class PublishFrame(QtWidgets.QWidget):
         validate_btn = ValidateBtn(footer_widget)
         publish_btn = PublishBtn(footer_widget)
 
+        stop_btn.setEnabled(False)
+        validate_btn.setEnabled(False)
+        publish_btn.setEnabled(False)
+
         report_btn.add_action("Go to details", "go_to_report")
         report_btn.add_action("Copy report", "copy_report")
         report_btn.add_action("Export report", "export_report")
 
         # Footer on info frame layout
         footer_layout = QtWidgets.QHBoxLayout(footer_widget)
+        footer_layout.setSpacing(6)
         footer_layout.setContentsMargins(0, 0, 0, 0)
         footer_layout.addWidget(report_btn, 0)
         footer_layout.addWidget(shrunk_main_label, 1)
@@ -132,12 +146,14 @@ class PublishFrame(QtWidgets.QWidget):
 
         # Info frame content
         content_layout = QtWidgets.QVBoxLayout(content_frame)
+        content_layout.setContentsMargins(9, 9, 9, 9)
         content_layout.setSpacing(5)
 
         content_layout.addWidget(top_content_widget)
         content_layout.addWidget(footer_widget)
 
         main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.setSpacing(6)
         main_layout.setContentsMargins(borders, 0, borders, borders)
         main_layout.addWidget(content_frame)
 
@@ -171,7 +187,7 @@ class PublishFrame(QtWidgets.QWidget):
             "publish.process.started", self._on_publish_start
         )
         controller.register_event_callback(
-            "publish.has_validated.changed", self._on_publish_validated_change
+            "publish.has_validated", self._on_publish_validated
         )
         controller.register_event_callback(
             "publish.process.stopped", self._on_publish_stop
@@ -328,7 +344,7 @@ class PublishFrame(QtWidgets.QWidget):
             self._controller.get_publish_max_progress()
         )
 
-    def _on_publish_start(self):
+    def _on_publish_start(self, event):
         if self._last_plugin_label:
             self._plugin_label.setText(self._last_plugin_label)
 
@@ -337,7 +353,10 @@ class PublishFrame(QtWidgets.QWidget):
 
         self._set_success_property(3)
         self._set_progress_visibility(True)
-        self._set_main_label("Publishing...")
+        if event["stop_after_validation"]:
+            self._set_main_label("Validating...")
+        else:
+            self._set_main_label("Publishing...")
         self._message_label_top.setText("")
 
         self._reset_btn.setEnabled(False)
@@ -347,9 +366,8 @@ class PublishFrame(QtWidgets.QWidget):
 
         self.set_shrunk_state(False)
 
-    def _on_publish_validated_change(self, event):
-        if event["value"]:
-            self._validate_btn.setEnabled(False)
+    def _on_publish_validated(self):
+        self._validate_btn.setEnabled(False)
 
     def _on_instance_change(self, event):
         """Change instance label when instance is going to be processed."""
@@ -397,7 +415,7 @@ class PublishFrame(QtWidgets.QWidget):
 
     def _set_stopped(self):
         main_label = "Publish paused"
-        if self._controller.publish_has_validated:
+        if self._controller.publish_has_validated():
             main_label += " - Validation passed"
 
         self._set_main_label(main_label)
@@ -411,11 +429,13 @@ class PublishFrame(QtWidgets.QWidget):
         """Show error message to artist on publish crash."""
 
         self._set_main_label("Error happened")
-        error_info = self._controller.get_publish_error_info()
+        fail_info: UIFailInfo | None = (
+            self._controller.get_publish_fail_info()
+        )
 
         error_message = "Unknown error happened"
-        if error_info is not None:
-            error_message = error_info.message
+        if fail_info is not None:
+            error_message = fail_info.message
 
         self._message_label_top.setText(error_message)
 
@@ -484,7 +504,7 @@ class PublishFrame(QtWidgets.QWidget):
             self.details_page_requested.emit()
 
     def _on_reset_clicked(self):
-        self._controller.reset()
+        self._controller.reset(force=True)
 
     def _on_stop_clicked(self):
         self._controller.stop_publish()

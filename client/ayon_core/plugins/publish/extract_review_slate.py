@@ -15,7 +15,7 @@ from ayon_core.lib import (
     get_ffmpeg_format_args,
 )
 from ayon_core.pipeline import publish
-from ayon_core.pipeline.publish import KnownPublishError
+from ayon_core.pipeline.publish import PublishError
 
 
 class ExtractReviewSlate(publish.Extractor):
@@ -41,11 +41,7 @@ class ExtractReviewSlate(publish.Extractor):
         # get slates frame from upstream
         slates_data = inst_data.get("slateFrames")
         if not slates_data:
-            # make it backward compatible and open for slates generator
-            # premium plugin
-            slates_data = {
-                "*": inst_data["slateFrame"]
-            }
+            return
 
         self.log.debug("_ slates_data: {}".format(pformat(slates_data)))
 
@@ -94,9 +90,9 @@ class ExtractReviewSlate(publish.Extractor):
 
             # Raise exception of any stream didn't define input resolution
             if input_width is None:
-                raise KnownPublishError(
-                    "FFprobe couldn't read resolution from input file: \"{}\""
-                    .format(input_path)
+                raise PublishError(
+                    "FFprobe couldn't read resolution from input file:"
+                    f" \"{input_path}\""
                 )
 
             (
@@ -319,6 +315,9 @@ class ExtractReviewSlate(publish.Extractor):
                 "-i", input_path,
             )
             concat_args.extend(fmap)
+            # Use metadata of the source instead of the slate which is
+            #   the first input
+            concat_args.extend(["-map_metadata", "1"])
             if offset_timecode:
                 concat_args.extend(["-timecode", offset_timecode])
             # NOTE: Added because of OP Atom demuxers
@@ -597,6 +596,7 @@ class ExtractReviewSlate(publish.Extractor):
 
     def _get_format_codec_args(self, repre):
         """Detect possible codec arguments from representation."""
+        format_args = []
         codec_args = []
 
         # Get one filename of representation files
@@ -615,7 +615,7 @@ class ExtractReviewSlate(publish.Extractor):
                 "Could not get codec data from input.",
                 exc_info=True
             )
-            return codec_args
+            return format_args, codec_args
 
         source_ffmpeg_cmd = repre.get("ffmpeg_cmd")
         format_args = get_ffmpeg_format_args(ffprobe_data, source_ffmpeg_cmd)

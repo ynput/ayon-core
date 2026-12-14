@@ -1,6 +1,6 @@
 import ayon_api
 
-from ayon_core.addon import AddonsManager
+from ayon_core.addon import get_addons_manager
 
 NOT_SET = object()
 
@@ -84,7 +84,10 @@ class SiteSyncModel:
         for repre_entity in repre_entities:
             repre_output = output[repre_entity["id"]]
             result = sitesync_addon.get_progress_for_repre(
-                repre_entity, active_site, remote_site
+                project_name,
+                repre_entity,
+                active_site,
+                remote_site,
             )
             repre_output["active_site"] = result[active_site]
             repre_output["remote_site"] = result[remote_site]
@@ -132,7 +135,7 @@ class SiteSyncModel:
     def _cache_sitesync_addon(self):
         if self._sitesync_addon is not NOT_SET:
             return self._sitesync_addon
-        manager = AddonsManager()
+        manager = get_addons_manager()
         sitesync_addon = manager.get("sitesync")
         sync_enabled = sitesync_addon is not None and sitesync_addon.enabled
         self._sitesync_addon = sitesync_addon

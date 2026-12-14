@@ -1,14 +1,18 @@
-import qtawesome
+from __future__ import annotations
+
 from qtpy import QtWidgets, QtCore
 
 from ayon_core.tools.utils import (
-    SquareButton,
-    RefreshButton,
     ProjectsCombobox,
     FoldersWidget,
     TasksWidget,
 )
 from ayon_core.tools.utils.folders_widget import FoldersFiltersWidget
+from ayon_core.ui.components import (
+    AYButton,
+    AYHBoxLayout,
+    AYVBoxLayout,
+)
 
 from .workfiles_page import WorkfilesPage
 
@@ -27,11 +31,17 @@ class LauncherFoldersWidget(FoldersWidget):
 
 
 class LauncherTasksWidget(TasksWidget):
+    """Tasks widget that remembers the last selected task name.
+
+    A folder without that task shows no selection, but the next folder
+    that has a task with that name selects it again.
+    """
     focused_in = QtCore.Signal()
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._tasks_view.installEventFilter(self)
+        self._last_selected_task_name: str | None = None
 
     def deselect(self):
         sel_model = self._tasks_view.selectionModel()
@@ -42,6 +52,21 @@ class LauncherTasksWidget(TasksWidget):
             self.focused_in.emit()
         return False
 
+    def _on_tasks_model_refresh(self) -> None:
+        # The view selects a neighbour row when the selected row is removed
+        task_name = self._last_selected_task_name
+        if task_name is not None and not self.set_selected_task(task_name):
+            self._tasks_view.clearSelection()
+        super()._on_tasks_model_refresh()
+
+    def _on_selection_change(self) -> None:
+        super()._on_selection_change()
+        if self._tasks_model.is_refreshing:
+            return
+        task_name = self.get_selected_task_name()
+        if task_name is not None:
+            self._last_selected_task_name = task_name
+
 
 class HierarchyPage(QtWidgets.QWidget):
     def __init__(self, controller, parent):
@@ -50,16 +75,21 @@ class HierarchyPage(QtWidgets.QWidget):
         # Header
         header_widget = QtWidgets.QWidget(self)
 
-        btn_back_icon = qtawesome.icon("fa.angle-left", color="white")
-        btn_back = SquareButton(header_widget)
-        btn_back.setIcon(btn_back_icon)
+        btn_back = AYButton(
+            icon="arrow_back",
+            variant=AYButton.Variants.Surface,
+            parent=header_widget,
+        )
 
         projects_combobox = ProjectsCombobox(controller, header_widget)
 
-        refresh_btn = RefreshButton(header_widget)
+        refresh_btn = AYButton(
+            icon="sync",
+            variant=AYButton.Variants.Surface,
+            parent=header_widget,
+        )
 
-        header_layout = QtWidgets.QHBoxLayout(header_widget)
-        header_layout.setContentsMargins(0, 0, 0, 0)
+        header_layout = AYHBoxLayout(header_widget, margin=0, spacing=4)
         header_layout.addWidget(btn_back, 0)
         header_layout.addWidget(projects_combobox, 1)
         header_layout.addWidget(refresh_btn, 0)
@@ -77,12 +107,19 @@ class HierarchyPage(QtWidgets.QWidget):
         filters_widget = FoldersFiltersWidget(self)
 
         # - Folders widget
-        folders_widget = LauncherFoldersWidget(controller, content_body)
+        folders_widget = LauncherFoldersWidget(
+            controller,
+            content_body
+        )
         folders_widget.set_header_visible(True)
-        folders_widget.set_deselectable(True)
+        folders_widget.set_status_column_visible(True)
 
         # - Tasks widget
-        tasks_widget = LauncherTasksWidget(controller, content_body)
+        tasks_widget = LauncherTasksWidget(
+            controller,
+            content_body
+        )
+        tasks_widget.set_status_column_visible(True)
 
         # - Third page - Workfiles
         workfiles_page = WorkfilesPage(controller, content_body)
@@ -91,11 +128,10 @@ class HierarchyPage(QtWidgets.QWidget):
         content_body.addWidget(tasks_widget)
         content_body.addWidget(workfiles_page)
         content_body.setStretchFactor(0, 120)
-        content_body.setStretchFactor(1, 85)
+        content_body.setStretchFactor(1, 110)
         content_body.setStretchFactor(2, 220)
 
-        main_layout = QtWidgets.QVBoxLayout(self)
-        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout = AYVBoxLayout(self, margin=0, spacing=4)
         main_layout.addWidget(header_widget, 0)
         main_layout.addWidget(filters_widget, 0)
         main_layout.addWidget(content_body, 1)
@@ -108,6 +144,11 @@ class HierarchyPage(QtWidgets.QWidget):
         )
         folders_widget.focused_in.connect(self._on_folders_focus)
         tasks_widget.focused_in.connect(self._on_tasks_focus)
+        tasks_widget.refreshed.connect(self._on_tasks_refreshed)
+        controller.register_event_callback(
+            "selection.project.changed",
+            self._on_project_selection_change,
+        )
 
         self._is_visible = False
         self._controller = controller
@@ -119,10 +160,17 @@ class HierarchyPage(QtWidgets.QWidget):
         self._tasks_widget = tasks_widget
         self._workfiles_page = workfiles_page
 
-        self._project_name = None
-
         # Post init
         projects_combobox.set_listen_to_selection_change(self._is_visible)
+
+    def set_folders_loading_delay(self, delay: int) -> None:
+        """Delay before loading placeholder shows in folders.
+
+        Args:
+            delay (int): Delay in milliseconds.
+
+        """
+        self._folders_widget.set_loading_delay(delay)
 
     def set_page_visible(self, visible, project_name=None):
         if self._is_visible == visible:
@@ -131,7 +179,6 @@ class HierarchyPage(QtWidgets.QWidget):
         self._projects_combobox.set_listen_to_selection_change(visible)
         if visible and project_name:
             self._projects_combobox.set_selection(project_name)
-        self._project_name = project_name
 
     def refresh(self):
         self._folders_widget.refresh()
@@ -146,17 +193,23 @@ class HierarchyPage(QtWidgets.QWidget):
         self._controller.set_selected_project(None)
 
     def _on_refresh_clicked(self):
-        self._controller.refresh()
+        self._controller.refresh(force=True)
 
     def _on_filter_text_changed(self, text):
         self._folders_widget.set_name_filter(text)
 
+    def _on_project_selection_change(self, event) -> None:
+        self._on_my_tasks_checkbox_state_changed(
+            self._filters_widget.is_my_tasks_checked()
+        )
+
     def _on_my_tasks_checkbox_state_changed(self, enabled: bool) -> None:
         folder_ids = None
         task_ids = None
-        if enabled:
+        project_name = self._controller.get_selected_project_name()
+        if enabled and project_name:
             entity_ids = self._controller.get_my_tasks_entity_ids(
-                self._project_name
+                project_name
             )
             folder_ids = entity_ids["folder_ids"]
             task_ids = entity_ids["task_ids"]
@@ -169,3 +222,8 @@ class HierarchyPage(QtWidgets.QWidget):
 
     def _on_tasks_focus(self):
         self._workfiles_page.deselect()
+
+    def _on_tasks_refreshed(self):
+        self._workfiles_page.set_folder_has_tasks(
+            self._tasks_widget.has_content
+        )

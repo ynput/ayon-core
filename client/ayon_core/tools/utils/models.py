@@ -1,10 +1,10 @@
 import re
-import logging
 
-import qtpy
 from qtpy import QtCore
 
-log = logging.getLogger(__name__)
+from ayon_core.lib import Logger
+
+log = Logger.get_logger(__name__)
 
 
 class TreeModel(QtCore.QAbstractItemModel):
@@ -62,11 +62,7 @@ class TreeModel(QtCore.QAbstractItemModel):
                 key = self.Columns[column]
                 item[key] = value
 
-                # passing `list()` for PyQt5 (see PYSIDE-462)
-                if qtpy.API in ("pyqt4", "pyside"):
-                    self.dataChanged.emit(index, index)
-                else:
-                    self.dataChanged.emit(index, index, [role])
+                self.dataChanged.emit(index, index, [role])
 
                 # must return true if successful
                 return True
@@ -208,18 +204,19 @@ class RecursiveSortFilterProxyModel(QtCore.QSortFilterProxyModel):
     def filterAcceptsRow(self, row, parent_index):
         if hasattr(self, "filterRegExp"):
             regex = self.filterRegExp()
+            pattern = regex.pattern()
+            # Qt 5 keeps the text of 'setFilterFixedString' unescaped
+            if regex.patternSyntax() == QtCore.QRegExp.FixedString:
+                pattern = re.escape(pattern)
         else:
-            regex = self.filterRegularExpression()
+            pattern = self.filterRegularExpression().pattern()
 
-        pattern = regex.pattern()
         if pattern:
             model = self.sourceModel()
             source_index = model.index(
                 row, self.filterKeyColumn(), parent_index
             )
             if source_index.isValid():
-                pattern = regex.pattern()
-
                 # Check current index itself
                 value = model.data(source_index, self.filterRole())
                 matched = bool(re.search(pattern, value, re.IGNORECASE))
