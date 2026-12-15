@@ -757,6 +757,10 @@ PixmapButton:disabled {
     border: none;
     background: transparent;
 }
+/* Same background as the logs search field next to it */
+LogLevelsComboBox {
+    background: {color:publisher:bg-inputs};
+}
 #PublishLogMatches {
     font-family: "Noto Sans Mono";
     background: {color:publisher:tab-bg};
