@@ -834,6 +834,7 @@ def test_default_loader_action_loads_whole_selection(load_context_factory):
     assert plugin.batches == [3]
     assert plugin.options == [{"count": 4}] * 3
 
+
 class OperationHost(FakeHost):
     def __init__(self, records=None):
         super().__init__(records)
