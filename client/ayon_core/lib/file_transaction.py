@@ -6,6 +6,7 @@ import logging
 import errno
 import platform
 import shutil
+import uuid
 from concurrent.futures import ThreadPoolExecutor, Future
 from typing import Any
 
@@ -13,6 +14,8 @@ from ayon_core.lib import create_hard_link
 
 import speedcopy
 import speedcopy.version
+
+from .log import Logger
 
 _IS_MACOS = platform.system().lower() == "darwin"
 
@@ -86,7 +89,7 @@ class FileTransaction:
         allow_queue_replacements: bool = False,
     ) -> None:
         if log is None:
-            log = logging.getLogger("FileTransaction")
+            log = Logger.get_logger("FileTransaction")
 
         self.log: logging.Logger = log
 
@@ -166,7 +169,9 @@ class FileTransaction:
             return
 
         # Backup original file
-        backup = dst + ".bak"
+        # - unique name so a stale backup left by a previous transaction
+        #   (e.g. still opened by a viewer) does not block the rename
+        backup = f"{dst}.{uuid.uuid4().hex[:8]}.bak"
         self._backup_to_original[backup] = dst
         self.log.debug(f"Backup existing file: {dst} -> {backup}")
         os.rename(dst, backup)
@@ -182,14 +187,14 @@ class FileTransaction:
 
         self._create_folder_for_file(dst)
 
+        # Track before transfer so rollback removes a partially written file
+        self._transferred.append(dst)
         if opts["mode"] == self.MODE_COPY:
             self.log.debug(f"Copying file ... {src} -> {dst}")
             copyfile(src, dst)
         elif opts["mode"] == self.MODE_HARDLINK:
             self.log.debug(f"Hardlinking file ... {src} -> {dst}")
             create_hard_link(src, dst)
-
-        self._transferred.append(dst)
 
     def finalize(self) -> None:
         # Delete any backed up files
@@ -206,6 +211,8 @@ class FileTransaction:
         last_exc = None
         # Rollback any transferred files
         for path in self._transferred:
+            if not os.path.exists(path):
+                continue
             try:
                 os.remove(path)
             except OSError as exc:
@@ -218,7 +225,7 @@ class FileTransaction:
         # Rollback the backups
         for backup, original in self._backup_to_original.items():
             try:
-                os.rename(backup, original)
+                os.replace(backup, original)
             except OSError as exc:
                 last_exc = exc
                 errors += 1
@@ -272,7 +279,7 @@ def wait_for_future_errors(
     fail. We log all exceptions but re-raise the last exception only.
     """
     if logger is None:
-        logger = logging.getLogger(__name__)
+        logger = Logger.get_logger(__name__)
 
     for future in concurrent.futures.as_completed(futures):
         exception = future.exception()

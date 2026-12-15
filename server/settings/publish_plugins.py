@@ -193,6 +193,10 @@ def usd_contribution_layer_types():
     ]
 
 
+def usd_default_contribution_layer_types():
+    return ["asset", "shot"]
+
+
 class ContributionLayersModel(BaseSettingsModel):
     _layout = "compact"
     name: str = SettingsField(
@@ -204,7 +208,7 @@ class ContributionLayersModel(BaseSettingsModel):
         # because lists are mutable. However, the frontend can't interpret
         # the callable. It will fail to apply it as the default. Specifying
         # this default directly did not show any ill side effects.
-        default=["asset", "shot"],
+        default_factory=usd_default_contribution_layer_types,
         title="Scope",
         min_items=1,
         enum_resolver=usd_contribution_layer_types)
@@ -314,6 +318,7 @@ class CollectUSDLayerContributionsProfileModel(BaseSettingsModel):
 class CollectUSDLayerContributionsModel(BaseSettingsModel):
     enabled: bool = SettingsField(True, title="Enabled")
     contribution_layers: list[ContributionLayersModel] = SettingsField(
+        default_factory=list,
         title="Department Layer Orders",
         description=(
             "Available department layers and their order.\n\n"
@@ -754,6 +759,7 @@ class AyonEntityURIModel(BaseSettingsModel):
 
 class ExtractUSDLayerContributionModel(AyonEntityURIModel):
     enforce_default_prim: bool = SettingsField(
+        False,
         title="Always set default prim to folder name.",
         description=(
             "When enabled ignore any default prim specified on older "
@@ -1293,8 +1299,10 @@ class ExtractReviewFFmpegModel(BaseSettingsModel):
         default_factory=list,
         title="Input arguments",
         description=(
-            "FFmpeg arguments placed before the input file, e.g."
-            " `-apply_trc gamma22` to convert linear EXR input."
+            "FFmpeg arguments placed before the input file. Some"
+            " arguments change colors (e.g. `-apply_trc gamma22`), but"
+            " color conversion is best done in *Extract OIIO Transcode*"
+            " so the output's colorspace data stays accurate."
         ),
     )
     output: list[str] = SettingsField(
@@ -1945,6 +1953,7 @@ class PublishPuginsModel(BaseSettingsModel):
         title="Collect Hierarchy"
     )
     CollectVersionTags: CollectVersionTagsModel = SettingsField(
+        default_factory=CollectVersionTagsModel,
         title="Collect Version Tags",
         description="Let artists pick version tags in the publisher.",
     )
@@ -2103,6 +2112,7 @@ DEFAULT_PUBLISH_VALUES = {
             "harmony",
             "hiero",
             "houdini",
+            "max",
             "maya",
             "nuke",
             "photoshop",
@@ -2254,6 +2264,7 @@ DEFAULT_PUBLISH_VALUES = {
                 "host_names": [
                     "aftereffects",
                     "blender",
+                    "flame",
                     "houdini",
                     "maya",
                     "nuke",
@@ -2270,19 +2281,16 @@ DEFAULT_PUBLISH_VALUES = {
     "ValidateOutdatedContainers": {
         "plugin_state_profiles": [
             {
-                # Default host names are based on original
-                #   filter of ValidateContainer pyblish plugin
-                "host_names": [
-                    "maya",
-                    "houdini",
-                    "nuke",
-                    "harmony",
-                    "photoshop",
-                    "aftereffects",
-                    "fusion",
-                    "silhouette",
-                ],
+                # Empty host names match all hosts. The plugin disables itself
+                #   for hosts that do not implement `ILoadHost`.
+                "host_names": [],
                 "enabled": True,
+                "optional": True,
+                "active": True
+            },
+            {
+                "host_names": ["unreal"],
+                "enabled": False,
                 "optional": True,
                 "active": True
             }
@@ -2405,9 +2413,7 @@ DEFAULT_PUBLISH_VALUES = {
                         "ffmpeg_args": {
                             "video_filters": [],
                             "audio_filters": [],
-                            "input": [
-                                "-apply_trc gamma22"
-                            ],
+                            "input": [],
                             "output": [
                                 "-pix_fmt yuv420p",
                                 "-crf 18",
@@ -2508,9 +2514,7 @@ DEFAULT_PUBLISH_VALUES = {
                         "ffmpeg_args": {
                             "video_filters": [],
                             "audio_filters": [],
-                            "input": [
-                                "-apply_trc gamma22"
-                            ],
+                            "input": [],
                             "output": [
                                 "-pix_fmt yuv420p",
                                 "-crf 18",

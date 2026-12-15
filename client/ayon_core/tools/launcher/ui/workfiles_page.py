@@ -7,6 +7,7 @@ from typing import Optional
 import ayon_api
 from qtpy import QtCore, QtWidgets, QtGui
 
+from ayon_core.lib import MaterialSymbolsIcon
 from ayon_core.lib.icon_definitions import (
     AYONUrlIcon,
     UrlIcon,
@@ -18,7 +19,12 @@ from ayon_core.tools.utils.delegates import (
     file_size_to_string,
 )
 from ayon_core.tools.launcher.abstract import AbstractLauncherFrontEnd
-from ayon_core.ui.components import AYContainer, AYMenu, AYTreeView
+from ayon_core.ui.components import (
+    AYContainer,
+    AYLabel,
+    AYMenu,
+    AYTreeView,
+)
 from ayon_core.ui.components.task_queue import AsyncTask, get_task_queue
 from ayon_core.ui.components.tree_view import TreeViewItemDelegate
 from ayon_core.ui.components.user_avatars import (
@@ -36,6 +42,9 @@ HOST_NAME_ROLE = QtCore.Qt.UserRole + 4
 FILE_SIZE_ROLE = QtCore.Qt.UserRole + 5
 UPDATED_BY_ROLE = QtCore.Qt.UserRole + 6
 UPDATED_BY_LABEL_ROLE = QtCore.Qt.UserRole + 7
+DESCRIPTION_ROLE = QtCore.Qt.UserRole + 8
+
+DESCRIPTION_ICON_SIZE = 16
 
 
 class WorkfilesModel(QtGui.QStandardItemModel):
@@ -74,6 +83,9 @@ class WorkfilesModel(QtGui.QStandardItemModel):
         self._selected_project_name = None
         self._selected_folder_id = None
         self._selected_task_id = None
+        # 'None' while tasks of the selected folder are loading
+        self._folder_has_tasks: Optional[bool] = None
+        self._empty_message: Optional[str] = None
 
         # Cache
         self._transparent_icon = None
@@ -92,6 +104,28 @@ class WorkfilesModel(QtGui.QStandardItemModel):
             bool: True if workfiles are being fetched.
         """
         return self._is_loading
+
+    def get_empty_message(self) -> Optional[str]:
+        """Message to show when there are no workfiles to list.
+
+        Returns:
+            Optional[str]: What to select, or why there is nothing to list.
+                'None' when workfiles are listed.
+        """
+        return self._empty_message
+
+    def set_folder_has_tasks(self, has_tasks: bool) -> None:
+        """Tasks of the selected folder were loaded.
+
+        Without a selected task the model asks to select one, or tells
+            that the folder has none.
+
+        Args:
+            has_tasks (bool): Selected folder has at least one task.
+        """
+        self._folder_has_tasks = has_tasks
+        if not self._selected_task_id:
+            self.refresh()
 
     def refresh(self, clear: bool = False) -> None:
         """Refresh workfiles of current selection.
@@ -162,8 +196,10 @@ class WorkfilesModel(QtGui.QStandardItemModel):
         if refresh_id != self._refresh_id:
             return
         # 'None' means fetching failed
-        workfile_items, user_items_by_name = result or ([], {})
-        self._fill(workfile_items, user_items_by_name)
+        if result is None:
+            self._fill([], {}, "Failed to load workfiles")
+        else:
+            self._fill(*result)
         self._set_loading(False)
 
     def _clear(self) -> None:
@@ -172,7 +208,12 @@ class WorkfilesModel(QtGui.QStandardItemModel):
         self._host_items_by_name = {}
         self._items_by_host_name = collections.defaultdict(list)
 
-    def _fill(self, workfile_items: list, user_items_by_name: dict) -> None:
+    def _fill(
+        self,
+        workfile_items: list,
+        user_items_by_name: dict,
+        empty_message: Optional[str] = None,
+    ) -> None:
         self._group_host_names = set(
             self._controller.get_grouped_host_names()
         )
@@ -186,6 +227,7 @@ class WorkfilesModel(QtGui.QStandardItemModel):
             host_name = workfile_item.host_name
             updated_by = workfile_item.updated_by
             updated_by_label = updated_by
+            description = workfile_item.description
             user_item = user_items_by_name.get(updated_by)
             if user_item is not None and user_item.full_name:
                 updated_by_label = user_item.full_name
@@ -197,6 +239,9 @@ class WorkfilesModel(QtGui.QStandardItemModel):
             item.setData(workfile_item.file_size, FILE_SIZE_ROLE)
             item.setData(updated_by, UPDATED_BY_ROLE)
             item.setData(updated_by_label, UPDATED_BY_LABEL_ROLE)
+            item.setData(description, DESCRIPTION_ROLE)
+            if description:
+                item.setData(description, QtCore.Qt.ToolTipRole)
             item.setData(0, ITEM_TYPE_ROLE)
             item.setColumnCount(self.columnCount())
             flags = QtCore.Qt.NoItemFlags
@@ -229,17 +274,11 @@ class WorkfilesModel(QtGui.QStandardItemModel):
             else:
                 new_items.extend(items)
 
-        if not new_items:
-            title = "< No workfiles >"
-            if not self._selected_project_name:
-                title = "< Select a project >"
-            elif not self._selected_folder_id:
-                title = "< Select a folder >"
-            elif not self._selected_task_id:
-                title = "< Select a task >"
-            item = QtGui.QStandardItem(title)
-            item.setFlags(QtCore.Qt.NoItemFlags)
-            new_items = [item]
+        if new_items:
+            empty_message = None
+        elif empty_message is None:
+            empty_message = self._get_empty_message()
+        self._empty_message = empty_message
 
         root_item.appendRows(new_items)
 
@@ -247,6 +286,19 @@ class WorkfilesModel(QtGui.QStandardItemModel):
         self._items_by_host_name = items_by_host_name
 
         self.refreshed.emit()
+
+    def _get_empty_message(self) -> Optional[str]:
+        if not self._selected_project_name:
+            return "Select a project"
+        if not self._selected_folder_id:
+            return "Select a folder to see its tasks"
+        if self._selected_task_id:
+            return "No workfiles"
+        if self._folder_has_tasks is None:
+            return None
+        if self._folder_has_tasks:
+            return "Select a task to see its workfiles"
+        return "This folder has no tasks"
 
     def set_group_by_host_name(
         self,
@@ -304,6 +356,7 @@ class WorkfilesModel(QtGui.QStandardItemModel):
             FILE_SIZE_ROLE,
             UPDATED_BY_ROLE,
             UPDATED_BY_LABEL_ROLE,
+            DESCRIPTION_ROLE,
         }:
             if index.column() != 0:
                 index = index.sibling(index.row(), 0)
@@ -330,12 +383,14 @@ class WorkfilesModel(QtGui.QStandardItemModel):
         self._selected_project_name = event["project_name"]
         self._selected_folder_id = None
         self._selected_task_id = None
+        self._folder_has_tasks = None
         self.refresh(clear=True)
 
     def _on_selection_folder_changed(self, event) -> None:
         self._selected_project_name = event["project_name"]
         self._selected_folder_id = event["folder_id"]
         self._selected_task_id = None
+        self._folder_has_tasks = None
         self.refresh(clear=True)
 
     def _on_selection_task_changed(self, event) -> None:
@@ -429,7 +484,8 @@ class WorkfileSortFilterProxy(QtCore.QSortFilterProxyModel):
 class WorkfilesDelegate(TreeViewItemDelegate):
     """Unified delegate for the workfiles tree view.
 
-    Column 0: workfile name with middle-elide.
+    Column 0: workfile name with middle-elide, and a chat icon on the
+        right when the workfile has a description.
     Column 1: pretty-printed timestamp with the avatar of the user who
         made the last change.
     Column 2: file size in human-readable format.
@@ -452,6 +508,9 @@ class WorkfilesDelegate(TreeViewItemDelegate):
     ) -> None:
         super().__init__(parent=parent, style_model=style_model)
         self._avatar_cache = avatar_cache
+        self._description_icon = get_qt_icon(
+            MaterialSymbolsIcon(name="chat")
+        )
 
     def initStyleOption(self, option, index):
         super().initStyleOption(option, index)
@@ -482,6 +541,29 @@ class WorkfilesDelegate(TreeViewItemDelegate):
             if file_size is not None:
                 text = file_size_to_string(file_size)
             option.text = text
+
+    @staticmethod
+    def _show_description_icon(index) -> bool:
+        description = index.data(DESCRIPTION_ROLE)
+        return index.column() == 0 and bool(description)
+
+    def paint(self, painter, option, index):
+        super().paint(painter, option, index)
+        if self._show_description_icon(index):
+            self._paint_description_icon(painter, option)
+
+    def _get_reserved_right_width(self, option, index) -> int:
+        if self._show_description_icon(index):
+            return DESCRIPTION_ICON_SIZE + 6  # padding
+        return 0
+
+    def _paint_description_icon(self, painter, option) -> None:
+        icon_rect = QtCore.QRect(
+            0, 0, DESCRIPTION_ICON_SIZE, DESCRIPTION_ICON_SIZE
+        )
+        icon_rect.moveCenter(option.rect.center())
+        icon_rect.moveRight(option.rect.right() - 4)
+        self._description_icon.paint(painter, icon_rect)
 
 
 class WorkfilesPage(AYContainer):
@@ -524,6 +606,32 @@ class WorkfilesPage(AYContainer):
         )
         workfiles_view.setItemDelegate(workfiles_delegate)
 
+        # Empty state in the middle of the view, like in the web frontend
+        viewport = workfiles_view.viewport()
+        empty_icon = AYLabel(
+            icon="home_repair_service",
+            icon_size=32,
+            icon_color=get_ayon_style().model.palette().get(
+                "--md-sys-color-outline-dark", ""
+            ),
+            parent=viewport,
+        )
+        empty_icon.setAlignment(QtCore.Qt.AlignCenter)
+        empty_label = AYLabel(dim=True, flexible=True, parent=viewport)
+        empty_label.setAlignment(QtCore.Qt.AlignCenter)
+        empty_label.setWordWrap(True)
+        empty_layout = QtWidgets.QVBoxLayout(viewport)
+        empty_layout.setSizeConstraint(QtWidgets.QLayout.SetNoConstraint)
+        empty_layout.setContentsMargins(16, 16, 16, 16)
+        empty_layout.setSpacing(12)
+        empty_layout.addStretch(1)
+        empty_layout.addWidget(empty_icon)
+        empty_layout.addWidget(empty_label)
+        empty_layout.addStretch(1)
+        for widget in (empty_icon, empty_label):
+            widget.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents)
+            widget.setVisible(False)
+
         self.add_widget(workfiles_view, stretch=1)
 
         resize_timer = QtCore.QTimer()
@@ -532,6 +640,8 @@ class WorkfilesPage(AYContainer):
             self._on_selection_changed
         )
         workfiles_model.refreshed.connect(self._update_indentation)
+        workfiles_model.refreshed.connect(self._update_empty_state)
+        workfiles_model.loading_changed.connect(self._update_empty_state)
         workfiles_view.customContextMenuRequested.connect(
             self._on_custom_menu_request
         )
@@ -542,6 +652,8 @@ class WorkfilesPage(AYContainer):
         self._workfiles_delegate = workfiles_delegate
         self._workfiles_model = workfiles_model
         self._workfiles_proxy = workfiles_proxy
+        self._empty_icon = empty_icon
+        self._empty_label = empty_label
         self._resize_timer = resize_timer
         self._resize_counter = 0
         self._indentation = indentation
@@ -553,6 +665,9 @@ class WorkfilesPage(AYContainer):
 
     def refresh(self) -> None:
         self._workfiles_model.refresh()
+
+    def set_folder_has_tasks(self, has_tasks: bool) -> None:
+        self._workfiles_model.set_folder_has_tasks(has_tasks)
 
     def deselect(self):
         sel_model = self._workfiles_view.selectionModel()
@@ -609,6 +724,14 @@ class WorkfilesPage(AYContainer):
         for index in selected.indexes():
             workfile_id = index.data(WORKFILE_ID_ROLE)
         self._controller.set_selected_workfile(workfile_id)
+
+    def _update_empty_state(self) -> None:
+        message = None
+        if not self._workfiles_model.is_loading():
+            message = self._workfiles_model.get_empty_message()
+        self._empty_icon.setVisible(bool(message))
+        self._empty_label.setVisible(bool(message))
+        self._empty_label.setText(message or "")
 
     def _update_indentation(self) -> None:
         indentation = 0

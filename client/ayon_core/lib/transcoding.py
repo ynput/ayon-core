@@ -23,6 +23,7 @@ from .vendor_bin_utils import (
     get_oiio_tool_args,
     is_oiio_supported,
 )
+from .log import Logger
 
 # Max length of string that is supported by ffmpeg
 MAX_FFMPEG_STRING_LEN = 8196
@@ -240,7 +241,7 @@ def convert_value_by_type_name(value_type, value, logger=None):
     In some cases value types have custom python class.
     """
     if logger is None:
-        logger = logging.getLogger(__name__)
+        logger = Logger.get_logger(__name__)
 
     # Simple types
     if value_type == "string":
@@ -341,7 +342,7 @@ def parse_oiio_xml_output(xml_string, logger=None):
         xml_string = xml_string.replace(match, new_value)
 
     if logger is None:
-        logger = logging.getLogger("OIIO-xml-parse")
+        logger = Logger.get_logger("OIIO-xml-parse")
 
     tree = xml.etree.ElementTree.fromstring(xml_string)
     attribs = {}
@@ -749,7 +750,7 @@ def convert_input_paths_for_ffmpeg(
             Currently, only ".exr" extension is supported.
     """
     if logger is None:
-        logger = logging.getLogger(__name__)
+        logger = Logger.get_logger(__name__)
 
     first_input_path = input_paths[0]
     ext = os.path.splitext(first_input_path)[1].lower()
@@ -804,11 +805,18 @@ def convert_input_paths_for_ffmpeg(
         if isinstance(input_item, clique.Collection):
             frames = input_item.format("{ranges}")
             oiio_cmd.extend([
-                "--framepadding", str(input_item.padding),
                 "--frames", frames,
                 "--parallel-frames"
             ])
-            input_item: str = input_item.format("{head}#{tail}")
+            # Use printf-style token ('%04d' or '%d' for unpadded frames)
+            if input_item.padding != 0:
+                input_item: str = input_item.format("{head}{padding}{tail}")
+            else:
+                head = input_item.format("{head}")
+                tail = input_item.format("{tail}")
+                padding_l = len(str(min(input_item.indexes)))
+                padding = f"%{padding_l:0>2}d"
+                input_item = f"{head}{padding}{tail}"
         elif not isinstance(input_item, str):
             raise TypeError(
                 f"Input is not a string or Collection: {input_item}"
@@ -846,7 +854,7 @@ def get_ffprobe_data(path_to_file, logger=None):
         logger (logging.Logger): injected logger, if empty new is created
     """
     if not logger:
-        logger = logging.getLogger(__name__)
+        logger = Logger.get_logger(__name__)
     logger.debug(
         "Getting information about input \"{}\".".format(path_to_file)
     )
@@ -1095,7 +1103,7 @@ def get_ffmpeg_codec_args(ffprobe_data, source_ffmpeg_cmd=None, logger=None):
         source_ffmpeg_cmd(str): Command that created input if available.
     """
     if logger is None:
-        logger = logging.getLogger(__name__)
+        logger = Logger.get_logger(__name__)
 
     video_stream = None
     no_audio_stream = None
@@ -1567,7 +1575,8 @@ def oiio_color_convert(
             (must follow format of 'input_path', eg. single file or
              sequence in 'file.FRAMESTART-FRAMEEND#.ext', `output.1-3#.tif`)
         config_path (str): path to OCIO config file
-        source_colorspace (str): ocio valid color space of source files
+        source_colorspace (Optional[str]): ocio valid color space of source
+            files. Required unless source_display and source_view are set.
         source_display (str, optional): name for source display-referred
             reference space (ocio valid). If provided, source_view must also be
             provided, and source_colorspace will be ignored
@@ -1597,7 +1606,7 @@ def oiio_color_convert(
 
     """
     if logger is None:
-        logger = logging.getLogger(__name__)
+        logger = Logger.get_logger(__name__)
 
     # Get oiioinfo only from first image, otherwise file can't be found
     first_input_path = input_path

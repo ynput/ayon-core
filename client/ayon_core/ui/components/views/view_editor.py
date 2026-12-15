@@ -14,7 +14,6 @@ user accepts.  The :class:`AYViewSelector` is responsible for invoking
 
 from __future__ import annotations
 
-import logging
 from enum import IntEnum
 
 from qtpy.QtCore import Qt
@@ -25,6 +24,8 @@ from qtpy.QtWidgets import (
     QWidget,
     QHBoxLayout,
 )
+
+from ayon_core.lib import Logger
 
 from ...style_types import get_ayon_style
 from ..buttons import AYButton
@@ -37,7 +38,7 @@ from ..line_edit import AYLineEdit
 from ..user_image import AYUserImage
 from .data_models import Scope, View, Visibility
 
-log = logging.getLogger(__name__)
+log = Logger.get_logger(__name__)
 
 # Access level constants
 ACCESS_LEVELS = {
@@ -89,9 +90,9 @@ class AYViewEditor(QDialog):
         super().__init__(parent)
         self.setStyle(get_ayon_style())
         self.setWindowTitle(
-            "Edit View"
+            "Edit view"
             if self._dialog_mode == AYViewEditor.Mode.EDIT
-            else "Create New View"
+            else "Create new view"
         )
         self.setModal(True)
         self.setContentsMargins(0, 0, 0, 0)
@@ -146,7 +147,7 @@ class AYViewEditor(QDialog):
         ]
         if self._allow_studio_scope:
             scope_items.append(
-                {"text": "All Projects", "short_text": "All Projects"}
+                {"text": "All projects", "short_text": "All projects"}
             )
         self._scope_combo.update_items(scope_items)
         static_layout.add_widget(AYLabel("Scope"))

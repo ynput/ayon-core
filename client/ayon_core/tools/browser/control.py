@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-import logging
 import typing
 from typing import Any
 
 import ayon_api
 
-from ayon_core.lib import NestedCacheItem
+from ayon_core.lib import NestedCacheItem, Logger
 from ayon_core.lib.events import QueuedEventSystem
 from ayon_core.pipeline import Anatomy, get_current_context
 from ayon_core.host import AbstractHost
@@ -66,7 +65,7 @@ class BrowserController(AbstractBrowserController):
     @property
     def log(self):
         if self._log is None:
-            self._log = logging.getLogger(self.__class__.__name__)
+            self._log = Logger.get_logger(self.__class__.__name__)
         return self._log
 
     # ---------------------------------
@@ -112,6 +111,7 @@ class BrowserController(AbstractBrowserController):
         self._products_model.reset()
         self._hierarchy_model.reset()
         self._thumbnails_model.reset()
+        self._activities_model.reset()
         self._loader_actions_model.reset()
         self._projects_model.reset()
         self._users_model.reset()
@@ -270,6 +270,7 @@ class BrowserController(AbstractBrowserController):
         data: dict[str, Any] | None,
         options: dict[str, Any],
         form_values: dict[str, Any],
+        alternative_identifier: str | None,
     ):
         self._loader_actions_model.trigger_action_item(
             identifier=identifier,
@@ -279,6 +280,7 @@ class BrowserController(AbstractBrowserController):
             data=data,
             options=options,
             form_values=form_values,
+            alternative_identifier=alternative_identifier,
         )
 
     def set_selected_project(self, project_name):

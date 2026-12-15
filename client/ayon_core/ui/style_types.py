@@ -19,19 +19,20 @@ from __future__ import annotations
 
 import copy
 import json
-import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from qtpy.QtGui import QColor, QFont, QPalette
-from qtpy.QtWidgets import QWidget
+from qtpy.QtWidgets import QApplication, QWidget
+
+from ayon_core.lib import Logger
 
 from .drawers._utils import style_font
 
 if TYPE_CHECKING:
     from .style import AYONStyle
 
-log = logging.getLogger(__name__)
+log = Logger.get_logger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -76,21 +77,19 @@ class StyleDict(dict):
         self,
         *args: Any,
         _context: Any = None,
-        deepcopy: bool = True,
         **kwargs: Any,
     ) -> None:
-        if deepcopy:
-            args = copy.deepcopy(args)
-            kwargs = copy.deepcopy(kwargs)
         super().__init__(*args, **kwargs)
         # store as attribute on the instance — not as a dict key
         object.__setattr__(self, "_context", _context)
-        # convert nested dicts to StyleDicts with the same context
+        # copy nested dicts as StyleDicts with the same context and lists
+        #   so changes do not leak into the source (e.g. the style cache)
         for k, v in self.items():
-            super().__setitem__(
-                k,
-                StyleDict(v, _context=_context) if isinstance(v, dict) else v,
-            )
+            if isinstance(v, dict):
+                v = StyleDict(v, _context=_context)
+            elif isinstance(v, list):
+                v = list(v)
+            super().__setitem__(k, v)
 
     def set_context(self, _context: Any) -> None:
         """Bind a new context object for ``@attr`` resolution.
@@ -519,6 +518,11 @@ def get_ayon_style() -> AYONStyle:
     The ``AYONStyle`` class is imported lazily on the first call to avoid
     a circular import at module load time.
 
+    The style is parented to the ``QApplication`` so it outlives the
+    widgets using it. Widgets with a stylesheet keep a raw pointer to it,
+    and on exit PySide deletes all objects owned by Python in random
+    order. Deleting the style before those widgets crashes Qt.
+
     Returns:
         The singleton ``AYONStyle`` instance.
     """
@@ -528,6 +532,9 @@ def get_ayon_style() -> AYONStyle:
     from .style import AYONStyle
 
     instance = AYONStyle()
+    app = QApplication.instance()
+    if app is not None:
+        instance.setParent(app)
     _LocalContext.ayon_style_instance = instance
     return instance
 

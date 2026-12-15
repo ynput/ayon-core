@@ -13,12 +13,15 @@ from ayon_core.ui.components import (
 )
 from ayon_core.ui.components.tab_bar import AYTabBar
 
+from .actions_widgets import WorkfileActionsRow
+
 
 class SidePanelWidget(AYContainer):
     """Details about selected workfile and activity of its task.
 
-    The activity is a second tab so the panel does not take more space.
-    It shows the selected task, or the folder until a task is selected.
+    The activity is a tab next to the details, so the panel does not take
+    more space. It shows the selected task, or the folder until a task is
+    selected.
 
     Todos:
         At this moment only shows created and modified date of file
@@ -42,8 +45,37 @@ class SidePanelWidget(AYContainer):
             layout_margin=6,
             layout_spacing=4,
         )
+        # Line below the tabs goes from side to side, the content has the
+        #   side margins instead
+        side_margin = 6
+        self._layout.setContentsMargins(0, 6, 0, 6)
 
-        tabs = AYTabBar(["Details", "Activity"], parent=self)
+        # Quick actions for the selection, above the tabs so they are
+        #   available with the details and the activity
+        # - the row always takes its space, the buttons fade in and out
+        actions_row = WorkfileActionsRow(controller, self)
+        # The row places its buttons in its whole rect, the margins are
+        #   around it
+        actions_wrapper = AYContainer(
+            layout=AYContainer.Layout.VBox,
+            variant=AYContainer.Variants.High,
+            parent=self,
+        )
+        actions_wrapper._layout.setContentsMargins(
+            side_margin, 0, side_margin, 0
+        )
+        actions_wrapper.add_widget(actions_row)
+        self.add_widget(actions_wrapper)
+
+        # Tabs are laid out as on the frontend, but details are shown first
+        tabs = AYTabBar(
+            side_margin=side_margin,
+            variant=AYContainer.Variants.High,
+            parent=self,
+        )
+        tabs.add_tab("Activity", icon="forum", icon_only=True)
+        tabs.add_stretch()
+        details_index = tabs.add_tab("Details")
         self.add_widget(tabs)
 
         details_page = AYContainer(
@@ -51,26 +83,26 @@ class SidePanelWidget(AYContainer):
             variant=AYContainer.Variants.High,
             layout_spacing=4,
         )
-        activity_page = AYContainer(
-            layout=AYContainer.Layout.VBox,
-            variant=AYContainer.Variants.High,
-            layout_spacing=6,
-        )
-        activity_context_label = AYLabel(
-            "", dim=True, rel_text_size=-1, icon_size=14
-        )
         # Darker than the panel so comment cards stand out from it
         activity_widget = ActivityWidget(
             controller, variant=AYContainer.Variants.Low, layout_margin=6
         )
-        activity_page.add_widget(activity_context_label)
-        activity_page.add_widget(activity_widget, stretch=1)
 
         pages = QtWidgets.QStackedWidget(self)
+        pages.addWidget(activity_widget)
         pages.addWidget(details_page)
-        pages.addWidget(activity_page)
         tabs.current_changed.connect(pages.setCurrentIndex)
-        self.add_widget(pages, stretch=1)
+        tabs.set_current(details_index)
+        pages_wrapper = AYContainer(
+            layout=AYContainer.Layout.VBox,
+            variant=AYContainer.Variants.High,
+            parent=self,
+        )
+        pages_wrapper._layout.setContentsMargins(
+            side_margin, 0, side_margin, 0
+        )
+        pages_wrapper.add_widget(pages)
+        self.add_widget(pages_wrapper, stretch=1)
 
         # ── Details section ─────────────────────────────────────────
         details_form = AYContainer(
@@ -98,7 +130,7 @@ class SidePanelWidget(AYContainer):
 
         # ── Note/Comment section reused for both ────────────
         self._note_label = AYLabel(
-            "Artist Note", rel_text_size=1, parent=self
+            "Artist note", rel_text_size=1, parent=self
         )
         details_page.add_widget(self._note_label)
 
@@ -146,13 +178,13 @@ class SidePanelWidget(AYContainer):
         )
 
         self._details_form = details_form
+        self._actions_row = actions_row
         self._size_val = size_val
         self._created_val = created_val
         self._modified_val = modified_val
         self._note_frame = note_frame
         self._description_input = description_input
         self._btn_description_save = btn_description_save
-        self._activity_context_label = activity_context_label
         self._activity_widget = activity_widget
 
         self._published_mode = False
@@ -165,12 +197,12 @@ class SidePanelWidget(AYContainer):
         self._controller = controller
 
         self._set_context(False, None, None)
-        self._set_activity_context(None, None, None)
+        self._set_activity_context(None, None)
 
     def set_published_mode(self, published_mode: bool) -> None:
         """Change published mode.
 
-        In published mode we replace  "Artist Note" with "Comment"
+        In published mode we replace  "Artist note" with "Comment"
         , make it not editable and hides save button. viceversa
         when published mode false
 
@@ -179,10 +211,11 @@ class SidePanelWidget(AYContainer):
         """
         self._published_mode = published_mode
         self._note_label.setText(
-            "Comment" if published_mode else "Artist Note"
+            "Comment" if published_mode else "Artist note"
         )
         self._btn_description_save.setVisible(not published_mode)
         self._description_input.setReadOnly(published_mode)
+        self._actions_row.set_published_mode(published_mode)
 
         # Clear the context when switching modes to avoid showing stale data
         if published_mode:
@@ -219,27 +252,12 @@ class SidePanelWidget(AYContainer):
     def _on_activity_context_change(self, event):
         # Folder change does not have task information, the task is not
         #   selected yet
-        self._set_activity_context(
-            event["folder_id"], event.get("task_id"), event.get("task_name")
-        )
+        self._set_activity_context(event["folder_id"], event.get("task_id"))
 
     def _set_activity_context(
-        self,
-        folder_id: Optional[str],
-        task_id: Optional[str],
-        task_name: Optional[str],
+        self, folder_id: Optional[str], task_id: Optional[str]
     ) -> None:
         """Show activity of the task, or of the folder without a task."""
-        if task_id:
-            label, icon = task_name or "Task", "check_circle"
-        elif folder_id:
-            label, icon = "Folder", "folder"
-        else:
-            label, icon = "", ""
-        self._activity_context_label.setText(label)
-        self._activity_context_label.set_icon(icon)
-        self._activity_context_label.setVisible(bool(label))
-
         entity_id = task_id or folder_id
         self._activity_widget.set_context(
             self._controller.get_current_project_name(),

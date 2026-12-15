@@ -1,10 +1,11 @@
 import functools
 import os
-import logging
 import platform
 import subprocess
 
-log = logging.getLogger("Vendor utils")
+from .log import Logger
+
+log = Logger.get_logger("Vendor utils")
 
 
 class ToolNotFoundError(Exception):
@@ -106,6 +107,10 @@ def find_executable(executable):
                 and is_file_executable(filepath)
             ):
                 return filepath
+
+    # A path with directory never matches a file name in PATH
+    if exe_dir:
+        return None
 
     # Get paths where to look for executable
     path_str = os.environ.get("PATH", None)
@@ -552,8 +557,14 @@ def is_ffmpeg_encoder_available(encoder: str) -> bool:
     return encoder in get_ffmpeg_available_encoders()
 
 
-def is_oiio_supported():
+@functools.lru_cache(maxsize=None)
+def is_oiio_supported() -> bool:
     """Checks if oiiotool is configured for this platform.
+
+    The result is cached per process because the validation launches
+    oiiotool in a subprocess, which can be slow, e.g. when the executable
+    lives on a network share. Use 'is_oiio_supported.cache_clear()' to force
+    a new check.
 
     Returns:
         bool: OIIO tool executable is available.

@@ -23,6 +23,7 @@ from ayon_core.pipeline import (
 from ayon_core.pipeline.create import get_product_name
 from ayon_core.pipeline.farm.patterning import match_aov_pattern
 from ayon_core.pipeline.publish import PublishError
+from ayon_core.pipeline.publish.lib import get_file_collections
 from ayon_core.pipeline.publish.input_versions import serialize_input_versions
 
 if typing.TYPE_CHECKING:
@@ -329,6 +330,11 @@ def create_skeleton_instance(
         "colorspace": data.get("colorspace"),
         "hasExplicitFrames": data.get("hasExplicitFrames", False),
         "reuseLastVersion": data.get("reuseLastVersion", False),
+        # Extra burnin data collected in the host (e.g. camera focal
+        # length). Burnins are created by the farm publish job.
+        "burninDataMembers": copy.deepcopy(
+            data.get("burninDataMembers") or {}
+        ),
     }
 
     # Pass on the OCIO metadata of what the source display and view are
@@ -439,7 +445,7 @@ def prepare_representations(
     representations = []
     slate_representation_ext = skeleton_data.get("slateRepresentationExt", [])
     host_name = os.environ.get("AYON_HOST_NAME", "")
-    collections, remainders = clique.assemble(exp_files)
+    collections, remainders = get_file_collections(exp_files)
 
     if frames_to_render is not None:
         frames_to_render = convert_frames_str_to_list(frames_to_render)
@@ -448,6 +454,9 @@ def prepare_representations(
         frame_start = int(skeleton_data.get("frameStartHandle"))
         frame_end = int(skeleton_data.get("frameEndHandle"))
         frames_to_render = list(range(frame_start, frame_end + 1))
+
+    if skeleton_data.get("slate"):
+        frames_to_render.insert(0, frames_to_render[0] - 1)
 
     # create representation for every collected sequence
     for collection in collections:
@@ -487,9 +496,6 @@ def prepare_representations(
 
         frame_start = frames_to_render[0]
         frame_end = frames_to_render[-1]
-        if skeleton_data.get("slate"):
-            frame_start -= 1
-            frames_to_render.insert(0, frame_start)
 
         filenames = [
             os.path.basename(filepath)
@@ -860,7 +866,7 @@ def get_product_name_and_group_from_template(
     if not folder_entity and task_entity:
         folder_entity = None
         if task_entity:
-            folder_entity = ayon_api.get_folder_by_path(
+            folder_entity = ayon_api.get_folder_by_id(
                 project_name, task_entity["folderId"]
             )
 
@@ -963,11 +969,9 @@ def _create_instances_for_aov(
             and isinstance(collected_files, (list, tuple))  # not single file
         ):
             aov_frames_to_render = convert_frames_str_to_list(frames_to_render)
-            collections, _ = clique.assemble(collected_files)
+            collections, _ = get_file_collections(collected_files)
             collected_files = _get_real_files_to_render(
                 collections[0], aov_frames_to_render)
-            if len(collected_files) == 1:
-                collected_files = collected_files[0]
         else:
             frame_start = int(skeleton.get("frameStartHandle"))
             frame_end = int(skeleton.get("frameEndHandle"))
@@ -1156,6 +1160,9 @@ def _create_instances_for_aov(
 def _collect_expected_files_for_aov(files):
     """Collect expected files.
 
+    Frame sequences remain lists even when they contain only one file.
+    Non-sequence single files are returned as strings.
+
     Args:
         files (list): List of files.
 
@@ -1166,7 +1173,7 @@ def _collect_expected_files_for_aov(files):
         ValueError: If there are multiple collections.
 
     """
-    cols, rem = clique.assemble(files)
+    cols, rem = get_file_collections(files)
     # we shouldn't have any reminders. And if we do, it should
     # be just one item for single frame renders.
     if not cols and rem:

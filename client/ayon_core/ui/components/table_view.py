@@ -5,7 +5,6 @@ A flat, paginated table built on QTreeView with AYON styling.
 
 from __future__ import annotations
 
-import logging
 from typing import Any
 
 from qtmaterialsymbols import get_icon
@@ -19,15 +18,12 @@ from qtpy.QtCore import (
     Signal,
 )
 from qtpy.QtGui import (
-    QBrush,
     QColor,
     QCursor,
-    QFont,
     QIcon,
     QPainter,
     QPaintEvent,
     QPalette,
-    QPen,
 )
 from qtpy.QtWidgets import (
     QHeaderView,
@@ -39,14 +35,18 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
+from ayon_core.lib import Logger
+
 from ..drawers._utils import enum_to_str
+from ..drawers.tree_view import fill_cell_grid
 from ..style_types import StyleData, get_ayon_style
 from ..variants import AYTableViewVariants
+from .header_view import is_last_visible_section
 from .scroll_area import AYScrollBar
 from .style_mixin import StyleMixin
 from .table_model import PaginatedTableModel
 
-log = logging.getLogger(__name__)
+log = Logger.get_logger(__name__)
 
 
 class AYTableHeader(StyleMixin, QHeaderView):
@@ -123,17 +123,20 @@ class AYTableHeader(StyleMixin, QHeaderView):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setClipRect(rect)
 
-        # Draw cell background and border
-        painter.setBrush(
-            QBrush(QColor(tbl_style.get("header-background-color", "#272d35")))
+        # Draw cell background and the column separator on its right edge,
+        #   the last column has no column to separate from
+        painter.fillRect(
+            rect, QColor(tbl_style.get("header-background-color", "#272d35"))
         )
-        painter.setPen(
-            QPen(
+        if not is_last_visible_section(self, logical_index):
+            border_width = int(tbl_style.get("header-border-width", 1))
+            painter.fillRect(
+                rect.right() + 1 - border_width,
+                rect.top(),
+                border_width,
+                rect.height(),
                 QColor(tbl_style.get("header-border-color", "#41474d")),
-                tbl_style.get("header-border-width", 1),
             )
-        )
-        painter.drawRect(rect)
 
         # Label text
         padding = tbl_style.get("header-padding", [4, 8])
@@ -142,9 +145,7 @@ class AYTableHeader(StyleMixin, QHeaderView):
         text_rect = rect.adjusted(h_pad, v_pad, -h_pad, -v_pad)
 
         painter.setPen(QColor(tbl_style.get("header-color", "#c1c7ce")))
-        font = self.font()
-        font.setWeight(QFont.Weight.DemiBold)
-        painter.setFont(font)
+        painter.setFont(self.font())
 
         model = self.model()
         if model is not None:
@@ -153,7 +154,24 @@ class AYTableHeader(StyleMixin, QHeaderView):
                 self.orientation(),
                 Qt.ItemDataRole.DisplayRole,
             )
-            if label is not None:
+            icon_name = model.headerData(
+                logical_index,
+                self.orientation(),
+                Qt.ItemDataRole.DecorationRole,
+            )
+            if (
+                isinstance(icon_name, str)
+                and label is not None
+                and self.fontMetrics().horizontalAdvance(str(label))
+                > text_rect.width()
+            ):
+                size = min(18, text_rect.height())
+                target = QRect(0, 0, size, size)
+                target.moveCenter(rect.center())
+                get_icon(
+                    icon_name, color=painter.pen().color()
+                ).paint(painter, target)
+            elif label is not None:
                 painter.drawText(
                     text_rect,
                     Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
@@ -1480,38 +1498,16 @@ class TableItemDelegate(StyleMixin, QtWidgets.QStyledItemDelegate):
         else:
             bg_color = QColor(
                 base_style.get(
-                    "background-color-item" if is_item else "background-color",
+                    "background-color-item"
+                    if is_item
+                    else "background-color-group",
                     "transparent",
                 )
             )
 
-        painter.setBrush(QBrush(bg_color))
-
-        view = self.parent()
-        show_grid = getattr(view, "_show_grid", True)
-        pen_width = base_style.get("border-width", 0) if show_grid else 0
-        if pen_width > 0:
-            pen_color = QColor(base_style.get("border-color", "#000000"))
-            pen = QPen(pen_color)
-            pen.setWidth(pen_width)
-            painter.setPen(pen)
-        else:
-            painter.setPen(Qt.PenStyle.NoPen)
-        column = index.column()
-        if not show_grid:
-            painter.fillRect(opt.rect, bg_color)
-        elif column == 1:
-            painter.fillRect(opt.rect, bg_color)
-            painter.drawPolyline(
-                [
-                    opt.rect.topLeft(),
-                    opt.rect.topRight(),
-                    opt.rect.bottomRight(),
-                    opt.rect.bottomLeft(),
-                ]
-            )
-        else:
-            painter.drawRect(opt.rect)
+        painter.fillRect(opt.rect, bg_color)
+        if getattr(self.parent(), "_show_grid", True):
+            fill_cell_grid(painter, opt.rect, base_style)
 
         if has_widget:
             painter.restore()

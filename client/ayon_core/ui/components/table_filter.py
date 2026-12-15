@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 from qtpy.QtCore import (
     QEvent,
@@ -17,11 +17,17 @@ from qtpy.QtCore import (
 from qtpy.QtGui import (
     QCloseEvent,
     QContextMenuEvent,
+    QFontMetricsF,
+    QIcon,
     QKeySequence,
     QMouseEvent,
+    QPainter,
+    QPaintEvent,
 )
 from qtpy.QtWidgets import (
     QFrame,
+    QStyle,
+    QStyleOptionButton,
     QShortcut,
     QScrollArea,
     QSizePolicy,
@@ -29,6 +35,8 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
+from ..color_utils import get_pill_colors
+from ..style_types import get_ayon_style
 from .buttons import AYButton
 from .check_box import AYCheckBox
 from .container import AYClickableRow, AYContainer
@@ -37,7 +45,9 @@ from .frame import AYFrame, HoverReveal, RowHoverTracker
 from .label import AYLabel
 from .layouts import AYHBoxLayout, AYVBoxLayout
 from .line_edit import AYLineEdit
+from .tag import AYValuePill, paint_value_pill, value_pill_width
 from .table_model import (
+    FLAG_VALUE,
     FilterEntry,
     PaginatedTableModel,
     TableColumn,
@@ -63,6 +73,79 @@ NO_VALUE = "noValue"
 #: Criterion value matching rows where the filtered field is not empty.
 HAS_VALUE = "hasValue"
 EMPTY_VALUE_OPTIONS = (NO_VALUE, HAS_VALUE)
+
+#: Values of a filter found in the data, called with the key of the filter.
+ValuesGetter = Callable[[str], Iterable["str | ValueOption"]]
+
+
+def is_empty_filter_value(value: Any) -> bool:
+    """Return whether a row value counts as empty for a filter."""
+    return (
+        value is None
+        or value == ""
+        or (isinstance(value, (list, tuple, set)) and not value)
+    )
+
+
+def split_filter_text(text: str) -> list[str]:
+    """Split text typed into a filter into the parts it searches for.
+
+    Parts are separated by commas, so ``main, lighting`` searches for
+    ``main`` or ``lighting``. Whitespace around each part is dropped, as
+    are empty parts.
+
+    Args:
+        text: Text typed into the filter.
+
+    Returns:
+        Parts to search for; any of them may match.
+    """
+    return [part.strip() for part in text.split(",") if part.strip()]
+
+
+def filter_values_match(
+    cell_value: Any,
+    values: Iterable[str],
+    use_substring: bool = False,
+    is_empty: Callable[[], bool] | None = None,
+) -> bool:
+    """Return whether a row value matches any of a criterion's values.
+
+    The exclude flag of the criterion is left to the caller.
+
+    Args:
+        cell_value: Row value compared to the values.
+        values: Values of the criterion, combined with OR logic.
+        use_substring: Match the values as case-insensitive substrings
+            instead of whole values. Each value is typed text and may
+            hold several comma-separated parts, see
+            :func:`split_filter_text`.
+        is_empty: Returns whether the row value counts as empty, for the
+            "No value" and "Has value" options. Checks *cell_value* by
+            default.
+
+    Returns:
+        ``True`` when any of the values matches.
+    """
+    cell_str = "" if cell_value is None else str(cell_value).lower()
+    for value in values:
+        if value in EMPTY_VALUE_OPTIONS:
+            if is_empty is None:
+                empty = is_empty_filter_value(cell_value)
+            else:
+                empty = is_empty()
+            if empty == (value == NO_VALUE):
+                return True
+            continue
+        value_lower = value.lower()
+        if use_substring:
+            parts = split_filter_text(value_lower)
+            # Text holding no part (e.g. only commas) does not filter.
+            if not parts or any(part in cell_str for part in parts):
+                return True
+        elif cell_str == value_lower:
+            return True
+    return False
 
 # ---------------------------------------------------------------------------
 # Data model
@@ -126,7 +209,14 @@ class FilterCriterion:
         )
 
 
-def criterion_text(criterion: "FilterCriterion") -> str:
+def criterion_text_value(value: str) -> str:
+    """Return how one criterion value reads in the filter bar."""
+    return {NO_VALUE: "No value", HAS_VALUE: "Has value"}.get(value, value)
+
+
+def criterion_text(
+    criterion: "FilterCriterion", compact: bool = False
+) -> str:
     """Return the one-line description shown for a criterion.
 
     Shared by the inline badge, the bar's tooltip and its context menu so
@@ -134,19 +224,26 @@ def criterion_text(criterion: "FilterCriterion") -> str:
 
     Args:
         criterion: The criterion to describe.
+        compact: Leave out the label, for a badge showing the icon of
+            the filter instead.
 
     Returns:
         Text of the form ``"Label: value or other"``, or
-        ``"Label: not value or other"`` for an excluding criterion.
+        ``"Label: not value or other"`` for an excluding criterion. Only
+        the label, ``"Label"`` or ``"Not label"``, for a flag.
     """
-    names = {NO_VALUE: "No value", HAS_VALUE: "Has value"}
+    if criterion.values == [FLAG_VALUE]:
+        label = criterion.attribute_label
+        return f"Not {label.lower()}" if criterion.exclude else label
     values_text = (
-        " or ".join(names.get(value, value) for value in criterion.values)
+        " or ".join(criterion_text_value(value) for value in criterion.values)
         if criterion.values
         else "…"
     )
     if criterion.exclude:
         values_text = f"not {values_text}"
+    if compact:
+        return values_text
     return f"{criterion.attribute_label}: {values_text}"
 
 
@@ -249,14 +346,7 @@ class AYTableFilterProxyModel(QSortFilterProxyModel):
         if self._row_value_getter is not None:
             index = source_model.index(source_row, 0, source_parent)
             cell_value = self._row_value_getter(index, key)
-        return (
-            cell_value is None
-            or cell_value == ""
-            or (
-                isinstance(cell_value, (list, tuple, set))
-                and not cell_value
-            )
-        )
+        return is_empty_filter_value(cell_value)
 
     def _direct_match(
         self,
@@ -295,27 +385,18 @@ class AYTableFilterProxyModel(QSortFilterProxyModel):
                 cell_value = self._row_value_getter(index, criterion.key)
             else:
                 continue
-            cell_str = "" if cell_value is None else str(cell_value).lower()
 
-            matched = False
-            for val in criterion.values:
-                if val in EMPTY_VALUE_OPTIONS:
-                    if self._is_empty_value(
+            matched = filter_values_match(
+                cell_value,
+                criterion.values,
+                criterion.use_substring,
+                lambda key=criterion.key, value=cell_value: (
+                    self._is_empty_value(
                         source_model, source_row, source_parent,
-                        criterion.key, cell_value,
-                    ) == (val == NO_VALUE):
-                        matched = True
-                        break
-                    continue
-                val_lower = val.lower()
-                if criterion.use_substring:
-                    if val_lower in cell_str:
-                        matched = True
-                        break
-                else:
-                    if cell_str == val_lower:
-                        matched = True
-                        break
+                        key, value,
+                    )
+                ),
+            )
             if matched == criterion.exclude:
                 return False
 
@@ -381,6 +462,58 @@ class AYTableFilterProxyModel(QSortFilterProxyModel):
             self.invalidateFilter()
 
 
+class _ValuePillButton(AYButton):
+    """Value row showing a coloured value as a pill, like the web filter.
+
+    The label stays the button text, so searching the values still works.
+    """
+
+    PADDING = 6
+    PILL_HEIGHT = 20
+
+    def __init__(self, option: ValueOption) -> None:
+        super().__init__(
+            option.label,
+            variant=AYButton.Variants.Text,
+            fixed_width=False,
+            checkable=True,
+            label_alignment=Qt.AlignmentFlag.AlignLeft,
+        )
+        self._option = option
+        self._colors = get_pill_colors(option.color, option.filled)
+
+    def _pill_width(self) -> int:
+        return value_pill_width(
+            QFontMetricsF(self.font()), self._option.label, self._option.icon
+        )
+
+    def sizeHint(self) -> QSize:
+        hint = super().sizeHint()
+        width = self._pill_width() + 2 * self.PADDING
+        return QSize(max(hint.width(), width), hint.height())
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        painter = QPainter(self)
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        option.text = ""
+        option.icon = QIcon()
+        self.setFixedHeight(self.sizeHint().height())
+        get_ayon_style().drawControl(
+            QStyle.ControlElement.CE_PushButton, option, painter, self
+        )
+        height = min(self.PILL_HEIGHT, self.height())
+        rect = self.rect().adjusted(self.PADDING, 0, -self.PADDING, 0)
+        rect.setTop((self.height() - height) // 2)
+        rect.setHeight(height)
+        rect.setWidth(min(self._pill_width(), rect.width()))
+        painter.setFont(self.font())
+        paint_value_pill(
+            painter, rect, self._option.label, self._colors,
+            self._option.icon,
+        )
+
+
 # ---------------------------------------------------------------------------
 # Floating two-page dropdown
 # ---------------------------------------------------------------------------
@@ -404,26 +537,32 @@ class _FilterDropdown(AYDropdownPopup):
 
     def __init__(
         self,
-        model: PaginatedTableModel,
-        table_filter: AYTableFilter,
+        values_getter: ValuesGetter | None,
+        filter_bar: QWidget,
         filters: list[FilterEntry],
         parent: QWidget | None = None,
+        search_key: str | None = None,
     ) -> None:
         super().__init__(
             parent,
             variant=AYDropdownPopup.Variants.Low_Framed_Thin,
             translucent_bg=False,
         )
-        self._model = model
-        self._table_filter = table_filter
+        self._values_getter = values_getter
+        self._filter_bar = filter_bar
+        # Filter that typed text is searched with, offered as the first
+        #   result of a search
+        self._search_key = search_key
         self._filters = filters
-        self._column_values: dict[str, list[str]] = {}
+        self._column_values: dict[str, list[str | ValueOption]] = {}
         self._filters_by_key: dict[str, FilterEntry] = {}
         self._filters_by_entity: dict[str, list[FilterEntry]] = {}
         self._reindex_filters()
         self._current_key: str = ""
         self._current_label: str = ""
         self._value_buttons: dict[str, AYButton] = {}
+        # Picks the typed text itself, for filters allowing custom values.
+        self._custom_value_btn: AYButton | None = None
         self._is_free_text: bool = False
         self._selected_entity: str | None = None
         self._value_scroll: QScrollArea | None = None
@@ -667,6 +806,7 @@ class _FilterDropdown(AYDropdownPopup):
             criterion.key,
             criterion.attribute_label,
             criterion.values,
+            use_substring=criterion.use_substring,
         )
         self._exclude_checkbox.setChecked(
             criterion.exclude and not self._exclude_checkbox.isHidden()
@@ -676,11 +816,26 @@ class _FilterDropdown(AYDropdownPopup):
         self.show_below(anchor)
         self._attr_search.setFocus()
 
-    def set_column_values(self, values: dict[str, list[str]]) -> None:
+    def set_column_values(
+        self, values: dict[str, list[str | ValueOption]]
+    ) -> None:
         """Set stable value lists for columns backed by project metadata."""
         self._column_values = {
             key: list(items) for key, items in values.items()
         }
+
+    def get_value_options(self) -> dict[str, dict[str, ValueOption]]:
+        """Return the known value options per filter key, by value."""
+        output: dict[str, dict[str, ValueOption]] = {}
+        sources = [
+            (entry.key, entry.options) for entry in self._filters
+        ] + list(self._column_values.items())
+        for key, items in sources:
+            by_value = output.setdefault(key, {})
+            for item in items:
+                if isinstance(item, ValueOption):
+                    by_value.setdefault(item.value, item)
+        return output
 
     # ------------------------------------------------------------------
     # Attribute page helpers
@@ -697,13 +852,15 @@ class _FilterDropdown(AYDropdownPopup):
     def _show_entity_page(self) -> None:
         """Show the top-level entity selection page."""
         entities = {entry.entity for entry in self._filters}
+        # Filters without entities are listed right away
         self._selected_entity = "Other" if entities == {"Other"} else None
         self._attr_breadcrumb.setText("")
         self._attr_breadcrumb.setVisible(False)
         self._attr_search.blockSignals(True)
         self._attr_search.clear()
         self._attr_search.blockSignals(False)
-        self._attr_back_btn.setVisible(self._selected_entity is not None)
+        # This is the first page, there is nothing to go back to
+        self._attr_back_btn.setVisible(False)
         self._populate_attribute_page(self._selected_entity)
         self._attr_search.setFocus()
 
@@ -789,6 +946,37 @@ class _FilterDropdown(AYDropdownPopup):
         self._attr_layout.addWidget(btn)
         btn.show()
 
+    def _add_search_button(self, entry: FilterEntry) -> None:
+        """Add the option to search for the typed text.
+
+        It is the first option, so pressing Enter right after typing
+        searches for the text.
+        """
+        text = self._attr_search.text().strip()
+        btn = AYButton(
+            self._label_with_icon_spacing(f'Search "{text}"', "search"),
+            icon="search",
+            icon_color="#dedede",
+            variant=AYButton.Variants.Text,
+            checkable=True,
+            fixed_width=False,
+            label_alignment=Qt.AlignmentFlag.AlignLeft,
+        )
+        btn.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
+        btn.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        btn.installEventFilter(self)
+        btn.clicked.connect(
+            lambda _checked=False, k=entry.key, t=text: (
+                self._apply_criterion(k, [t], True, False)
+            )
+        )
+        # Keyed so it can not collide with the key of a filter
+        self._attr_buttons[f"__search__{entry.key}"] = btn
+        self._attr_layout.addWidget(btn)
+        btn.show()
+
     def _show_entity_filters(self, entity: str) -> None:
         """Show filters belonging to one entity."""
         self._selected_entity = entity
@@ -853,6 +1041,10 @@ class _FilterDropdown(AYDropdownPopup):
                 ):
                     matching_attributes.append((entity_name, entry))
 
+        search_entry = self._filters_by_key.get(self._search_key or "")
+        if search_entry is not None:
+            self._add_search_button(search_entry)
+
         if entity is None:
             for entity_name in matching_entities:
                 self._add_entity_button(entity_name)
@@ -885,6 +1077,11 @@ class _FilterDropdown(AYDropdownPopup):
         self._attr_layout.addStretch()
 
     def _on_attr_selected(self, key: str, label: str) -> None:
+        entry = self._filters_by_key.get(key)
+        if entry is not None and entry.flag:
+            # Nothing to pick, the flag is the whole choice
+            self._apply_criterion(key, [FLAG_VALUE], False, False)
+            return
         self._populate_value_page(key, label, [], preselect=True)
         self._stack.setCurrentIndex(1)
         self._adjust_height()
@@ -915,10 +1112,21 @@ class _FilterDropdown(AYDropdownPopup):
         if self._is_free_text:
             return
 
-        query = text.lower().strip()
+        typed = split_filter_text(text)
+        parts = [part.lower() for part in typed]
         for value, button in self._value_buttons.items():
             label = button.text().lower()
-            button.setVisible(not query or query in label)
+            button.setVisible(
+                not parts or any(part in label for part in parts)
+            )
+        if self._custom_value_btn is not None:
+            quoted = " or ".join(f'"{part}"' for part in typed)
+            self._custom_value_btn.setText(
+                self._label_with_icon_spacing(f"Contains {quoted}", "search")
+            )
+            self._custom_value_btn.setVisible(bool(typed))
+            if not typed:
+                self._custom_value_btn.setChecked(False)
         self._adjust_height()
 
     def _on_search_return_pressed(self) -> None:
@@ -945,6 +1153,7 @@ class _FilterDropdown(AYDropdownPopup):
         label: str,
         selected_values: list[str],
         preselect: bool = False,
+        use_substring: bool = False,
     ) -> None:
         """Rebuild the value content area for the given column.
 
@@ -954,10 +1163,13 @@ class _FilterDropdown(AYDropdownPopup):
             selected_values: Values currently selected (for edit mode).
             preselect: Check the first value of a single-select filter
                 when nothing is selected, so it only needs confirming.
+            use_substring: Whether *selected_values* were typed text,
+                which goes back into the search field.
         """
         self._current_key = key
         self._current_label = label
         self._value_buttons = {}
+        self._custom_value_btn = None
         self._preselected = False
         self._exclude_checkbox.setChecked(False)
         self._attr_search.blockSignals(True)
@@ -969,10 +1181,12 @@ class _FilterDropdown(AYDropdownPopup):
         self._value_content_layout.clear()
 
         entry = self._filters_by_key.get(key)
-        if entry is not None:
+        if entry is not None and entry.entity != "Other":
             self._value_breadcrumb.setText(
                 f"{entry.entity} / {entry.label}"
             )
+        elif entry is not None:
+            self._value_breadcrumb.setText(entry.label)
         else:
             self._value_breadcrumb.setText(label)
         # Whether this filter takes typed text is declared by the entry.
@@ -981,37 +1195,60 @@ class _FilterDropdown(AYDropdownPopup):
         # its own current value - whenever its list happened to come up
         # short.
         is_text_search = entry is not None and entry.text_search
-        if is_text_search:
-            distinct = []
-        else:
-            # Every source contributes, rather than the first non-empty
-            # one winning. Picking just one made the page's contents
-            # depend on how much of the table had paged in by the time it
-            # was opened: a column whose values are configured showed
-            # them, but one relying on loaded rows came up empty on first
-            # open and filled in later, so re-entering the same filter
-            # gave a different list. Configured values lead, in their
-            # configured order; values only the data knows about follow.
-            distinct = []
-            seen_ids: set[str] = set()
-            for source in (
-                list(entry.options) if entry is not None else [],
-                self._column_values.get(key) or [],
-                self._model.get_distinct_values(key),
-                selected_values,
+        # Every source contributes, rather than the first non-empty one
+        # winning. Picking just one made the page's contents depend on how
+        # much of the table had paged in by the time it was opened: a
+        # column whose values are configured showed them, but one relying
+        # on loaded rows came up empty on first open and filled in later,
+        # so re-entering the same filter gave a different list. Configured
+        # values lead, in their configured order; values only the data
+        # knows about follow.
+        listed: list[ValueOption | str] = []
+        if not is_text_search:
+            listed = [
+                *(entry.options if entry is not None else []),
+                *(self._column_values.get(key) or []),
+                *(
+                    self._values_getter(key)
+                    if self._values_getter is not None
+                    else []
+                ),
+            ]
+        # Typed text goes back into the search field; listed values stay
+        # checked rows.
+        typed_values: list[str] = []
+        if is_text_search or (
+            use_substring
+            and entry is not None
+            and entry.allows_custom_values
+        ):
+            listed_ids = {
+                value.value if isinstance(value, ValueOption) else value
+                for value in listed
+            }
+            typed_values = [
+                value
+                for value in selected_values
+                if value not in EMPTY_VALUE_OPTIONS
+                and value not in listed_ids
+            ]
+            selected_values = [
+                value
+                for value in selected_values
+                if value not in typed_values
+            ]
+        distinct = []
+        seen_ids: set[str] = set()
+        for value in (*listed, *selected_values):
+            value_id: str = (
+                value.value if isinstance(value, ValueOption) else value
+            )
+            if (
+                value_id not in seen_ids
+                and value_id not in EMPTY_VALUE_OPTIONS
             ):
-                for value in source:
-                    value_id: str = (
-                        value.value
-                        if isinstance(value, ValueOption)
-                        else value
-                    )
-                    if (
-                        value_id not in seen_ids
-                        and value_id not in EMPTY_VALUE_OPTIONS
-                    ):
-                        seen_ids.add(value_id)
-                        distinct.append(value)
+                seen_ids.add(value_id)
+                distinct.append(value)
 
         # Like the web frontend: "No {label}" and "Has {label}" lead the
         # list, and exist for text filters too, next to the typed text.
@@ -1047,22 +1284,42 @@ class _FilterDropdown(AYDropdownPopup):
             inner = AYFrame(variant=AYFrame.Variants.Low)
             inner_layout = AYVBoxLayout(inner, margin=0, spacing=0)
 
-            for option in options:
-                value_label = self._label_with_icon_spacing(
-                    option.label,
-                    option.icon,
-                )
-                btn = AYButton(
-                    value_label,
-                    icon=option.icon,
-                    icon_color=option.color,
+            if (
+                entry is not None
+                and entry.allows_custom_values
+                and not self._is_free_text
+            ):
+                # Shown with the typed text once something is typed.
+                custom_btn = AYButton(
+                    "",
+                    icon="search",
                     variant=AYButton.Variants.Text,
                     fixed_width=False,
                     checkable=True,
                     label_alignment=Qt.AlignmentFlag.AlignLeft,
-                    # TODO: support icons for enum columns
-                    #       (need to expose in model)
                 )
+                custom_btn.setSizePolicy(
+                    QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+                )
+                custom_btn.setVisible(False)
+                custom_btn.installEventFilter(self)
+                inner_layout.addWidget(custom_btn)
+                self._custom_value_btn = custom_btn
+
+            for option in options:
+                if option.color:
+                    btn = _ValuePillButton(option)
+                else:
+                    btn = AYButton(
+                        self._label_with_icon_spacing(
+                            option.label, option.icon
+                        ),
+                        icon=option.icon,
+                        variant=AYButton.Variants.Text,
+                        fixed_width=False,
+                        checkable=True,
+                        label_alignment=Qt.AlignmentFlag.AlignLeft,
+                    )
                 btn.setSizePolicy(
                     QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
                 )
@@ -1107,20 +1364,16 @@ class _FilterDropdown(AYDropdownPopup):
         # the same as picking the other one.
         self._exclude_checkbox.setVisible(not single_select)
 
-        # Only a text filter carries its value in the search box; a
-        # multi-select shows its values in the list above and leaves the
-        # box free for searching.
-        if is_text_search:
-            text = next(
-                (
-                    value
-                    for value in selected_values
-                    if value not in EMPTY_VALUE_OPTIONS
-                ),
-                None,
-            )
-            if text:
-                self._attr_search.setText(text)
+        # Typed text goes back into the search box; values picked from the
+        # list are shown checked above and leave the box free for searching.
+        if typed_values:
+            text = ", ".join(typed_values)
+            self._attr_search.blockSignals(True)
+            self._attr_search.setText(text)
+            self._attr_search.blockSignals(False)
+            self._on_value_search_changed(text)
+            if self._custom_value_btn is not None:
+                self._custom_value_btn.setChecked(True)
 
         self._apply_btn.installEventFilter(self)
 
@@ -1172,6 +1425,8 @@ class _FilterDropdown(AYDropdownPopup):
         self._preselected = False
         for button in self._value_buttons.values():
             button.setChecked(False)
+        if self._custom_value_btn is not None:
+            self._custom_value_btn.setChecked(False)
 
     def _on_toggle_selection(self) -> None:
         self._preselected = False
@@ -1192,6 +1447,8 @@ class _FilterDropdown(AYDropdownPopup):
         invisible and the ring would come out empty.
         """
         widgets: list[QWidget] = [self._attr_search]
+        if self._custom_value_btn is not None:
+            widgets.append(self._custom_value_btn)
         widgets.extend(self._value_buttons.values())
         if self._value_back_btn is not None:
             widgets.append(self._value_back_btn)
@@ -1240,7 +1497,10 @@ class _FilterDropdown(AYDropdownPopup):
                 step = -1 if event.key() == Qt.Key.Key_Up else 1
                 widget = widgets[(current + step) % len(widgets)]
                 widget.setFocus()
-                if widget in self._value_buttons.values():
+                if (
+                    widget is self._custom_value_btn
+                    or widget in self._value_buttons.values()
+                ):
                     self._ensure_widget_visible(
                         self._value_scroll,
                         widget,
@@ -1260,6 +1520,14 @@ class _FilterDropdown(AYDropdownPopup):
                     widget = widgets[0]
                 if widget is self._attr_search:
                     if self._is_free_text:
+                        self._on_apply()
+                    elif (
+                        self._custom_value_btn is not None
+                        and not self._custom_value_btn.isHidden()
+                    ):
+                        # Enter takes the typed text itself; a listed
+                        # value is reached with the arrow keys.
+                        self._custom_value_btn.setChecked(True)
                         self._on_apply()
                     else:
                         # Enter straight from typing takes the first
@@ -1340,38 +1608,46 @@ class _FilterDropdown(AYDropdownPopup):
             return
 
         values, use_substring = self._current_values()
+        self._apply_criterion(
+            self._current_key,
+            values,
+            use_substring,
+            self._exclude_checkbox.isChecked(),
+        )
+
+    def _apply_criterion(
+        self,
+        key: str,
+        values: list[str],
+        use_substring: bool,
+        exclude: bool,
+    ) -> None:
+        """Report a criterion and close the popup."""
         self._applying = True
         try:
-            self.criterion_ready.emit(
-                self._current_key,
-                values,
-                use_substring,
-                self._exclude_checkbox.isChecked(),
-            )
+            self.criterion_ready.emit(key, values, use_substring, exclude)
             self.close()
         finally:
             self._applying = False
 
     def _current_values(self) -> tuple[list[str], bool]:
-        """Return the current value-page selection and match mode."""
-        if self._is_free_text:
-            text = self._attr_search.text().strip()
-            values = [
-                val
-                for val, btn in self._value_buttons.items()
-                if btn.isChecked()
-            ]
-            if text:
-                values.append(text)
-            return values, bool(text)
-        return (
-            [
-                val
-                for val, btn in self._value_buttons.items()
-                if btn.isChecked()
-            ],
-            False,
-        )
+        """Return the current value-page selection and match mode.
+
+        Typed text, split at commas, matches every value containing any
+        of its parts. Values picked next to it then match the same way.
+        """
+        values = [
+            val
+            for val, btn in self._value_buttons.items()
+            if btn.isChecked()
+        ]
+        typed: list[str] = []
+        if self._is_free_text or (
+            self._custom_value_btn is not None
+            and self._custom_value_btn.isChecked()
+        ):
+            typed = split_filter_text(self._attr_search.text())
+        return values + typed, bool(typed)
 
     def closeEvent(self, event: QCloseEvent) -> None:
         """Commit a non-empty value selection when dismissing the popup."""
@@ -1429,8 +1705,11 @@ class _FilterDropdown(AYDropdownPopup):
             # excludes exactly the ones it should.
             buttons = [
                 button
-                for button in self._value_buttons.values()
-                if not button.isHidden()
+                for button in (
+                    self._custom_value_btn,
+                    *self._value_buttons.values(),
+                )
+                if button is not None and not button.isHidden()
             ]
             separator = None
 
@@ -1483,7 +1762,7 @@ class _FilterDropdown(AYDropdownPopup):
         self.setMaximumHeight(
             height + search_extra_height + vertical_margins
         )
-        self.setMinimumWidth(max(220, self._table_filter.width()))
+        self.setMinimumWidth(max(220, self._filter_bar.width()))
 
 
 # ---------------------------------------------------------------------------
@@ -1506,6 +1785,8 @@ class _CriterionBadge(AYContainer):
         self,
         criterion: FilterCriterion,
         parent: QWidget | None = None,
+        icon: str | None = None,
+        options: dict[str, ValueOption] | None = None,
     ) -> None:
         super().__init__(
             parent=parent,
@@ -1517,21 +1798,38 @@ class _CriterionBadge(AYContainer):
         )
         self._criterion = criterion
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        # A badge with the icon of its filter does not repeat its label
+        self.setToolTip(criterion_text(criterion) if icon else "")
 
-        front_icon = AYLabel(
-            icon="do_not_disturb_on" if criterion.exclude else "check_small",
-            icon_size=12 if criterion.exclude else 16,
-        )
+        if icon:
+            front_icon = AYLabel(icon=icon, icon_size=14)
+        else:
+            front_icon = AYLabel(
+                icon=(
+                    "do_not_disturb_on" if criterion.exclude
+                    else "check_small"
+                ),
+                icon_size=12 if criterion.exclude else 16,
+            )
         front_icon.setAttribute(
             Qt.WidgetAttribute.WA_TransparentForMouseEvents
         )
         self.add_widget(front_icon)
 
-        self._label = AYLabel(criterion_text(criterion))
-        self._label.setAttribute(
-            Qt.WidgetAttribute.WA_TransparentForMouseEvents
-        )
-        self.add_widget(self._label)
+        options = options or {}
+        if any(
+            options.get(value) and options[value].color
+            for value in criterion.values
+        ):
+            self._add_pill_values(criterion, options, compact=bool(icon))
+        else:
+            self._label = AYLabel(
+                criterion_text(criterion, compact=bool(icon))
+            )
+            self._label.setAttribute(
+                Qt.WidgetAttribute.WA_TransparentForMouseEvents
+            )
+            self.add_widget(self._label)
 
         self._close_btn = AYButton(
             icon="close",
@@ -1543,6 +1841,40 @@ class _CriterionBadge(AYContainer):
             lambda: self.remove_requested.emit(self._criterion)
         )
         self.add_widget(self._close_btn)
+
+    def _add_pill_values(
+        self,
+        criterion: FilterCriterion,
+        options: dict[str, ValueOption],
+        compact: bool = False,
+    ) -> None:
+        """Show the label, then each value as a pill when it has a colour.
+
+        A compact badge leaves out the label, as its icon names the filter.
+        """
+        label_parts = [] if compact else [f"{criterion.attribute_label}:"]
+        if criterion.exclude:
+            label_parts.append("not")
+        widgets: list[QWidget] = (
+            [AYLabel(" ".join(label_parts))] if label_parts else []
+        )
+        for i, value in enumerate(criterion.values):
+            if i > 0:
+                widgets.append(AYLabel("or", dim=True))
+            option = options.get(value)
+            if option is not None and option.color:
+                widgets.append(AYValuePill(
+                    option.label,
+                    get_pill_colors(option.color, option.filled),
+                    option.icon,
+                ))
+            else:
+                widgets.append(AYLabel(criterion_text_value(value)))
+        for widget in widgets:
+            widget.setAttribute(
+                Qt.WidgetAttribute.WA_TransparentForMouseEvents
+            )
+            self.add_widget(widget)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -1668,19 +2000,30 @@ class _CriterionListPopup(AYDropdownPopup):
 # ---------------------------------------------------------------------------
 
 
-class AYTableFilter(AYContainer):
-    """Horizontal filter bar bound to a PaginatedTableModel.
+class AYFilterBar(AYContainer):
+    """Search and filter field showing the active criteria as badges.
 
-    Displays active criteria as badges and manages a floating two-page
-    dropdown for adding/editing criteria.  Applies filtering via an
-    internal ``AYTableFilterProxyModel``.
+    Picking a filter from its dropdown adds a criterion, clicking a badge
+    edits it. The bar does not filter anything itself: its owner applies
+    the criteria reported by :attr:`filters_changed`, e.g. with
+    :func:`filter_values_match`. :class:`AYTableFilter` is the bar that
+    applies them to a table model.
 
-    Typical usage::
+    Quick actions are buttons that toggle a flag filter with one click,
+    placed next to the bar by its owner, see :meth:`create_quick_action`.
 
-        filter_bar = AYTableFilter(model=source_model)
-        table.setModel(filter_bar.filter_model)
-        layout.addWidget(filter_bar)
-        layout.addWidget(table)
+    Args:
+        filters: Filters offered by the dropdown.
+        parent: Parent widget.
+        values_getter: Values of a filter found in the data, offered after
+            the options of its entry.
+        placeholder: Text of the bar without criteria.
+        search_key: Key of a text filter that typed text is searched
+            with, offered as the first option of the dropdown.
+        shortcut: Key sequence that opens the dropdown, e.g. "Ctrl+F".
+            Only one bar of a window should have it.
+        compact: Badges show the icon of their filter with the values
+            only, to fit narrow panels.
 
     Signals:
         filters_changed: Emitted after any criteria change.
@@ -1691,12 +2034,13 @@ class AYTableFilter(AYContainer):
 
     def __init__(
         self,
-        model: PaginatedTableModel,
-        parent: QWidget | None = None,
-        extra_filters: list[FilterEntry] | None = None,
         filters: list[FilterEntry] | None = None,
-        filter_locally: bool = True,
-        local_filter_keys: set[str] | None = None,
+        parent: QWidget | None = None,
+        values_getter: ValuesGetter | None = None,
+        placeholder: str = "Filter",
+        search_key: str | None = None,
+        shortcut: str | None = None,
+        compact: bool = False,
     ) -> None:
         super().__init__(
             parent=parent,
@@ -1705,75 +2049,27 @@ class AYTableFilter(AYContainer):
             layout_margin=4,
             hover_enabled=True,
         )
-        self.setObjectName("AYTableFilter")
+        # Room before the search icon, as in the field of the frontend
+        self._layout.setContentsMargins(8, 4, 4, 4)
+        self._compact = compact
         self.setFixedHeight(32)
         self.setSizePolicy(
             QSizePolicy.Policy.Expanding,
             QSizePolicy.Policy.Fixed,
         )
 
-        self._model = model
-        self._filter_locally = filter_locally
-        self._local_filter_keys = set(local_filter_keys or set())
-        self._filter_columns = list(model.columns)
-        if filters is not None:
-            self._filters = list(filters)
-        else:
-            self._filters = [
-                FilterEntry(
-                    key=column.key,
-                    label=column.label,
-                    options=[],
-                    icon=column.icon,
-                    entity=column.entity,
-                )
-                for column in model.columns
-                if column.filterable
-            ]
-        if extra_filters:
-            self._filters.extend(extra_filters)
+        self._filters = list(filters or [])
+        self._placeholder = placeholder
         self._criteria: list[FilterCriterion] = []
         self._editing_criterion: FilterCriterion | None = None
-
-        # Proxy model wraps the source model
-        self._proxy = AYTableFilterProxyModel(self)
-        self._proxy.setSourceModel(model)
-        self._proxy.set_row_value_getter(self._get_row_value)
-        self._proxy.set_tree_state_getters(
-            self._is_tree_mode,
-            self._has_unloaded_children,
-        )
-        # Force a full re-scan whenever new rows are loaded, but only in
-        # tree mode. There a parent folder can be tentatively accepted
-        # while its children are still unloaded (see
-        # `AYTableFilterProxyModel.filterAcceptsRow`); once children
-        # arrive that parent's real verdict can only be resolved by
-        # re-running the filter. `QSortFilterProxyModel` already runs
-        # `filterAcceptsRow` automatically for every newly inserted row on
-        # its own, and again for a row whose `dataChanged` fires, so in
-        # flat mode - where a leaf row's verdict depends only on its own
-        # (already-enriched) data - forcing a full O(loaded rows) re-scan
-        # on every page is pure waste. That waste compounds badly with a
-        # local (client-side-only) filter: matches can be rare, pages keep
-        # arriving, and each re-scan gets more expensive than the last.
-        # Debounced for the tree-mode case, so a burst of pages arriving
-        # in quick succession triggers one re-scan instead of one per page.
-        self._refresh_filter_timer = QTimer(self)
-        self._refresh_filter_timer.setSingleShot(True)
-        self._refresh_filter_timer.setInterval(60)
-        self._refresh_filter_timer.timeout.connect(self._proxy.refresh_filter)
-
-        def _on_source_rows_inserted(*_args: Any) -> None:
-            if self._is_tree_mode():
-                self._refresh_filter_timer.start()
-
-        model.rowsInserted.connect(_on_source_rows_inserted)
+        self._quick_actions: dict[str, AYButton] = {}
 
         # Shared dropdown instance (reused across open calls)
         self._dropdown = _FilterDropdown(
-            model,
+            values_getter,
             self,
             filters=self._filters,
+            search_key=search_key,
         )
         self._dropdown.criterion_ready.connect(self._on_criterion_ready)
 
@@ -1791,8 +2087,11 @@ class AYTableFilter(AYContainer):
         self._search_btn.setFixedSize(24, 24)
         self._search_btn.clicked.connect(self._open_filter_dropdown)
         self.add_widget(self._search_btn)
-        self._filter_shortcut = QShortcut(QKeySequence("Ctrl+F"), self)
-        self._filter_shortcut.activated.connect(self._open_filter_dropdown)
+        if shortcut:
+            self._filter_shortcut = QShortcut(QKeySequence(shortcut), self)
+            self._filter_shortcut.activated.connect(
+                self._open_filter_dropdown
+            )
 
         # main container for criteria badges
         self._criteria_container = AYHBoxLayout(spacing=4, margin=0)
@@ -1809,33 +2108,9 @@ class AYTableFilter(AYContainer):
         self._editing_criterion = None
         self._dropdown.open_for_new(self)
 
-    def _get_row_value(self, index: QModelIndex, key: str) -> Any:
-        """Return an extra filter value for a source-model row."""
-        node = index.internalPointer()
-        return getattr(node, "row_data", {}).get(key)
-
-    def _is_tree_mode(self) -> bool:
-        """Return whether the source model currently represents a tree."""
-        return bool(getattr(self._model, "_tree_mode", False))
-
-    @staticmethod
-    def _has_unloaded_children(index: QModelIndex) -> bool:
-        """Return whether a tree row has children that are not loaded."""
-        node = index.internalPointer()
-        return bool(
-            node is not None
-            and getattr(node, "row_has_children", False)
-            and not getattr(node, "children_loaded", True)
-        )
-
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
-
-    @property
-    def filter_model(self) -> AYTableFilterProxyModel:
-        """Return the proxy model to set on the view."""
-        return self._proxy
 
     def get_criteria(self) -> list[FilterCriterion]:
         """Return a copy of the currently active filter criteria.
@@ -1846,27 +2121,22 @@ class AYTableFilter(AYContainer):
         return list(self._criteria)
 
     def set_active_criteria(self, criteria: list[FilterCriterion]) -> None:
-        """Replace the active filter criteria and refresh the bar/proxy.
-
-        Distinct from :meth:`AYTableFilterProxyModel.set_criteria` —
-        the proxy method takes ``(criteria, columns)`` and lives on the
-        proxy instance returned by :attr:`filter_model`.  Calling that
-        proxy method directly bypasses the bar's badge rendering and is
-        unsupported for external callers.
+        """Replace the active filter criteria and refresh the bar.
 
         Args:
             criteria: New criteria to apply.  An empty list clears the
                 filter bar.
         """
         self._criteria = list(criteria)
+        filter_keys = {entry.key for entry in self._filters}
+        for criterion in self._criteria:
+            if criterion.key in filter_keys:
+                criterion.attribute_label = self._get_criterion_label(
+                    criterion.key
+                )
         self._editing_criterion = None
         self._rebuild_bar()
-        self._update_proxy()
-
-    def set_columns(self, columns: list[TableColumn]) -> None:
-        """Update the source columns used for local filtering."""
-        self._filter_columns = list(columns)
-        self._update_proxy()
+        self._on_criteria_changed()
 
     def set_filters(
         self,
@@ -1879,8 +2149,7 @@ class AYTableFilter(AYContainer):
         if retain_unavailable_criteria:
             return
 
-        available_keys = {item.key for item in self._filters}
-        available_keys.update(column.key for column in self._filter_columns)
+        available_keys = self._get_available_filter_keys()
         criteria = [
             item for item in self._criteria
             if item.key in available_keys
@@ -1889,22 +2158,14 @@ class AYTableFilter(AYContainer):
             return
         self._criteria = criteria
         self._rebuild_bar()
-        self._update_proxy()
-
-    def set_local_filter_keys(self, keys: set[str]) -> None:
-        """Set criteria that should always be evaluated by the proxy."""
-        normalized = set(keys)
-        if self._local_filter_keys == normalized:
-            return
-        self._local_filter_keys = normalized
-        self._update_proxy()
+        self._on_criteria_changed()
 
     def set_filter_entry_values(
         self,
         key: str,
-        values: list[str],
+        values: list[str | ValueOption],
     ) -> None:
-        """Update the fixed values offered by an extra filter entry."""
+        """Update the fixed values offered by a filter entry."""
         for entry in self._filters:
             if entry.key == key:
                 entry.options = list(values)
@@ -1912,10 +2173,51 @@ class AYTableFilter(AYContainer):
 
     def set_column_filter_values(
         self,
-        values: dict[str, list[str]],
+        values: dict[str, list[str | ValueOption]],
     ) -> None:
         """Set project-wide values offered for regular column filters."""
         self._dropdown.set_column_values(values)
+
+    def create_quick_action(
+        self,
+        key: str,
+        icon: str,
+        tooltip: str = "",
+        parent: QWidget | None = None,
+    ) -> AYButton:
+        """Create a button toggling a flag filter of the bar.
+
+        The button is checked while the filter is active. It is not part
+        of the bar, the owner places it, e.g. next to the bar as the
+        frontend does.
+
+        Args:
+            key: Key of a filter entry that is a flag.
+            icon: Material symbol of the button.
+            tooltip: Tooltip of the button.
+            parent: Parent widget of the button.
+
+        Returns:
+            The button, e.g. to show a count with its text.
+        """
+        # Filled, as the buttons next to the field of the frontend
+        button = AYButton(
+            icon=icon,
+            icon_size=18,
+            variant=AYButton.Variants.Surface,
+            checkable=True,
+            tooltip=tooltip,
+            parent=parent,
+        )
+        button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        button.setFixedHeight(self.minimumHeight())
+        button.setMinimumWidth(self.minimumHeight())
+        button.clicked.connect(
+            lambda _checked=False, k=key: self._toggle_flag(k)
+        )
+        self._quick_actions[key] = button
+        self._update_quick_actions()
+        return button
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         """Open the add-filter menu when unused bar space is clicked."""
@@ -1931,6 +2233,18 @@ class AYTableFilter(AYContainer):
             self,
         )
         event.accept()
+
+    # ------------------------------------------------------------------
+    # Overridable hooks
+    # ------------------------------------------------------------------
+
+    def _on_criteria_changed(self) -> None:
+        """Called after the criteria changed, reports them."""
+        self.filters_changed.emit(list(self._criteria))
+
+    def _get_available_filter_keys(self) -> set[str]:
+        """Keys of the criteria kept when the filters are replaced."""
+        return {item.key for item in self._filters}
 
     def _update_tooltip(self) -> None:
         """Describe every active criterion, one per line.
@@ -1958,10 +2272,11 @@ class AYTableFilter(AYContainer):
         """Clear and repopulate the bar with current criteria."""
         self._criteria_container.clear()
         self._update_tooltip()
+        self._update_quick_actions()
 
         if not self._criteria:
             empty_btn = AYButton(
-                "Filter",
+                self._placeholder,
                 variant=AYButton.Variants.Table_Filter,
                 label_alignment=Qt.AlignmentFlag.AlignLeft,
                 fixed_width=False,
@@ -1970,8 +2285,10 @@ class AYTableFilter(AYContainer):
             self._criteria_container.addWidget(empty_btn)
             return
 
+        icons = {entry.key: entry.icon for entry in self._filters}
+        options_by_key = self._dropdown.get_value_options()
         for i, criterion in enumerate(self._criteria):
-            if i > 0:
+            if i > 0 and not self._compact:
                 sep = AYLabel("and", dim=True)
                 sep.setContentsMargins(2, 0, 2, 0)
                 sep.setAttribute(
@@ -1979,7 +2296,11 @@ class AYTableFilter(AYContainer):
                 )
                 self._criteria_container.addWidget(sep)
 
-            badge = _CriterionBadge(criterion)
+            badge = _CriterionBadge(
+                criterion,
+                icon=icons.get(criterion.key) if self._compact else None,
+                options=options_by_key.get(criterion.key),
+            )
             badge.edit_requested.connect(self._on_badge_edit)
             badge.remove_requested.connect(self._on_badge_remove)
             self._criteria_container.addWidget(badge)
@@ -1995,6 +2316,11 @@ class AYTableFilter(AYContainer):
 
         self._criteria_container.addStretch()
 
+    def _update_quick_actions(self) -> None:
+        active_keys = {criterion.key for criterion in self._criteria}
+        for key, button in self._quick_actions.items():
+            button.setChecked(key in active_keys)
+
     # ------------------------------------------------------------------
     # Criterion handlers
     # ------------------------------------------------------------------
@@ -2005,9 +2331,24 @@ class AYTableFilter(AYContainer):
             (item for item in self._filters if item.key == key),
             None,
         )
-        if entry is None or entry.entity == "Other":
-            return entry.label if entry is not None else key
+        if entry is None:
+            return key
+        if entry.entity == "Other" or entry.label.startswith(entry.entity):
+            return entry.label
         return f"{entry.entity} {entry.label}"
+
+    def _toggle_flag(self, key: str) -> None:
+        """Add the criterion of a flag filter, or remove it."""
+        criteria = [c for c in self._criteria if c.key != key]
+        if len(criteria) == len(self._criteria):
+            criteria.append(
+                FilterCriterion(
+                    key=key,
+                    attribute_label=self._get_criterion_label(key),
+                    values=[FLAG_VALUE],
+                )
+            )
+        self.set_active_criteria(criteria)
 
     def _on_criterion_ready(
         self,
@@ -2047,7 +2388,7 @@ class AYTableFilter(AYContainer):
 
         self._editing_criterion = None
         self._rebuild_bar()
-        self._update_proxy()
+        self._on_criteria_changed()
 
     def _on_badge_edit(self, criterion: FilterCriterion) -> None:
         self._editing_criterion = criterion
@@ -2056,7 +2397,7 @@ class AYTableFilter(AYContainer):
     def _on_badge_remove(self, criterion: FilterCriterion) -> None:
         self._criteria = [c for c in self._criteria if c is not criterion]
         self._rebuild_bar()
-        self._update_proxy()
+        self._on_criteria_changed()
         self._refresh_criteria_popup()
 
     def _refresh_criteria_popup(self) -> None:
@@ -2076,6 +2417,149 @@ class AYTableFilter(AYContainer):
             {entry.key: entry for entry in self._filters},
             self,
         )
+
+
+class AYTableFilter(AYFilterBar):
+    """Filter bar bound to a PaginatedTableModel.
+
+    Applies the criteria via an internal ``AYTableFilterProxyModel``,
+    and offers the values found in the loaded rows of a column.
+
+    Typical usage::
+
+        filter_bar = AYTableFilter(model=source_model)
+        table.setModel(filter_bar.filter_model)
+        layout.addWidget(filter_bar)
+        layout.addWidget(table)
+
+    Signals:
+        filters_changed: Emitted after any criteria change.
+                         Passes the current list of FilterCriterion.
+    """
+
+    def __init__(
+        self,
+        model: PaginatedTableModel,
+        parent: QWidget | None = None,
+        extra_filters: list[FilterEntry] | None = None,
+        filters: list[FilterEntry] | None = None,
+        filter_locally: bool = True,
+        local_filter_keys: set[str] | None = None,
+    ) -> None:
+        if filters is not None:
+            filters = list(filters)
+        else:
+            filters = [
+                FilterEntry(
+                    key=column.key,
+                    label=column.label,
+                    options=[],
+                    icon=column.icon,
+                    entity=column.entity,
+                )
+                for column in model.columns
+                if column.filterable
+            ]
+        if extra_filters:
+            filters.extend(extra_filters)
+
+        self._model = model
+        self._filter_locally = filter_locally
+        self._local_filter_keys = set(local_filter_keys or set())
+        self._filter_columns = list(model.columns)
+
+        # Proxy model wraps the source model
+        self._proxy = AYTableFilterProxyModel()
+        self._proxy.setSourceModel(model)
+        self._proxy.set_row_value_getter(self._get_row_value)
+        self._proxy.set_tree_state_getters(
+            self._is_tree_mode,
+            self._has_unloaded_children,
+        )
+
+        super().__init__(
+            filters,
+            parent=parent,
+            values_getter=model.get_distinct_values,
+            shortcut="Ctrl+F",
+        )
+        self.setObjectName("AYTableFilter")
+        self._proxy.setParent(self)
+
+        # Force a full re-scan whenever new rows are loaded, but only in
+        # tree mode. There a parent folder can be tentatively accepted
+        # while its children are still unloaded (see
+        # `AYTableFilterProxyModel.filterAcceptsRow`); once children
+        # arrive that parent's real verdict can only be resolved by
+        # re-running the filter. `QSortFilterProxyModel` already runs
+        # `filterAcceptsRow` automatically for every newly inserted row on
+        # its own, and again for a row whose `dataChanged` fires, so in
+        # flat mode - where a leaf row's verdict depends only on its own
+        # (already-enriched) data - forcing a full O(loaded rows) re-scan
+        # on every page is pure waste. That waste compounds badly with a
+        # local (client-side-only) filter: matches can be rare, pages keep
+        # arriving, and each re-scan gets more expensive than the last.
+        # Debounced for the tree-mode case, so a burst of pages arriving
+        # in quick succession triggers one re-scan instead of one per page.
+        self._refresh_filter_timer = QTimer(self)
+        self._refresh_filter_timer.setSingleShot(True)
+        self._refresh_filter_timer.setInterval(60)
+        self._refresh_filter_timer.timeout.connect(self._proxy.refresh_filter)
+
+        def _on_source_rows_inserted(*_args: Any) -> None:
+            if self._is_tree_mode():
+                self._refresh_filter_timer.start()
+
+        model.rowsInserted.connect(_on_source_rows_inserted)
+
+    def _get_row_value(self, index: QModelIndex, key: str) -> Any:
+        """Return an extra filter value for a source-model row."""
+        node = index.internalPointer()
+        return getattr(node, "row_data", {}).get(key)
+
+    def _is_tree_mode(self) -> bool:
+        """Return whether the source model currently represents a tree."""
+        return bool(getattr(self._model, "_tree_mode", False))
+
+    @staticmethod
+    def _has_unloaded_children(index: QModelIndex) -> bool:
+        """Return whether a tree row has children that are not loaded."""
+        node = index.internalPointer()
+        return bool(
+            node is not None
+            and getattr(node, "row_has_children", False)
+            and not getattr(node, "children_loaded", True)
+        )
+
+    # ------------------------------------------------------------------
+    # Public API
+    # ------------------------------------------------------------------
+
+    @property
+    def filter_model(self) -> AYTableFilterProxyModel:
+        """Return the proxy model to set on the view."""
+        return self._proxy
+
+    def set_columns(self, columns: list[TableColumn]) -> None:
+        """Update the source columns used for local filtering."""
+        self._filter_columns = list(columns)
+        self._update_proxy()
+
+    def set_local_filter_keys(self, keys: set[str]) -> None:
+        """Set criteria that should always be evaluated by the proxy."""
+        normalized = set(keys)
+        if self._local_filter_keys == normalized:
+            return
+        self._local_filter_keys = normalized
+        self._update_proxy()
+
+    def _on_criteria_changed(self) -> None:
+        self._update_proxy()
+
+    def _get_available_filter_keys(self) -> set[str]:
+        available_keys = super()._get_available_filter_keys()
+        available_keys.update(column.key for column in self._filter_columns)
+        return available_keys
 
     def _update_proxy(self) -> None:
         if self._filter_locally:

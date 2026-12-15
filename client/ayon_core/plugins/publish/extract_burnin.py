@@ -5,7 +5,6 @@ import tempfile
 import platform
 import shutil
 
-import clique
 import pyblish.api
 
 from ayon_core import resources, AYON_CORE_ROOT
@@ -22,7 +21,8 @@ from ayon_core.lib import (
 from ayon_core.lib.profiles_filtering import filter_profiles
 from ayon_core.pipeline.publish.lib import (
     add_repre_files_for_cleanup,
-    get_default_reviewable_layers
+    get_default_reviewable_layers,
+    get_file_collections,
 )
 
 
@@ -255,7 +255,7 @@ class ExtractBurnin(publish.Extractor):
                     src_filepaths,
                     new_staging_dir,
                     review_layers=review_layers,
-                    log=self.log,
+                    logger=self.log,
                 )
 
             # Add anatomy keys to burnin_data.
@@ -264,10 +264,6 @@ class ExtractBurnin(publish.Extractor):
 
             custom_data = copy.deepcopy(
                 instance.data.get("customData") or {}
-            )
-            # Backwards compatibility (since 2022/04/07)
-            custom_data.update(
-                instance.data.get("custom_burnin_data") or {}
             )
 
             # Add context data burnin_data.
@@ -619,7 +615,7 @@ class ExtractBurnin(publish.Extractor):
         # - not used if input is not a sequence
         first_frame = None
         if is_sequence:
-            collections, _ = clique.assemble(input_filenames)
+            collections, _ = get_file_collections(input_filenames)
             if not collections:
                 is_sequence = False
             else:

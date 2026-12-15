@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import atexit
-import logging
 import tempfile
 import webbrowser
 from pathlib import Path
@@ -27,11 +26,11 @@ from qtpy.QtGui import (
 )
 from qtpy.QtWidgets import QLabel, QLayout, QMessageBox, QTextEdit, QWidget
 
+from ayon_core.lib import Logger
+
 from ..data_models import (
     CommentModel,
-    EntityMention,
     StatusChangeModel,
-    User,
     VersionPublishModel,
     relative_date,
 )
@@ -39,7 +38,10 @@ from ..image_cache import ImageCache, make_activity_cache_key
 from ..style_types import get_ayon_style
 from ..utils import color_blend
 from .buttons import AYButton
-from .comment_completion import is_mention_href
+from .comment_completion import (
+    MentionSource,
+    is_mention_href,
+)
 from .container import AYContainer
 from .entity_thumbnail import AYEntityThumbnail
 from .gallery_dialog import GalleryDialog
@@ -48,7 +50,7 @@ from .layouts import AYHBoxLayout
 from .markdown_edit import AYMarkdownEdit
 from .user_image import AYUserImage
 
-logger = logging.getLogger(__name__)
+logger = Logger.get_logger(__name__)
 
 # ACTIVITY ROWS --------------------------------------------------------------
 
@@ -63,6 +65,7 @@ def _create_status_label(
     status_name: str,
     status_definitions: list[dict[str, Any]],
     icon_only: bool = False,
+    dim: bool = False,
 ) -> AYLabel:
     """Create a label of a status with its icon and color.
 
@@ -73,6 +76,7 @@ def _create_status_label(
             not defined is shown by its name only.
         icon_only: Show only the icon, with the name in the tooltip. The
             name is shown anyway if the status has no icon.
+        dim: Show the name dimmed, the icon keeps the color of the status.
 
     Returns:
         The status label.
@@ -95,6 +99,7 @@ def _create_status_label(
         )
     return AYLabel(
         status_name,
+        dim=dim,
         icon=icon,
         icon_color=status.get("color", ""),
         icon_size=14,
@@ -347,27 +352,25 @@ class AYPublish(AYActivityRow):
         text.add_widget(
             AYLabel(
                 data.product,
-                icon="layers",
-                icon_size=14,
                 elide_mode=Qt.TextElideMode.ElideMiddle,
             )
         )
+        # As on the frontend: the version, and its status on the right
         version_line = AYContainer(
             layout=AYContainer.Layout.HBox,
             variant=AYContainer.Variants.High,
             layout_spacing=8,
         )
-        version_line.add_widget(AYLabel(data.version, dim=True))
+        version_line.add_widget(AYLabel(data.version))
+        version_line.addStretch(1)
         if data.status:
             status_label = _create_status_label(
-                data.status, status_definitions or []
+                data.status, status_definitions or [], dim=True
             )
             status_label.setToolTip(
                 f"Current status of the version: {data.status}"
             )
-            version_line.add_widget(status_label, stretch=1)
-        else:
-            version_line.addStretch(1)
+            version_line.add_widget(status_label)
         text.add_widget(version_line)
         self.detail.add_widget(text, stretch=1)
 
@@ -411,7 +414,6 @@ class AYCommentField(AYMarkdownEdit):
         text: str = "",
         read_only: bool = False,
         num_lines: int = 0,
-        user_list: list[User] | None = None,
         model: CommentModel | None = None,
         variant: AYMarkdownEdit.Variants = AYMarkdownEdit.Variants.Default,
         **kwargs,
@@ -424,7 +426,10 @@ class AYCommentField(AYMarkdownEdit):
         self._checkboxes_enabled: bool = True
 
         super().__init__(
-            *args, user_list=user_list, variant=variant, **kwargs
+            *args,
+            read_only=read_only,
+            variant=variant,
+            **kwargs,
         )
         self.setSizeAdjustPolicy(QTextEdit.SizeAdjustPolicy.AdjustToContents)
         self.set_markdown(text)
@@ -443,7 +448,6 @@ class AYCommentField(AYMarkdownEdit):
             self.setPlaceholderText(
                 "Comment or mention with @user, @@version, @@@task..."
             )
-        self.setReadOnly(self._read_only)
 
     def get_bg_color(self, base_color: str):
         if not self._bg_color:
@@ -791,22 +795,27 @@ class AYImageAttachment(QLabel):
 
 
 class AYComment(AYContainer):
-    """Enhanced comment widget that displays images from CommentModel.files."""
+    """Enhanced comment widget that displays images from CommentModel.files.
+
+    Args:
+        *args: Forwarded to ``AYContainer``.
+        data: The comment to display.
+        mention_source: Users, versions and tasks which can be mentioned
+            while editing, can be shared with other comment editors.
+        **kwargs: Forwarded to ``AYContainer``.
+    """
 
     comment_deleted = Signal(object)
     comment_edited = Signal(object)
-    # The popup to mention a version or task opened
-    mention_entities_requested = Signal()
 
     def __init__(
         self,
         *args,
         data: CommentModel | None = None,
-        user_list: list[User] | None = None,
+        mention_source: MentionSource | None = None,
         **kwargs,
     ):
         self._data = data if data else CommentModel()
-        self._user_list: list[User] = user_list or []
         self._bg_color = None
         self._image_widgets = {}
         self._attachments_built = False
@@ -821,6 +830,7 @@ class AYComment(AYContainer):
             layout_margin=1,
             **kwargs,
         )
+        self._mention_source = mention_source or MentionSource(self)
 
         self._build()
 
@@ -829,9 +839,6 @@ class AYComment(AYContainer):
             self.update_comment()
 
         self.text_field.checklist_changed.connect(self._on_checklist_changed)
-        self.text_field.mention_entities_requested.connect(
-            self.mention_entities_requested
-        )
 
     def update_comment(self, data: CommentModel | None = None):
         prev_data = self._data
@@ -843,22 +850,6 @@ class AYComment(AYContainer):
         if not self._attachments_built or prev_data.files != self._data.files:
             self.images_container.clear()
             self._build_image_attachments()
-
-    def set_mention_entities(
-        self,
-        versions: list[EntityMention] | None = None,
-        tasks: list[EntityMention] | None = None,
-    ) -> None:
-        """Set the versions (``@@``) and tasks (``@@@``) to mention.
-
-        Either up front or in response to
-        :attr:`mention_entities_requested`.
-        """
-        self.text_field.set_mention_entities(versions, tasks)
-
-    def clear_mention_entities(self) -> None:
-        """Forget the versions and tasks, they show as loading until set."""
-        self.text_field.clear_mention_entities()
 
     def _build_top_bar(self):
         self.user_icon = AYUserImage(
@@ -928,8 +919,9 @@ class AYComment(AYContainer):
             parent=self,
         )
         self.edit_button.setFixedSize(bsize, bsize)
-        self.edit_frame.add_widget(self.del_button)
+        # Delete is the last button, as on the frontend
         self.edit_frame.add_widget(self.edit_button)
+        self.edit_frame.add_widget(self.del_button)
         self.top_line.addStretch(100)
         self.top_line.add_widget(self.edit_frame)
         self.edit_frame.setVisible(False)
@@ -942,7 +934,7 @@ class AYComment(AYContainer):
             self,
             text=self._data.comment,
             read_only=True,
-            user_list=self._user_list,
+            mention_source=self._mention_source,
             model=self._data,
             variant=AYCommentField.Variants.High,
         )

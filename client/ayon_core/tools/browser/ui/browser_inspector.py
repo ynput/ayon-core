@@ -6,13 +6,16 @@ from collections import defaultdict
 from ayon_core.ui.components.buttons import AYButton
 from ayon_core.ui.components.container import AYContainer
 from ayon_core.ui.components.entity_thumbnail import AYEntityThumbnail
+from ayon_core.ui.color_utils import get_pill_colors
 from ayon_core.ui.components.label import AYLabel
 from ayon_core.ui.components.layouts import AYHBoxLayout
 from ayon_core.ui.components.tab_bar import AYTabBar
 from ayon_core.ui.components.table_view import AYTableView
+from ayon_core.ui.components.tag import AYValuePill
 from ayon_core.ui.components.task_queue import AsyncTask, get_task_queue
 from ayon_core.ui.components.user_avatars import UserAvatarCache
 from ayon_core.ui.image_cache import ImageCache
+from ayon_core.ui.style import get_ayon_style_data
 from qtpy import QtCore, QtGui, QtWidgets, shiboken
 
 from ayon_core.tools.browser.abstract import LoadersGrouping, RepreItem
@@ -24,7 +27,10 @@ from ayon_core.tools.utils import get_qt_icon
 from ayon_core.tools.utils.activity_widget import ActivityWidget
 
 from ._browser_cell_delegates import format_relative_time
+from ._browser_filmstrip import FilmstripOverlay
 from ._browser_thumbnails import _thumbnail_loader
+
+MIXED = "Mixed"
 
 
 class ReviewInspector(AYContainer):
@@ -32,6 +38,8 @@ class ReviewInspector(AYContainer):
 
     # Activity of a larger selection is too mixed to be useful
     activity_selection_limit = 20
+    # Margin of the content on the sides of the inspector
+    side_margin = 10
 
     def __init__(
         self,
@@ -49,6 +57,9 @@ class ReviewInspector(AYContainer):
             **kwargs,
         )
         self._layout.setAlignment(QtCore.Qt.AlignTop)
+        # Line below the tabs goes from side to side, the content has the
+        #   side margins instead
+        self._layout.setContentsMargins(0, 10, 0, 10)
         self.setMinimumWidth(300)
 
         self._controller = controller
@@ -78,12 +89,15 @@ class ReviewInspector(AYContainer):
         self._first_update_measured: bool = False
 
         self._build()
+        # Activity of selected folders is shown without a selected version
+        controller.selection_changed.connect(self._on_folders_selected)
 
     def _build(self) -> None:
         """Build the inspector UI. This is a placeholder method."""
 
         # top bar with path and close button
         top_bar = AYHBoxLayout(margin=0, spacing=5)
+        top_bar.setContentsMargins(self.side_margin, 0, self.side_margin, 0)
         self._path_label = AYLabel(
             "",
             dim=True,
@@ -107,14 +121,23 @@ class ReviewInspector(AYContainer):
             variant=AYEntityThumbnail.Variants.Entity_Card,
             size=(280, 160),
         )
+        # Scrub through the video reviewable while hovering the thumbnail
+        self._filmstrip = FilmstripOverlay(
+            self._thumbnail,
+            background=self._thumbnail._bg_color,
+        )
         thumb_wrapper = AYHBoxLayout(margin=0, spacing=0)
         thumb_wrapper.setAlignment(QtCore.Qt.AlignCenter)
         thumb_wrapper.addWidget(self._thumbnail)
         self.add_layout(thumb_wrapper)
 
         # Details and activity share the space below the thumbnail, so
-        #   the activity does not make the inspector any wider.
-        self._tabs = AYTabBar(["Details", "Activity"])
+        #   the activity does not make the inspector any wider. Tabs are
+        #   laid out as on the frontend, but details are shown first.
+        self._tabs = AYTabBar(side_margin=self.side_margin)
+        self._tabs.add_tab("Activity", icon="forum", icon_only=True)
+        self._tabs.add_stretch()
+        details_index = self._tabs.add_tab("Details")
         self.add_widget(self._tabs)
         details_page = AYContainer(
             layout=AYContainer.Layout.VBox,
@@ -122,37 +145,28 @@ class ReviewInspector(AYContainer):
             layout_spacing=10,
         )
         details_page._layout.setAlignment(QtCore.Qt.AlignTop)
-        activity_page = AYContainer(
-            layout=AYContainer.Layout.VBox,
-            variant=AYContainer.Variants.Low,
-            layout_spacing=6,
-        )
-        # Tells what the activity is of, a selected group of versions
-        #   shows the activity of one of them.
-        self._activity_context_label = AYLabel(
-            "",
-            dim=True,
-            icon="layers",
-            icon_size=14,
-            elide_mode=QtCore.Qt.TextElideMode.ElideMiddle,
-            rel_text_size=-1,
-        )
-        self._activity_context_label.setVisible(False)
         self._activity = ActivityWidget(
             self._controller, avatar_cache=self._avatar_cache
         )
-        activity_page.add_widget(self._activity_context_label)
-        activity_page.add_widget(self._activity, stretch=1)
         self._pages = QtWidgets.QStackedWidget()
+        self._pages.addWidget(self._activity)
         self._pages.addWidget(details_page)
-        self._pages.addWidget(activity_page)
         self._tabs.current_changed.connect(self._pages.setCurrentIndex)
-        self.add_widget(self._pages, stretch=1)
+        self._tabs.set_current(details_index)
+        pages_wrapper = AYContainer(
+            layout=AYContainer.Layout.VBox,
+            variant=AYContainer.Variants.Low,
+        )
+        pages_wrapper._layout.setContentsMargins(
+            self.side_margin, 0, self.side_margin, 0
+        )
+        pages_wrapper.add_widget(self._pages)
+        self.add_widget(pages_wrapper, stretch=1)
 
         # Version info
         details_page.add_widget(
             AYLabel(
-                "Version Info",
+                "Version info",
                 variant=AYLabel.Variants.Default,
                 rel_text_size=1,
             )
@@ -174,6 +188,11 @@ class ReviewInspector(AYContainer):
         self.info_lyt.add_row(
             AYLabel("Version:", dim=True), self._version_value
         )
+        # status and tags
+        self._status_value = self._make_pills_row()
+        self.info_lyt.add_row(AYLabel("Status:", dim=True), self._status_value)
+        self._tags_value = self._make_pills_row()
+        self.info_lyt.add_row(AYLabel("Tags:", dim=True), self._tags_value)
         # comment
         self._comment_value = AYLabel("-", copy_text=True)
         self._comment_value.setWordWrap(True)
@@ -185,6 +204,9 @@ class ReviewInspector(AYContainer):
         )
         cmt_wrapper.add_widget(self._comment_value, stretch=1)
         self.info_lyt.add_row(AYLabel("Comment:", dim=True), cmt_wrapper)
+        # author
+        self._author_value = AYLabel("-")
+        self.info_lyt.add_row(AYLabel("Author:", dim=True), self._author_value)
         # created
         self._created_value = AYLabel("-")
         self.info_lyt.add_row(
@@ -219,6 +241,15 @@ class ReviewInspector(AYContainer):
         )
         self._representations = Representations(self._controller)
         details_page.add_widget(self._representations)
+
+    @staticmethod
+    def _make_pills_row() -> AYContainer:
+        return AYContainer(
+            layout=AYContainer.Layout.Flow,
+            variant=AYContainer.Variants.Low,
+            layout_margin=0,
+            layout_spacing=4,
+        )
 
     def set_view(self, view: QtWidgets.QAbstractItemView) -> None:
         """Set the view for the inspector."""
@@ -267,6 +298,9 @@ class ReviewInspector(AYContainer):
     def _on_model_reset(self) -> None:
         """Clear the selection when the model is reset."""
         self._current_selection.clear()
+        self._update()
+
+    def _on_folders_selected(self, _folder_ids: list[str]) -> None:
         self._update()
 
     def eventFilter(self, obj: QtCore.QObject, event: QtCore.QEvent) -> bool:
@@ -357,37 +391,44 @@ class ReviewInspector(AYContainer):
         ]
         n_sel = len(selected_data)
         single = n_sel <= 1
-        default = "-" if single else f"{n_sel} items selected"
 
         data = selected_data[0] if selected_data else {}
 
+        def shared(key: str) -> str:
+            values = {str(d.get(key) or "") for d in selected_data}
+            if len(values) > 1:
+                return MIXED
+            return next(iter(values), "") or "-"
+
         self._path_label.setText(
-            data.get("path", default) if single else default
+            data.get("path", "-") if single else f"{n_sel} versions selected"
         )
-        self._product_value.setText(
-            data.get("productName", default) if single else default
+        self._product_value.setText(shared("productName"))
+        self._version_value.setText(shared("version"))
+        self._comment_value.setText(shared("comment"))
+        self._author_value.setText(shared("author__label"))
+        created_at = shared("createdAt")
+        self._created_value.setText(
+            created_at
+            if created_at in (MIXED, "-")
+            else format_relative_time(created_at) or "-"
         )
-        self._version_value.setText(
-            data.get("version", default) if single else default
-        )
-        self._comment_value.setText(
-            data.get("comment", default) or default if single else default
-        )
-        created = (
-            format_relative_time(data.get("createdAt", "")) if single else ""
-        )
-        self._created_value.setText(created or default)
         # The relative text is the readable one; keep the exact local
         # timestamp a hover away.
         self._created_value.setToolTip(
-            data.get("createdAt__tooltip", "") if single else ""
+            data.get("createdAt__tooltip", "") if created_at != MIXED else ""
         )
-        source = data.get("source", default) if single else default
+        source = shared("source")
         self._source_value.setToolTip(source)
         self._source_value.setText(source)
+        self._set_status(shared("status"), data)
+        self._set_tags(selected_data)
 
         thumb_keys: list[str] = []
         version_ids: list[str] = []
+        # A featured hero version has the activity of the version it was
+        #   made from, but representations of the hero version
+        activity_version_ids: list[str] = []
         project_name: str = data.get("project_name", "")
         for d in selected_data:
             tid = d.get("thumbnailId", "")
@@ -396,6 +437,12 @@ class ReviewInspector(AYContainer):
             if tid and vid and pname:
                 thumb_keys.append(f"{pname}/{vid}/{tid}")
             version_ids.append(d.get("_action_version_id") or vid)
+            activity_version_ids.append(vid)
+
+        if single and version_ids:
+            self._filmstrip.set_source(project_name, version_ids[0])
+        else:
+            self._filmstrip.set_source()
 
         if thumb_keys:
             thumb_keys = sorted(thumb_keys)  # limit cache misses
@@ -404,18 +451,7 @@ class ReviewInspector(AYContainer):
             self._current_thumb_key = ""
             self._thumbnail.set_thumbnail("")
 
-        if len(version_ids) > self.activity_selection_limit:
-            self._set_activity_label("")
-            self._activity.set_context(
-                None, [], f"{n_sel} versions selected"
-            )
-        else:
-            self._set_activity_label(self._get_activity_label(selected_data))
-            self._activity.set_context(
-                project_name,
-                version_ids,
-                "Select a version to see its activity",
-            )
+        self._update_activity(project_name, activity_version_ids)
 
         # Fetch and display representations for all selected versions.
         if self._controller and project_name and version_ids:
@@ -424,36 +460,79 @@ class ReviewInspector(AYContainer):
             self._repre_request_key = ""
             self._representations.set_items([])
 
-    @staticmethod
-    def _get_activity_label(selected_data: list[dict]) -> str:
-        """Label of the versions that the activity is shown of.
+    def _update_activity(
+        self, project_name: str, version_ids: list[str]
+    ) -> None:
+        """Show activity of the selected versions, or of their folders.
+
+        As on the frontend, the activity of the folders selected in the
+        hierarchy is shown when no version is selected.
 
         Args:
-            selected_data: Data of the selected rows with a version.
-
-        Returns:
-            Product and version name of a single version, the count of
-                more versions, or an empty string without a version.
+            project_name: Project of the selected versions.
+            version_ids: Ids of the selected versions.
         """
-        if not selected_data:
-            return ""
-        if len(selected_data) > 1:
-            return f"{len(selected_data)} versions"
-        data = selected_data[0]
-        # A group row of a product shows its featured version
-        version_name = data.get("_version_name") or data.get("version")
-        return " ".join(
-            str(name)
-            for name in (data.get("productName"), version_name)
-            if name
+        if len(version_ids) > self.activity_selection_limit:
+            self._activity.set_context(
+                None, [], f"{len(version_ids)} versions selected"
+            )
+            return
+
+        if version_ids:
+            self._activity.set_context(project_name, version_ids)
+            return
+
+        folder_ids = self._controller.selected_hierarchy_folder_ids
+        if len(folder_ids) > self.activity_selection_limit:
+            folder_ids = []
+        self._activity.set_context(
+            self._controller.current_project,
+            folder_ids,
+            "Select a folder or version to see its activity",
         )
 
-    def _set_activity_label(self, label: str) -> None:
-        self._activity_context_label.setText(label)
-        # Changed text removes the icon of a label
-        self._activity_context_label.set_icon()
-        self._activity_context_label.setToolTip(label)
-        self._activity_context_label.setVisible(bool(label))
+    def _set_status(self, status: str, data: dict) -> None:
+        """Show the status shared by the selection as a pill."""
+        self._status_value.clear()
+        color = data.get("status__color") or ""
+        if status in (MIXED, "-") or not QtGui.QColor(color).isValid():
+            self._status_value.add_widget(AYLabel(status))
+            return
+        self._status_value.add_widget(
+            AYValuePill(
+                status,
+                get_pill_colors(color, filled=True),
+                data.get("status__icon") or None,
+            )
+        )
+
+    def _set_tags(self, selected_data: list[dict]) -> None:
+        """Show the tags shared by the selection as pills."""
+        self._tags_value.clear()
+        chips_by_names = {
+            tuple(name for name, _color in d.get("tags__chips") or []): (
+                d.get("tags__chips") or []
+            )
+            for d in selected_data
+        }
+        if len(chips_by_names) != 1:
+            self._tags_value.add_widget(
+                AYLabel(MIXED if chips_by_names else "-")
+            )
+            return
+        chips = next(iter(chips_by_names.values()))
+        if not chips:
+            self._tags_value.add_widget(AYLabel("-"))
+            return
+        default_color = get_ayon_style_data(
+            "AYTableView", "default"
+        ).get("border-color", "#4a4f57")
+        for name, color in chips:
+            if not QtGui.QColor(color).isValid():
+                color = default_color
+            self._tags_value.add_widget(
+                AYValuePill(name, get_pill_colors(color))
+            )
 
     def _load_representations(
         self, project_name: str, version_ids: list[str]
@@ -616,7 +695,9 @@ class Representations(AYContainer):
             variant=AYTableView.Variants.Low,
         )
         self._model = QtGui.QStandardItemModel()
-        self._model.setHorizontalHeaderLabels(["Name", "Folder"])
+        self._model.setHorizontalHeaderLabels(
+            ["Name", "Folder", "Colorspace"]
+        )
         self._table.setModel(self._model)
         self._table.setShowGrid(False)
         self._table.setSortingEnabled(True)
@@ -671,7 +752,7 @@ class Representations(AYContainer):
         result = show_actions_menu(
             action_items, global_point, len(selected_ids) == 1, self
         )
-        action_item, options = result
+        action_item, options, alternative_identifier = result
         if action_item is None or options is None:
             return
 
@@ -683,6 +764,7 @@ class Representations(AYContainer):
             data=action_item.data,
             options=options,
             form_values={},
+            alternative_identifier=alternative_identifier,
         )
 
     def _set_tree_mode(self, enabled: bool) -> None:
@@ -694,7 +776,7 @@ class Representations(AYContainer):
         self._table._apply_tree_mode(enabled)
 
     def _make_row(self, repre: RepreItem) -> list[QtGui.QStandardItem]:
-        """Build the two-column item list for a representation.
+        """Build the row items for a representation.
 
         Args:
             repre: A
@@ -702,7 +784,7 @@ class Representations(AYContainer):
                 instance.
 
         Returns:
-            A two-element list ``[name_item, folder_item]`` ready for
+            A list ``[name_item, folder_item, colorspace_item]`` ready for
             :meth:`QtGui.QStandardItemModel.appendRow`.
         """
         name_item = QtGui.QStandardItem(repre.representation_name)
@@ -718,14 +800,22 @@ class Representations(AYContainer):
         folder_item = QtGui.QStandardItem(repre.folder_label)
         folder_item.setEditable(False)
 
-        return [name_item, folder_item]
+        colorspace_item = QtGui.QStandardItem(repre.colorspace or "")
+        colorspace_item.setEditable(False)
+        if repre.colorspace:
+            tooltip = repre.colorspace
+            if repre.ocio_config:
+                tooltip += f"\nOCIO config: {repre.ocio_config}"
+            colorspace_item.setToolTip(tooltip)
+
+        return [name_item, folder_item, colorspace_item]
 
     def _make_group_row(
         self, name: str, sample_repre: RepreItem
     ) -> QtGui.QStandardItem:
         """Build the parent (group) item for a shared representation name.
 
-        The group item spans the Name column only; the Folder cell is
+        The group item spans the Name column only; the other cells are
         intentionally left empty.
 
         Args:

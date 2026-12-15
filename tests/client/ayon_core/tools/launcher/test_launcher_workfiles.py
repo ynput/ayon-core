@@ -15,7 +15,11 @@ from ayon_core.ui.components import user_avatars
 from ayon_core.ui.components.task_queue import shutdown_task_queue
 
 
-def _workfile_item(idx: int, updated_by: str | None) -> WorkfileItem:
+def _workfile_item(
+    idx: int,
+    updated_by: str | None,
+    description: str = "",
+) -> WorkfileItem:
     return WorkfileItem(
         workfile_id=str(idx),
         filename=f"sh010_comp_v{idx:03d}.nk",
@@ -26,6 +30,7 @@ def _workfile_item(idx: int, updated_by: str | None) -> WorkfileItem:
         updated_at_time=1000.0 * idx,
         file_size=1024,
         updated_by=updated_by,
+        description=description,
     )
 
 
@@ -270,6 +275,66 @@ def test_delegate_formats_size_column(qtbot, task_queue, avatar_tasks):
     assert option.text == ""
 
 
+def _empty_message(model) -> str | None:
+    # Message is shown by the page, not as an item of the model
+    assert model.rowCount() == 0
+    return model.get_empty_message()
+
+
+def test_empty_message_follows_selection(qtbot, task_queue):
+    model = workfiles_page.WorkfilesModel(_Controller([]))
+
+    model._on_selection_project_changed({"project_name": None})
+    assert _empty_message(model) == "Select a project"
+
+    model._on_selection_project_changed({"project_name": "demo"})
+    assert _empty_message(model) == "Select a folder to see its tasks"
+
+    # Nothing is asked for while tasks of the folder are loading
+    model._on_selection_folder_changed(
+        {"project_name": "demo", "folder_id": "f"}
+    )
+    assert _empty_message(model) is None
+
+    model.set_folder_has_tasks(False)
+    assert _empty_message(model) == "This folder has no tasks"
+
+    model._on_selection_folder_changed(
+        {"project_name": "demo", "folder_id": "f"}
+    )
+    model.set_folder_has_tasks(True)
+    assert _empty_message(model) == "Select a task to see its workfiles"
+
+    _refresh(qtbot, model)
+    assert _empty_message(model) == "No workfiles"
+
+    # Tasks of the folder were refreshed while a task is selected
+    model.set_folder_has_tasks(True)
+    assert _empty_message(model) == "No workfiles"
+
+    model._on_selection_task_changed(
+        {"project_name": "demo", "folder_id": "f", "task_id": None}
+    )
+    assert _empty_message(model) == "Select a task to see its workfiles"
+
+    model._on_selection_folder_changed(
+        {"project_name": "demo", "folder_id": None}
+    )
+    assert _empty_message(model) == "Select a folder to see its tasks"
+
+
+class _FailingController(_Controller):
+    def get_workfile_items(self, project_name, task_id):
+        raise RuntimeError("Server is not reachable")
+
+
+def test_empty_message_when_fetching_failed(qtbot, task_queue):
+    model = workfiles_page.WorkfilesModel(_FailingController([]))
+    _refresh(qtbot, model)
+
+    assert _empty_message(model) == "Failed to load workfiles"
+
+
 def test_users_are_not_queried_without_a_user(qtbot, task_queue):
     controller = _Controller([_workfile_item(1, None)])
     model = workfiles_page.WorkfilesModel(controller)
@@ -308,6 +373,32 @@ def test_delegate_paints_avatar_in_modified_column(
     assert option.icon.isNull()
 
 
+def test_filename_description_tooltip_and_icon(
+    qtbot, task_queue, avatar_tasks
+):
+    controller = _Controller([
+        _workfile_item(1, "roy", description="Looks good"),
+        _workfile_item(2, "roy"),
+    ])
+    model = workfiles_page.WorkfilesModel(controller)
+    _refresh(qtbot, model)
+    delegate = workfiles_page.WorkfilesDelegate(
+        user_avatars.UserAvatarCache(model)
+    )
+
+    with_desc = _index_by_filename(model, "sh010_comp_v001.nk", 0)
+    assert with_desc.data(workfiles_page.DESCRIPTION_ROLE) == "Looks good"
+    assert with_desc.data(QtCore.Qt.ToolTipRole) == "Looks good"
+    option = QtWidgets.QStyleOptionViewItem()
+    option.rect = QtCore.QRect(0, 0, 200, 28)
+    assert delegate._get_reserved_right_width(option, with_desc) > 0
+
+    without_desc = _index_by_filename(model, "sh010_comp_v002.nk", 0)
+    assert without_desc.data(workfiles_page.DESCRIPTION_ROLE) == ""
+    assert without_desc.data(QtCore.Qt.ToolTipRole) is None
+    assert delegate._get_reserved_right_width(option, without_desc) == 0
+
+
 def test_backend_fills_user_of_last_change(monkeypatch, tmp_path):
     queried_fields = []
 
@@ -327,13 +418,19 @@ def test_backend_fills_user_of_last_change(monkeypatch, tmp_path):
 
     def get_workfiles_info(project_name, task_ids, fields):
         queried_fields.extend(fields)
-        for idx, updated_by in enumerate(("roy", None), 1):
+        entities = (
+            ("roy", {"description": "Artist note"}),
+            (None, {"description": "Incremented by publishing v002"}),
+            ("roy", None),
+        )
+        for idx, (updated_by, attrib) in enumerate(entities, 1):
             yield {
                 "id": str(idx),
                 "path": f"{{root}}/sh010_comp_v{idx:03d}.nk",
                 "data": {"host_name": "nuke", "version": idx},
                 "updatedAt": None,
                 "updatedBy": updated_by,
+                "attrib": attrib,
             }
 
     monkeypatch.setattr(backend_workfiles, "Anatomy", _Anatomy)
@@ -345,4 +442,6 @@ def test_backend_fills_user_of_last_change(monkeypatch, tmp_path):
     items = model.get_workfile_items("demo", "task-id")
 
     assert "updatedBy" in queried_fields
-    assert [item.updated_by for item in items] == ["roy", None]
+    assert "attrib" in queried_fields
+    assert [item.updated_by for item in items] == ["roy", None, "roy"]
+    assert [item.description for item in items] == ["Artist note", "", ""]

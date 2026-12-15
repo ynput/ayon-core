@@ -1,8 +1,8 @@
 import os
 
-import qtawesome
 from qtpy import QtCore, QtGui
 
+from ayon_core.lib.icon_definitions import MaterialSymbolsIcon
 
 from ayon_core.style import (
     get_default_entity_icon_color,
@@ -12,9 +12,11 @@ from ayon_core.ui.components import (
     AYContainer,
     AYLabel,
     AYHBoxLayout,
+    AYMenu,
     AYTreeView
 )
 from ayon_core.ui.style_types import get_ayon_style
+from ayon_core.tools.utils import get_qt_icon
 
 from .utils import (
     USERNAME_ROLE,
@@ -23,6 +25,7 @@ from .utils import (
     WorkfilesDelegate,
     create_avatar_cache,
 )
+from .actions_widgets import add_actions_to_menu
 
 REPRE_ID_ROLE = QtCore.Qt.UserRole + 1
 FILEPATH_ROLE = QtCore.Qt.UserRole + 2
@@ -40,9 +43,9 @@ class PublishedFilesModel(QtGui.QStandardItemModel):
     columns = [
         "Name",
         "Author",
-        "Date Modified",
+        "Date modified",
     ]
-    date_modified_col = columns.index("Date Modified")
+    date_modified_col = columns.index("Date modified")
 
     def __init__(self, controller):
         super(PublishedFilesModel, self).__init__()
@@ -60,10 +63,10 @@ class PublishedFilesModel(QtGui.QStandardItemModel):
             self._on_folder_changed
         )
 
-        self._file_icon = qtawesome.icon(
-            "fa.file-o",
-            color=get_default_entity_icon_color()
-        )
+        self._file_icon = get_qt_icon(MaterialSymbolsIcon(
+            "home_repair_service",
+            color=get_default_entity_icon_color(),
+        ))
         self._controller = controller
         self._items_by_id = {}
         self._missing_context_item = None
@@ -117,10 +120,10 @@ class PublishedFilesModel(QtGui.QStandardItemModel):
         if self._missing_context_item is None:
             message = "Select folder"
             item = QtGui.QStandardItem(message)
-            icon = qtawesome.icon(
-                "fa.times",
-                color=get_disabled_entity_icon_color()
-            )
+            icon = get_qt_icon(MaterialSymbolsIcon(
+                "folder_open",
+                color=get_disabled_entity_icon_color(),
+            ))
             item.setData(icon, QtCore.Qt.DecorationRole)
             item.setFlags(QtCore.Qt.NoItemFlags)
             item.setColumnCount(self.columnCount())
@@ -146,10 +149,10 @@ class PublishedFilesModel(QtGui.QStandardItemModel):
         if self._empty_root_item is None:
             message = "Didn't find any published workfiles."
             item = QtGui.QStandardItem(message)
-            icon = qtawesome.icon(
-                "fa.times",
-                color=get_disabled_entity_icon_color()
-            )
+            icon = get_qt_icon(MaterialSymbolsIcon(
+                "home_repair_service",
+                color=get_disabled_entity_icon_color(),
+            ))
             item.setData(icon, QtCore.Qt.DecorationRole)
             item.setFlags(QtCore.Qt.NoItemFlags)
             item.setColumnCount(self.columnCount())
@@ -360,6 +363,7 @@ class PublishedFilesWidget(AYContainer):
         selection_model = view.selectionModel()
         selection_model.selectionChanged.connect(self._on_selection_change)
         view.double_clicked.connect(self._on_mouse_double_click)
+        view.customContextMenuRequested.connect(self._on_context_menu)
 
         controller.register_event_callback(
             "expected_selection_changed",
@@ -406,6 +410,33 @@ class PublishedFilesWidget(AYContainer):
     def _on_mouse_double_click(self, event):
         if event.button() == QtCore.Qt.LeftButton:
             self.save_as_requested.emit()
+
+    def _on_context_menu(self, point):
+        index = self._view.indexAt(point)
+        # Context menu is related only to the area if is not triggered
+        #   on a published workfile
+        on_workfile = (
+            index.isValid()
+            and bool(index.flags() & QtCore.Qt.ItemIsEnabled)
+        )
+        selection = self._controller.get_workfile_action_selection(
+            True, with_workfile=on_workfile
+        )
+        action_items = self._controller.get_workfile_action_items(selection)
+        if not action_items:
+            return
+
+        menu = AYMenu(self)
+        items_by_action = add_actions_to_menu(menu, action_items)
+        action = menu.exec_(self._view.mapToGlobal(point))
+        action_item = items_by_action.get(action)
+        if action_item is not None:
+            self._controller.trigger_workfile_action(
+                action_item.identifier,
+                selection,
+                action_item.data,
+                {},
+            )
 
     def _on_expected_selection_change(self, event):
         repre_info = event["representation"]

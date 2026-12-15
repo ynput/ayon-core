@@ -328,7 +328,8 @@ class BrowserSlicer(AYContainer):
         header.setSectionResizeMode(
             1, QtWidgets.QHeaderView.ResizeMode.Fixed
         )
-        header.resizeSection(1, 30)
+        header.setMinimumSectionSize(28)
+        header.resizeSection(1, 28)
         self._folders_view.setItemDelegateForColumn(
             1,
             CenteredIconDelegate(

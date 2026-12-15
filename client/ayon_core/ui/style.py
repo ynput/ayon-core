@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 from functools import cmp_to_key
 
 from qtpy import QtCore, QtGui, QtWidgets
@@ -20,6 +19,8 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 from qtpy.shiboken import isValid
+
+from ayon_core.lib import Logger
 
 from .components.combo_box import ComboBoxItemDelegate
 from .components.table_view import TableItemDelegate
@@ -49,7 +50,7 @@ from .style_types import (
     hsl_to_html_color,  # noqa: F401  (re-exported for backward compatibility)
 )
 
-log = logging.getLogger("AYON Style")
+log = Logger.get_logger("AYON Style")
 
 W_T = {}
 
@@ -220,13 +221,16 @@ class AYONStyle(QCommonStyle):
             widget.setAttribute(
                 Qt.WidgetAttribute.WA_TranslucentBackground, True
             )
-            # Add NoDropShadowWindowHint only once to avoid reinitialization of
-            # the window
+            # Windows draws the rounded corners transparent only for
+            #   frameless windows, otherwise they are black.
+            # Add flags only once to avoid reinitialization of the window
+            menu_flags = (
+                Qt.WindowType.FramelessWindowHint
+                | Qt.WindowType.NoDropShadowWindowHint
+            )
             flags = widget.windowFlags()
-            if not (flags & Qt.WindowType.NoDropShadowWindowHint):
-                widget.setWindowFlags(
-                    flags | Qt.WindowType.NoDropShadowWindowHint
-                )
+            if (flags & menu_flags) != menu_flags:
+                widget.setWindowFlags(flags | menu_flags)
 
             # make icons visible in menus (MacOS)
             def _setup_actions(menu):

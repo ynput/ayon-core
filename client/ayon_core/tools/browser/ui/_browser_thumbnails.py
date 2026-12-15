@@ -9,7 +9,9 @@ from ayon_core.ui.components.task_queue import AsyncTask, get_task_queue
 from ayon_core.ui.image_cache import ImageCache
 from qtpy import QtCore, QtGui, QtWidgets, shiboken
 
-from ayon_core.lib import Logger, log_timing
+from ayon_core.lib import Logger, log_span
+
+from ._browser_filmstrip import FilmstripOverlay
 
 if TYPE_CHECKING:
     from ._browser_model import VisibilityAwarePaginatedTableModel
@@ -59,10 +61,10 @@ def _thumbnail_loader(key: str, controller: Any) -> str:
         controller: Controller with ``get_version_thumbnail_path``.
 
     Returns:
-        Absolute path to the saved image file, or empty string when the
+        Absolute path to the cached image file, or empty string when the
         version has no thumbnail.
     """
-    with log_timing(f"Fetching thumbnail for key {key}"):
+    with log_span("thumbnail.fetch", key=key):
         if not key:
             log.debug("  |_ No thumbnail key provided; skipping fetch")
             return ""
@@ -178,6 +180,19 @@ class LazyThumbnailWidget(AYEntityThumbnail):
         self._context_id: str = context_id
         self._controller = controller
         self._load_requested: bool = False
+        self._filmstrip: FilmstripOverlay | None = None
+
+    def get_filmstrip(self) -> FilmstripOverlay:
+        """Return the hover-scrub preview of the thumbnail.
+
+        Created on first use. Driven by the table, cell widgets do not
+        receive mouse events.
+        """
+        if self._filmstrip is None:
+            project_name, version_id, _ = self._thumb_key.split("/", 2)
+            self._filmstrip = FilmstripOverlay(self)
+            self._filmstrip.set_source(project_name, version_id)
+        return self._filmstrip
 
     def paintEvent(  # type: ignore[override]
         self, event: QtGui.QPaintEvent
@@ -200,9 +215,7 @@ class LazyThumbnailWidget(AYEntityThumbnail):
                 ic.get_path(self._thumb_key) if self._thumb_key else None
             )
             if cached_path:
-                with log_timing(
-                    "Thumbnail sync-load for key %r" % self._thumb_key
-                ):
+                with log_span("thumbnail.set_cached", key=self._thumb_key):
                     self.set_thumbnail(cached_path)
             else:
                 w = self
@@ -264,6 +277,12 @@ class PlaceholderThumbnail(QtWidgets.QWidget):
         )
         self._make_real: Callable | None = make_real
         self._real: LazyThumbnailWidget | None = None
+
+    def get_filmstrip(self) -> FilmstripOverlay | None:
+        """Return the filmstrip overlay, once the thumbnail is created."""
+        if self._real is None or not shiboken.isValid(self._real):
+            return None
+        return self._real.get_filmstrip()
 
     def _update_thumbnail_geometry(self) -> None:
         """Resize and center the thumbnail within the current cell."""
