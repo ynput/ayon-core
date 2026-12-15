@@ -265,32 +265,19 @@ class DropEmpty(QtWidgets.QWidget):
     def paintEvent(self, event):
         super(DropEmpty, self).paintEvent(event)
 
-        pen = QtGui.QPen()
-        pen.setBrush(QtCore.Qt.darkGray)
+        pen = QtGui.QPen(QtCore.Qt.darkGray)
         pen.setStyle(QtCore.Qt.DashLine)
         pen.setWidth(1)
 
-        content_margins = self.layout().contentsMargins()
-        rect = self.rect()
-        left_m = content_margins.left() + pen.width()
-        top_m = content_margins.top() + pen.width()
-        new_rect = QtCore.QRect(
-            left_m,
-            top_m,
-            (
-                rect.width()
-                - (left_m + content_margins.right() + pen.width())
-            ),
-            (
-                rect.height()
-                - (top_m + content_margins.bottom() + pen.width())
-            )
+        rect = QtCore.QRectF(
+            self.rect().marginsRemoved(self.layout().contentsMargins())
         )
 
         painter = QtGui.QPainter(self)
         painter.setRenderHint(QtGui.QPainter.Antialiasing)
         painter.setPen(pen)
-        painter.drawRect(new_rect)
+        # Same outline as border of files view with files
+        painter.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), 4, 4)
 
 
 class FilesModel(QtGui.QStandardItemModel):
@@ -960,6 +947,7 @@ class FilesWidget(QtWidgets.QFrame):
         files_proxy_model.setSourceModel(files_model)
         files_view = FilesView(wrapper_widget)
         files_view.setModel(files_proxy_model)
+        files_view.setProperty("empty", True)
 
         wrapper_layout = QtWidgets.QStackedLayout(wrapper_widget)
         wrapper_layout.setContentsMargins(0, 0, 0, 0)
@@ -1826,6 +1814,10 @@ class FilesWidget(QtWidgets.QFrame):
         else:
             current_widget = self._empty_widget
         self._wrapper_layout.setCurrentWidget(current_widget)
+        is_empty = not files_exists
+        if self._files_view.property("empty") != is_empty:
+            self._files_view.setProperty("empty", is_empty)
+            self._files_view.style().polish(self._files_view)
         self._update_overlay_visibility()
         self._update_overlay_geometry()
         self._files_view.updateGeometry()

@@ -1188,9 +1188,18 @@ AttributeDefinitionsWidget QAbstractSpinBox, AttributeDefinitionsWidget QLineEdi
 AttributeDefinitionsWidget QComboBox {
     padding: 1px 1px 1px 0.2em;
 }
+FilesView {
+    border: 1px solid {color:border};
+    border-radius: 4px;
+    padding: 2px;
+}
+FilesView[empty="true"] {
+    border-color: transparent;
+}
 FilesView::item {
     /* Item widgets define their own size, padding would cut them */
     padding: 0px;
+    border-radius: 3px;
 }
 FilesOverlay {
     background: transparent;
