@@ -454,7 +454,7 @@ class PlaceholderEditorWidget(AYContainer):
         self._run_btn.setToolTip(
             (
                 "Run only this placeholder in the open scene for the"
-                " test context. Use \"Execute\" to run all of them."
+                " context. Use \"Execute\" to run all of them."
             )
             if placeholder_item.run_supported
             else (

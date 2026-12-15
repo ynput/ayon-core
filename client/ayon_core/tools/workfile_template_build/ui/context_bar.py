@@ -10,6 +10,7 @@ from ayon_core.tools.utils import get_qt_icon
 from ayon_core.ui.components import AYButton, AYContainer, AYLabel
 
 from ..abstract import BuildContextItem
+from .constants import PLACEHOLDERS_VIEW_PAGE, TEMPLATE_BUILD_VIEW_PAGE
 from .placeholder_icons import RUN_ICON
 
 
@@ -129,16 +130,13 @@ class ContextBarWidget(AYContainer):
         context_change_requested: User wants to choose a different context.
         context_reset_requested: User wants to use the context of the scene.
         execute_build_requested: User wants to populate all placeholders.
-        open_template_requested: User wants to open the template file.
-        build_from_template_requested: User wants to import the template
-            into the current scene and populate it.
+        page_changed: User switched between Placeholders and Template Build.
 
     """
     context_change_requested = QtCore.Signal()
     context_reset_requested = QtCore.Signal()
     execute_build_requested = QtCore.Signal()
-    open_template_requested = QtCore.Signal()
-    build_from_template_requested = QtCore.Signal()
+    page_changed = QtCore.Signal(int)
 
     def __init__(
         self,
@@ -158,14 +156,14 @@ class ContextBarWidget(AYContainer):
         )
         host_label = AYLabel(parent=self, dim=True)
 
-        context_label = AYLabel("Test context", parent=self, dim=True)
+        context_label = AYLabel("Context", parent=self, dim=True)
         context_btn = _MenuButton(
             "",
             parent=self,
             variant=AYButton.Variants.Surface,
             icon="folder",
             tooltip=(
-                "Test context: previews and executions use this folder and"
+                "Context: previews and executions use this folder and"
                 " task.\n"
                 "Click to choose a different context."
             ),
@@ -187,41 +185,37 @@ class ContextBarWidget(AYContainer):
             icon=RUN_ICON,
             tooltip=(
                 "Execute: run every placeholder already in the open"
-                " scene for the test context."
+                " scene for the context."
             ),
         )
         execute_build_btn.setEnabled(False)
-        open_template_btn = AYButton(
-            "Open Template",
+        placeholders_page_btn = AYButton(
+            "Placeholders",
             parent=self,
-            variant=AYButton.Variants.Surface,
-            icon="description",
-            tooltip=(
-                "Open the template file set in settings for the test"
-                " context. Unsaved changes in the scene are lost."
-            ),
+            variant=AYButton.Variants.Filled,
+            icon="layers",
+            tooltip="Manage and execute placeholders in the current scene.",
         )
-        build_template_btn = AYButton(
-            "Build from Template",
+        template_page_btn = AYButton(
+            "Workfile Template",
             parent=self,
             variant=AYButton.Variants.Surface,
             icon="build",
             tooltip=(
-                "Import the template set in settings into the current scene"
-                " and populate its placeholders."
+                "Open or build the scene from the configured workfile"
+                " template."
             ),
         )
 
-        # Actions are grouped and ordered as the workflow: choose or build a
-        #   template, pick the context to preview it in, then execute to
-        # populate the placeholders.
+        # Actions are grouped as: page switcher, context, then execute
+        #   placeholders for the active context.
         controls_widget = AYContainer(
             self,
             layout=AYContainer.Layout.HBox,
             layout_spacing=6,
         )
-        controls_widget.add_widget(open_template_btn)
-        controls_widget.add_widget(build_template_btn)
+        controls_widget.add_widget(placeholders_page_btn)
+        controls_widget.add_widget(template_page_btn)
         controls_widget.layout().addSpacing(6)
         controls_widget.add_widget(context_label)
         controls_widget.add_widget(context_btn)
@@ -238,9 +232,11 @@ class ContextBarWidget(AYContainer):
         context_btn.clicked.connect(self.context_change_requested)
         reset_btn.clicked.connect(self.context_reset_requested)
         execute_build_btn.clicked.connect(self.execute_build_requested)
-        open_template_btn.clicked.connect(self.open_template_requested)
-        build_template_btn.clicked.connect(
-            self.build_from_template_requested
+        placeholders_page_btn.clicked.connect(
+            lambda: self.page_changed.emit(PLACEHOLDERS_VIEW_PAGE)
+        )
+        template_page_btn.clicked.connect(
+            lambda: self.page_changed.emit(TEMPLATE_BUILD_VIEW_PAGE)
         )
 
         self._workfile_label = workfile_label
@@ -251,11 +247,8 @@ class ContextBarWidget(AYContainer):
         self._controls_widget = controls_widget
         self._execute_build_btn = execute_build_btn
         self._execute_build_tooltip = execute_build_btn.toolTip()
-        self._open_template_btn = open_template_btn
-        self._build_template_btn = build_template_btn
-        self._template_actions = (open_template_btn, build_template_btn)
-        self._open_template_tooltip = open_template_btn.toolTip()
-        self._build_template_tooltip = build_template_btn.toolTip()
+        self._placeholders_page_btn = placeholders_page_btn
+        self._template_page_btn = template_page_btn
 
     def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
         super().resizeEvent(event)
@@ -326,35 +319,17 @@ class ContextBarWidget(AYContainer):
             reason or self._execute_build_tooltip
         )
 
-    def set_template_path(self, template_path: Optional[str]) -> None:
-        """Enable the template actions for the build context.
-
-        Args:
-            template_path (Optional[str]): Path to the template file. None
-                when no template is set for the build context.
-
-        """
-        has_template = bool(template_path)
-        for button in self._template_actions:
-            button.setEnabled(has_template)
-
-        if has_template:
-            suffix = "\n\n{}".format(template_path)
-            self._open_template_btn.setToolTip(
-                self._open_template_tooltip + suffix
-            )
-            self._build_template_btn.setToolTip(
-                self._build_template_tooltip + suffix
-            )
-            return
-
-        reason = (
-            "No template is set in settings for the \"Test context\""
-            " context."
+    def set_current_page(self, page_index: int) -> None:
+        """Update switcher button highlights and page-specific actions."""
+        is_placeholders = page_index == PLACEHOLDERS_VIEW_PAGE
+        self._placeholders_page_btn.set_variant(
+            AYButton.Variants.Filled
+            if is_placeholders
+            else AYButton.Variants.Surface
         )
-        self._open_template_btn.setToolTip(
-            "{}\n{}".format(reason, self._open_template_tooltip)
+        self._template_page_btn.set_variant(
+            AYButton.Variants.Surface
+            if is_placeholders
+            else AYButton.Variants.Filled
         )
-        self._build_template_btn.setToolTip(
-            "{}\n{}".format(reason, self._build_template_tooltip)
-        )
+        self._execute_build_btn.setVisible(is_placeholders)

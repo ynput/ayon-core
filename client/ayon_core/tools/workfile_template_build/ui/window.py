@@ -19,7 +19,12 @@ from ..abstract import (
 )
 from ..control import WorkfileTemplateBuilderController
 from .window_actions import WindowActionsMixin
-from .constants import EDITOR_PAGE, HINT_PAGE
+from .constants import (
+    EDITOR_PAGE,
+    HINT_PAGE,
+    PLACEHOLDERS_VIEW_PAGE,
+    TEMPLATE_BUILD_VIEW_PAGE,
+)
 from .context_bar import ContextBarWidget
 from .editor_widget import (
     OPTIONS_CONTENT_OBJECT_NAME,
@@ -28,6 +33,7 @@ from .editor_widget import (
 )
 from .guide_widget import PlaceholderGuideWidget
 from .placeholders_widget import PlaceholdersWidget
+from .template_build_page import TemplateBuildPage
 from .utils import (
     DIVIDER_COLOR,
     INPUT_COLOR,
@@ -38,6 +44,7 @@ from .utils import (
 
 SPLITTER_OBJECT_NAME = "WorkfileTemplateBuilderSplitter"
 PAGES_OBJECT_NAME = "WorkfileTemplateBuilderPages"
+VIEW_STACK_OBJECT_NAME = "WorkfileTemplateBuilderViewStack"
 DIVIDER_OBJECT_NAME = "WorkfileTemplateBuilderDivider"
 
 # Margin inside of the panels
@@ -83,6 +90,7 @@ def _get_window_stylesheet() -> str:
     return """
 #{splitter},
 #{pages},
+#{view_stack},
 #{scroll},
 #{scroll} > QWidget,
 {content} {{
@@ -105,6 +113,7 @@ def _get_window_stylesheet() -> str:
 """.format(
         splitter=SPLITTER_OBJECT_NAME,
         pages=PAGES_OBJECT_NAME,
+        view_stack=VIEW_STACK_OBJECT_NAME,
         scroll=OPTIONS_SCROLL_OBJECT_NAME,
         content=content,
         divider=DIVIDER_OBJECT_NAME,
@@ -215,9 +224,15 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         splitter.setStretchFactor(2, 0)
         splitter.setSizes([400, 500, 350])
 
+        view_stack = QtWidgets.QStackedWidget(self)
+        view_stack.setObjectName(VIEW_STACK_OBJECT_NAME)
+        template_build_page = TemplateBuildPage(view_stack)
+        view_stack.addWidget(splitter)
+        view_stack.addWidget(template_build_page)
+
         self.add_widget(context_bar)
         self.add_widget(divider_widget)
-        self.add_widget(splitter, stretch=1)
+        self.add_widget(view_stack, stretch=1)
 
         context_bar.context_change_requested.connect(
             self._on_context_change_request
@@ -228,10 +243,11 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         context_bar.execute_build_requested.connect(
             self._on_execute_build_request
         )
-        context_bar.open_template_requested.connect(
+        context_bar.page_changed.connect(self.set_current_page)
+        template_build_page.open_template_requested.connect(
             self._on_open_template_request
         )
-        context_bar.build_from_template_requested.connect(
+        template_build_page.build_from_template_requested.connect(
             self._on_build_from_template_request
         )
         placeholders_widget.selection_changed.connect(
@@ -278,6 +294,8 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         self._editor_widget = editor_widget
         self._preview_widget = preview_widget
         self._splitter = splitter
+        self._view_stack = view_stack
+        self._template_build_page = template_build_page
         self._build_status_btn = build_status_btn
         self._build_progress_bar = build_progress_bar
 
@@ -302,6 +320,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         self._update_build_state()
         self._update_build_context()
         self._update_preview_pane()
+        self.set_current_page(PLACEHOLDERS_VIEW_PAGE)
         self.resize(1250, 720)
 
     def _setup_shortcuts(self):
@@ -376,6 +395,16 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         """Collect placeholders from the scene and update the UI."""
         self._controller.reset()
 
+    def set_current_page(self, page_index: int) -> None:
+        """Switch between Placeholders and Workfile Template Build pages."""
+        if page_index not in (
+            PLACEHOLDERS_VIEW_PAGE,
+            TEMPLATE_BUILD_VIEW_PAGE,
+        ):
+            return
+        self._view_stack.setCurrentIndex(page_index)
+        self._context_bar.set_current_page(page_index)
+
     def select_placeholder(self, scene_identifier: str) -> bool:
         """Select a placeholder and show its options.
 
@@ -391,6 +420,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         """
         if scene_identifier not in self._placeholder_items_by_id:
             return False
+        self.set_current_page(PLACEHOLDERS_VIEW_PAGE)
         self._placeholders_widget.select_identifier(scene_identifier)
         return self._current_identifier == scene_identifier
 
@@ -422,11 +452,12 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         self._context_bar.set_context_enabled(
             self._controller.is_builder_available()
         )
+        self._template_build_page.set_build_context(context_item)
         self._editor_widget.set_build_context_label(context_item.label)
         self._update_template_path()
 
     def _update_template_path(self):
-        self._context_bar.set_template_path(
+        self._template_build_page.set_template_path(
             self._controller.get_template_path()
         )
 
@@ -571,6 +602,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         if (
             self._busy
             or not self.isVisible()
+            or self._view_stack.currentIndex() != PLACEHOLDERS_VIEW_PAGE
             or (
                 self._pages_widget.currentIndex() == EDITOR_PAGE
                 and self._editor_widget.is_create_mode()
@@ -740,6 +772,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         self._busy = busy
         self._context_bar.setEnabled(not busy)
         self._placeholders_widget.setEnabled(not busy)
+        self._template_build_page.setEnabled(not busy)
         if busy:
             self._busy_previous_status = (
                 self._build_status_btn.text(),
@@ -773,13 +806,19 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
     def _on_save_shortcut(self) -> None:
         if self._busy:
             return
-        if self._pages_widget.currentIndex() == EDITOR_PAGE:
+        if (
+            self._view_stack.currentIndex() == PLACEHOLDERS_VIEW_PAGE
+            and self._pages_widget.currentIndex() == EDITOR_PAGE
+        ):
             self._editor_widget.save()
 
     def _on_escape(self) -> None:
         if self._busy:
             return
-        if self._pages_widget.currentIndex() != EDITOR_PAGE:
+        if (
+            self._view_stack.currentIndex() != PLACEHOLDERS_VIEW_PAGE
+            or self._pages_widget.currentIndex() != EDITOR_PAGE
+        ):
             self.close()
             return
 

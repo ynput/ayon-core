@@ -237,7 +237,7 @@ class WindowActionsMixin:
         from ayon_core.tools.context_dialog import ContextDialog
 
         dialog = ContextDialog(parent=self)
-        dialog.setWindowTitle("Test context")
+        dialog.setWindowTitle("Context")
         context_item = self._controller.get_build_context()
         # Keep the project fixed; preselect the current override so opening
         #   the dialog again does not silently reset the reviewed context.
@@ -252,7 +252,7 @@ class WindowActionsMixin:
         if not context.get("initial_context_valid", True):
             QtWidgets.QMessageBox.warning(
                 self,
-                "Test context",
+                "Context",
                 (
                     "The selected context no longer exists. Choose another"
                     " folder or reset to the scene context."

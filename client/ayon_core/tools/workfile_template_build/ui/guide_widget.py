@@ -31,14 +31,14 @@ GUIDE_STEPS = (
         "Check the preview",
         (
             "Select a placeholder to see what it would load. Use the"
-            " test context to try a real asset or shot."
+            " context to try a real asset or shot."
         ),
     ),
     (
         "Execute to populate placeholders in the template",
         (
             "Execute button runs every placeholder already in the open"
-            " scene for the test context. It does not import a template,"
+            " scene for the context. It does not import a template,"
             " so you can repeat it while iterating."
         ),
     ),

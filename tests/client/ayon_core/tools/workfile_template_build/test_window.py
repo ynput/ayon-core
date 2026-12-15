@@ -30,6 +30,10 @@ from ayon_core.tools.workfile_template_build.abstract import (
 from ayon_core.tools.workfile_template_build.ui.build_report import (
     BuildReportDialog,
 )
+from ayon_core.tools.workfile_template_build.ui.constants import (
+    PLACEHOLDERS_VIEW_PAGE,
+    TEMPLATE_BUILD_VIEW_PAGE,
+)
 from ayon_core.tools.workfile_template_build.ui.placeholders_widget import (
     LABEL_COLUMN,
     ORDER_COLUMN,
@@ -888,9 +892,12 @@ class TestGuide:
 class TestContextBar:
     def test_template_actions_are_visible(self, window):
         context_bar = window._context_bar
-        assert context_bar._open_template_btn.text() == "Open Template"
+        template_page = window._template_build_page
+        assert context_bar._placeholders_page_btn.text() == "Placeholders"
+        assert context_bar._template_page_btn.text() == "Workfile Template"
+        assert template_page._open_template_btn.text() == "Open Template"
         assert (
-            context_bar._build_template_btn.text()
+            template_page._build_template_btn.text()
             == "Build from Template"
         )
         assert (
@@ -902,8 +909,8 @@ class TestContextBar:
         context_bar = window._context_bar
         layout = context_bar._controls_widget.layout()
         assert (
-            layout.indexOf(context_bar._open_template_btn)
-            < layout.indexOf(context_bar._build_template_btn)
+            layout.indexOf(context_bar._placeholders_page_btn)
+            < layout.indexOf(context_bar._template_page_btn)
             < layout.indexOf(context_bar._context_btn)
             < layout.indexOf(context_bar._execute_build_btn)
         )
@@ -978,21 +985,27 @@ class TestTemplateMenu:
         return output
 
     def test_actions_disabled_without_template(self, window):
-        context_bar = window._context_bar
+        template_page = window._template_build_page
         assert not any(
-            action.isEnabled() for action in context_bar._template_actions
+            action.isEnabled() for action in template_page._template_actions
         )
         assert "No template is set" in (
-            context_bar._open_template_btn.toolTip()
+            template_page._open_template_btn.toolTip()
+        )
+        assert "No template is set" in (
+            template_page._template_path_label.text()
         )
 
     def test_actions_enabled_with_template(self, window, calls):
-        context_bar = window._context_bar
+        template_page = window._template_build_page
         assert all(
-            action.isEnabled() for action in context_bar._template_actions
+            action.isEnabled() for action in template_page._template_actions
         )
         assert "/templates/shot.ma" in (
-            context_bar._open_template_btn.toolTip()
+            template_page._open_template_btn.toolTip()
+        )
+        assert template_page._template_path_label.text() == (
+            "/templates/shot.ma"
         )
 
     @pytest.mark.parametrize(
@@ -1012,6 +1025,44 @@ class TestTemplateMenu:
         answers.queue.append(QtWidgets.QMessageBox.Yes)
         getattr(window, callback)()
         assert calls == [action]
+
+
+class TestPageNavigation:
+    def test_defaults_to_placeholders_and_switches_to_template_page(
+        self, window, monkeypatch
+    ):
+        monkeypatch.setattr(
+            window._controller,
+            "get_template_path",
+            lambda: "/templates/shot.ma",
+        )
+        window._update_template_path()
+
+        assert window._view_stack.currentIndex() == PLACEHOLDERS_VIEW_PAGE
+        assert not window._context_bar._execute_build_btn.isHidden()
+
+        window._context_bar._template_page_btn.click()
+        assert window._view_stack.currentIndex() == TEMPLATE_BUILD_VIEW_PAGE
+        assert window._context_bar._execute_build_btn.isHidden()
+        assert (
+            window._template_build_page._template_path_label.text()
+            == "/templates/shot.ma"
+        )
+
+        window._context_bar._placeholders_page_btn.click()
+        assert window._view_stack.currentIndex() == PLACEHOLDERS_VIEW_PAGE
+        assert not window._context_bar._execute_build_btn.isHidden()
+
+    def test_select_placeholder_switches_back_to_placeholders_page(
+        self, window
+    ):
+        window._on_create_request()
+        window._on_create_confirmed("fake", {"name": "one"})
+        window.set_current_page(TEMPLATE_BUILD_VIEW_PAGE)
+
+        assert window.select_placeholder("node_1")
+        assert window._view_stack.currentIndex() == PLACEHOLDERS_VIEW_PAGE
+        assert window._pages_widget.currentIndex() == EDITOR_PAGE
 
 
 class TestSelectPlaceholder:
