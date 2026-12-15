@@ -22,7 +22,7 @@ from ayon_core.tools.publisher.constants import (
     CREATOR_THUMBNAIL_ENABLED_ROLE,
     CREATOR_SORT_ROLE,
 )
-from ayon_core.tools.utils import HintedLineEdit
+from ayon_core.tools.utils import HintedLineEdit, MarkdownLabel
 from ayon_core.ui.components import (
     AYButton,
     AYContainer,
@@ -126,8 +126,7 @@ class CreatorShortDescWidget(QtWidgets.QWidget):
     def __init__(self, parent: QtWidgets.QWidget) -> None:
         super().__init__(parent=parent)
 
-        description_label = QtWidgets.QLabel(self)
-        description_label.setWordWrap(True)
+        description_label = MarkdownLabel(self)
         description_label.setAlignment(
             QtCore.Qt.AlignTop | QtCore.Qt.AlignLeft
         )
