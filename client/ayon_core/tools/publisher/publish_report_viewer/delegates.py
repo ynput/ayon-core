@@ -77,7 +77,9 @@ class GroupItemDelegate(QtWidgets.QStyledItemDelegate):
 
         draw_ellipse = True
         if name == "error":
-            color = get_objected_colors("publisher", "crash").get_qcolor()
+            color = QtGui.QColor(
+                get_ayon_style().model.palette()["--md-ref-palette-error60"]
+            )
             painter.setPen(QtCore.Qt.NoPen)
             painter.setBrush(color)
 
