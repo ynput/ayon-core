@@ -9,11 +9,8 @@ from qtpy.QtCore import (
     Qt,
 )
 from qtpy.QtGui import (
-    QBrush,
     QColor,
-    QFont,
     QPainter,
-    QPen,
 )
 from qtpy.QtWidgets import (
     QHeaderView,
@@ -62,6 +59,15 @@ class AYHeaderStyleOption:
                 "sort-indicator-size", 16
             ),
         )
+
+
+def is_last_visible_section(header: QHeaderView, logical_index: int) -> bool:
+    """Whether ``logical_index`` is the right-most visible section."""
+    for visual_index in range(header.count() - 1, -1, -1):
+        visible_index = header.logicalIndex(visual_index)
+        if not header.isSectionHidden(visible_index):
+            return visible_index == logical_index
+    return False
 
 
 class AYHeaderView(StyleMixin, QHeaderView):
@@ -135,16 +141,20 @@ class AYHeaderView(StyleMixin, QHeaderView):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setClipRect(rect)
 
-        # Draw cell background and border
-        painter.setBrush(QBrush(option.bg_color))
-        painter.setPen(
-            QPen(option.border_color, option.border_width)
-        )
-        painter.drawRect(rect)
+        # Draw cell background and the column separator on its right edge,
+        #   the last column has no column to separate from
+        painter.fillRect(rect, option.bg_color)
+        if not is_last_visible_section(self, logical_index):
+            painter.fillRect(
+                rect.right() + 1 - option.border_width,
+                rect.top(),
+                option.border_width,
+                rect.height(),
+                option.border_color,
+            )
 
         # Label text
         font = self.font()
-        font.setWeight(QFont.Weight.DemiBold)
         painter.setPen(option.color)
         painter.setFont(font)
 
