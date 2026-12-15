@@ -4,13 +4,14 @@ from qtpy.QtGui import QIcon
 from qtpy.QtWidgets import (
     QStyleOption,
     QStyleOptionButton,
+    QScrollBar,
     QStyleOptionComplex,
     QStyleOptionSlider,
 )
 
 from ayon_core.ui.components.label import _iter_enum_values
 from ayon_core.ui.drawers.button import _get_button_option
-from ayon_core.ui.drawers.scrollbar import _get_slider_option
+from ayon_core.ui.drawers.scrollbar import ScrollBarDrawer
 
 
 def test_iter_enum_values_supports_pyside2_mapping():
@@ -23,24 +24,17 @@ def test_iter_enum_values_supports_pyside2_mapping():
     assert list(_iter_enum_values(LegacyEnum)) == [first, second]
 
 
-def test_get_slider_option_restores_sliced_option():
-    widget = Mock()
+def test_slider_option_restores_sliced_option(qapp):
+    scrollbar = QScrollBar()
+    scrollbar.setRange(2, 12)
+    scrollbar.setSliderPosition(5)
 
-    def _init_style_option(option):
-        option.minimum = 2
-        option.maximum = 12
-        option.sliderPosition = 5
-        option.upsideDown = False
-
-    widget.initStyleOption.side_effect = _init_style_option
-
-    option = _get_slider_option(QStyleOptionComplex(), widget)
+    option = ScrollBarDrawer._slider_option(QStyleOptionComplex(), scrollbar)
 
     assert isinstance(option, QStyleOptionSlider)
     assert option.minimum == 2
     assert option.maximum == 12
     assert option.sliderPosition == 5
-    widget.initStyleOption.assert_called_once_with(option)
 
 
 def test_get_button_option_restores_sliced_option():
