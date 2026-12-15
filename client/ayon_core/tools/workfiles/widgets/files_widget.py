@@ -53,7 +53,7 @@ class FilesWidget(AYContainer):
             parent=workarea_btns_widget,
         )
         workarea_btn_save = AYButton(
-            "Save As",
+            "Save as",
             variant=AYButton.Variants.Surface,
             parent=workarea_btns_widget,
         )
@@ -261,7 +261,7 @@ class FilesWidget(AYContainer):
             workfile_root = os.path.dirname(workfile_root)
 
         kwargs = {
-            "caption": "Work Files",
+            "caption": "Workfiles",
             "filter": ext_filter,
             dir_key: workfile_root
         }
