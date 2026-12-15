@@ -401,9 +401,9 @@ def _new_created_at() -> str:
 @dataclass
 class LogsSummary:
     warned_instance_ids: set[str]
+    warned_plugin_ids: set[str]
     errored_instance_ids: set[str]
     errored_plugin_ids: set[str]
-    warned_plugin_ids: set[str]
 
 
 class _PublishReportDataUpdate:
@@ -590,9 +590,9 @@ class PublishReport:
 
         return LogsSummary(
             warned_instance_ids=warned_instance_ids,
+            warned_plugin_ids=warned_plugin_ids,
             errored_instance_ids=errored_instance_ids,
             errored_plugin_ids=errored_plugin_ids,
-            warned_plugin_ids=warned_plugin_ids,
         )
 
     def iter_logs(
