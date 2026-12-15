@@ -23,7 +23,11 @@ from ayon_core.style import (
 from ayon_core.lib.attribute_definitions import AbstractAttrDef
 from ayon_core.lib import MaterialSymbolsIcon, Logger
 
-from .lib import get_qt_icon, set_style_property
+from .lib import (
+    fit_combobox_popup_to_items,
+    get_qt_icon,
+    set_style_property,
+)
 
 log = Logger.get_logger(__name__)
 
@@ -88,6 +92,10 @@ class CustomTextComboBox(ComboBox):
         if self._custom_text != text:
             self._custom_text = text
             self.repaint()
+
+    def showPopup(self):
+        fit_combobox_popup_to_items(self)
+        super().showPopup()
 
     def paintEvent(self, event):
         painter = QtWidgets.QStylePainter(self)
