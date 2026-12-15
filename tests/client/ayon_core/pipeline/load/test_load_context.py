@@ -1011,6 +1011,24 @@ def test_load_plugin_wins_over_legacy_loader_of_same_name(
     assert type(plugin) is SceneLoadPlugin
 
 
+def test_record_scene_identifier_wins_over_object_name(
+    load_context_factory
+):
+    first = make_record("SceneLoadPlugin", "Image Texture")
+    second = make_record("SceneLoadPlugin", "Image Texture")
+    first["scene_identifier"] = uuid.uuid4().hex
+    second["scene_identifier"] = uuid.uuid4().hex
+    load_context = load_context_factory(
+        [SceneLoadPlugin], host=FakeHost([first, second])
+    )
+
+    containers = load_context.get_containers()
+
+    assert set(containers) == {
+        first["scene_identifier"], second["scene_identifier"]
+    }
+
+
 def test_update_keeps_scene_data_in_sync(load_context_factory):
     record = make_record("SceneLoadPlugin")
     load_context = load_context_factory(

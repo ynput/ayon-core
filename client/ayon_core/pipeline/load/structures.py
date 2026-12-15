@@ -379,6 +379,9 @@ def container_from_host_record(
 ) -> ContainerItem | None:
     """Convert a container record from 'host.get_containers()'.
 
+    The container is identified by the record's 'scene_identifier', or by
+        its 'objectName' when it has none.
+
     Args:
         record (dict[str, Any]): Container data listed by the host.
         load_plugin_identifier (str): Identifier of the plugin that loaded
@@ -398,7 +401,11 @@ def container_from_host_record(
 
     return ContainerItem(
         load_plugin_identifier=load_plugin_identifier,
-        scene_identifier=record.get("objectName") or uuid.uuid4().hex,
+        scene_identifier=(
+            record.get("scene_identifier")
+            or record.get("objectName")
+            or uuid.uuid4().hex
+        ),
         project_name=record.get("project_name") or default_project_name,
         representation_id=repre_id,
         label=record.get("name"),

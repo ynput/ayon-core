@@ -35,7 +35,10 @@ class ILoadHost(AbstractHost):
 
         Returns:
             list[dict]: Container records. Each has at least 'objectName',
-                'loader', 'representation' and 'project_name'.
+                'loader', 'representation' and 'project_name'. Records may
+                hold scene objects, e.g. the node. A record has a unique
+                'scene_identifier' when 'objectName' is not unique in the
+                scene, e.g. the name of a node inside a node tree.
         """
         return []
 
