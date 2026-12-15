@@ -8,7 +8,6 @@ import pytest
 from qtpy import QtCore, QtWidgets
 
 from ayon_core.pipeline.publish.report import LogsSummary
-from ayon_core.style import get_objected_colors
 from ayon_core.tools.publisher.widgets.publish_frame import PublishFrame
 from ayon_core.ui.style_types import get_ayon_style
 from ayon_core.tools.publisher.window import _LoadingOverlay
@@ -43,7 +42,12 @@ def test_status_colors_fade_from_shown_colors(qtbot):
     progress_colors = frame._colors
     assert progress_colors[0] != idle_colors[0]
 
+    # Paused publish that can continue keeps the progress colors
     frame._set_success_property(4)
+    _wait_for_fade(qtbot, frame)
+    assert frame._colors == progress_colors
+
+    frame._set_success_property()
 
     assert frame._colors == progress_colors
     _wait_for_fade(qtbot, frame)
@@ -140,15 +144,15 @@ def test_stopped_state_after_validation(
 
 
 @pytest.mark.parametrize(
-    ("warned_instance_ids", "color_name"),
+    ("warned_instance_ids", "color_key"),
     [
-        ((), "tertiary"),
+        ((), "--md-ref-palette-primary10"),
         # Context plugins log without instance id
-        ((None,), "warning"),
+        ((None,), "--md-sys-color-warning-container-dark"),
     ],
 )
 def test_validation_passed_icon_color_by_warnings(
-    qtbot, warned_instance_ids, color_name
+    qtbot, warned_instance_ids, color_key
 ):
     frame = PublishFrame(StoppedController(warned_instance_ids), 4, None)
     qtbot.addWidget(frame)
@@ -156,13 +160,6 @@ def test_validation_passed_icon_color_by_warnings(
     frame._on_publish_start({"stop_after_validation": True})
     frame._on_publish_stop()
 
-    colors = {
-        "tertiary": get_ayon_style().model.palette()[
-            "--md-sys-color-tertiary-dark"
-        ],
-        "warning": get_objected_colors(
-            "publisher", "warning"
-        ).get_qcolor().name(),
-    }
+    color = get_ayon_style().model.palette()[color_key]
     assert frame._main_text == "Validation passed"
-    assert frame._state_icon == ("check_circle", colors[color_name])
+    assert frame._state_icon == ("check_circle", color)
