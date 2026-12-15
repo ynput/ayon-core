@@ -828,10 +828,11 @@ class LoadPlugin(ABC):
 
         Called by 'switch_batch' for containers of other plugins, the
             plugin's own containers are updated. By default 'context' is
-            loaded, then the old container is removed through its own
-            plugin, so a failed load keeps it. Override to convert the old
-            container instead, e.g. to keep edits made in the scene, and
-            call 'super().switch' for the default.
+            loaded with 'LoadItem.replaces' set to the old container, then
+            the old container is removed through its own plugin, so a
+            failed load keeps it. Override to convert the old container
+            instead, e.g. to keep edits made in the scene, and call
+            'super().switch' for the default.
 
         Args:
             container (ContainerItem): Container of another plugin.
@@ -846,6 +847,7 @@ class LoadPlugin(ABC):
             context,
             options=self.get_default_options([context]),
             parent_id=container.parent_scene_identifier,
+            replaces=container,
         ))
         result = self.load_context.remove_containers([container])
         if not result.success:

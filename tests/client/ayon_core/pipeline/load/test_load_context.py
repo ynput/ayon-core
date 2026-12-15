@@ -917,6 +917,35 @@ def test_default_options_are_filled(load_context_factory):
     assert plugin.options == [{"count": 1}, {"count": 3}]
 
 
+class ReplacingPlugin(SceneLoadPlugin):
+    """Takes the place of the container it replaces."""
+
+    def load(self, item):
+        if item.replaces is not None:
+            # The old container is still in the scene during the load
+            other = self.load_context.get_plugin(
+                item.replaces.load_plugin_identifier
+            )
+            assert item.replaces in other.scene
+            self.replaced = item.replaces.id
+        return super().load(item)
+
+
+def test_switch_load_knows_replaced_container(load_context_factory):
+    load_context = load_context_factory([SceneLoadPlugin, ReplacingPlugin])
+    old = load_context.load_representations(
+        "SceneLoadPlugin", [make_context()]
+    ).containers[0]
+
+    result = load_context.switch_containers(
+        "ReplacingPlugin", [(old, make_context())]
+    )
+
+    assert result.success, result.errors
+    assert load_context.get_plugin("ReplacingPlugin").replaced == old.id
+    assert load_context.get_plugin("SceneLoadPlugin").removed == [old.id]
+
+
 class FailingLoadPlugin(SceneLoadPlugin):
     def load(self, item):
         raise RuntimeError("load failed")
