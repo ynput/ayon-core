@@ -19,14 +19,14 @@ class CollectLastPublishedWorkfileData(PreLaunchHook):
         task_entity = self.data["task_entity"]
         project_name = self.data["project_name"]
         host_name = self.application.host_name
+        host_addon = self.addons_manager.get_host_addon(host_name)
+        extensions = host_addon.get_workfile_extensions()
 
         launch_info = get_launch_workfile_info(
             project_name,
-            host_name,
             task_entity["id"],
-            task_entity=task_entity,
-            project_settings=self.data["project_settings"],
-            last_workfile_path=self.data["last_workfile_path"],
+            host_name,
+            extensions,
         )
         self.data["launch_workfile_info"] = launch_info
         if not launch_info.use_last_published_workfile:

@@ -23,6 +23,7 @@ from ayon_core.pipeline.version_start import get_versioning_start
 from ayon_core.pipeline.template_data import get_template_data
 
 from .path_resolving import (
+    get_last_workfile,
     get_workdir,
     get_workfile_template_key,
 )
@@ -121,39 +122,32 @@ def _get_launch_workfile_profile(
 
 def get_launch_workfile_info(
     project_name: str,
-    host_name: str,
     task_id: str,
-    *,
-    task_entity: Optional[dict[str, Any]] = None,
-    project_settings: Optional[dict[str, Any]] = None,
-    last_workfile_path: Optional[str] = None,
+    host_name: str,
+    extensions: list[str],
 ) -> LaunchWorkfileInfo:
     """Get workfile information for the application launch.
 
     Args:
         project_name (str): Name of project.
-        host_name (str): Name of host which is launched. Not case sensitive.
         task_id (str): Id of task used for the launch.
-        task_entity (Optional[dict[str, Any]]): Pre-fetched task entity.
-            Task is queried by 'task_id' if not provided.
-        project_settings (Optional[dict[str, Any]]): Project settings.
-        last_workfile_path (Optional[str]): Pre-filled last workfile path.
+        host_name (str): Name of host which is launched. Not case sensitive.
+        extensions (list[str]): Allowed workfile extensions.
 
     Returns:
         LaunchWorkfileInfo: Resolved launch workfile information.
     """
-    if task_entity is None:
-        task_entity = ayon_api.get_task_by_id(
-            project_name,
-            task_id,
-            fields={"name", "taskType"},
-        )
-
+    task_entity = ayon_api.get_task_by_id(
+        project_name,
+        task_id,
+        fields={"name", "taskType", "folderId"},
+    )
     if not task_entity:
-        return LaunchWorkfileInfo(
-            last_workfile_path=last_workfile_path
-        )
+        return LaunchWorkfileInfo()
 
+    project_settings = get_project_settings(project_name)
+
+    # Resolve last workfile behavior from the matching profile
     profile = _get_launch_workfile_profile(
         project_name,
         host_name,
@@ -161,16 +155,63 @@ def get_launch_workfile_info(
         task_entity["taskType"],
         project_settings=project_settings,
     )
-    if profile is None:
-        return LaunchWorkfileInfo(
-            last_workfile_path=last_workfile_path
+    use_last_workfile = False
+    use_last_published_workfile = False
+    if profile is not None:
+        use_last_workfile = bool(profile.get("enabled", False))
+        use_last_published_workfile = bool(
+            profile.get("use_last_published_workfile", False)
         )
 
+    # Resolve the local workfile path for the launch context
+    project_entity = ayon_api.get_project(project_name)
+    folder_entity = ayon_api.get_folder_by_id(
+        project_name, task_entity["folderId"]
+    )
+    from ayon_core.pipeline import Anatomy
+
+    anatomy = Anatomy(project_name, project_entity=project_entity)
+    workdir_data = get_template_data(
+        project_entity,
+        folder_entity,
+        task_entity,
+        host_name,
+        project_settings,
+    )
+    workdir = get_workdir(
+        project_entity,
+        folder_entity,
+        task_entity,
+        host_name,
+        anatomy=anatomy,
+        project_settings=project_settings,
+    )
+    template_key = get_workfile_template_key(
+        project_name,
+        task_entity["taskType"],
+        host_name,
+        project_settings=project_settings,
+    )
+    file_template = anatomy.get_template_item(
+        "work", template_key, "file"
+    ).template
+
+    workdir_data.update({
+        "version": 1,
+        "user": get_ayon_username(),
+        "ext": extensions[0],
+    })
+    last_workfile_path = get_last_workfile(
+        str(workdir),
+        file_template,
+        workdir_data,
+        extensions,
+        True,
+    )
+
     return LaunchWorkfileInfo(
-        use_last_workfile=bool(profile.get("enabled", False)),
-        use_last_published_workfile=bool(
-            profile.get("use_last_published_workfile", False)
-        ),
+        use_last_workfile=use_last_workfile,
+        use_last_published_workfile=use_last_published_workfile,
         last_workfile_path=last_workfile_path,
     )
 
