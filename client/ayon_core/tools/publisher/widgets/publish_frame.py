@@ -44,15 +44,14 @@ def _plural(count: int, word: str) -> str:
     return f"{count} {word}s"
 
 
-# Icon and icon color token for each publish state
-# - warning uses 'publisher' color from style data like report cards
+# Icon of each publish state
 _STATE_ICONS = {
-    0: ("check_circle", "--md-sys-color-tertiary-dark"),
-    1: ("error", "--md-sys-color-error-dark"),
-    3: ("progress_activity", "--md-sys-color-primary-dark"),
-    4: ("pause_circle", "--md-sys-color-on-surface-variant-dark"),
-    5: ("check_circle", "--md-sys-color-tertiary-dark"),
-    6: ("check_circle", "warning"),
+    0: "check_circle",
+    1: "error",
+    3: "progress_activity",
+    4: "pause_circle",
+    5: "check_circle",
+    6: "check_circle",
 }
 
 # State with spinning icon
@@ -86,12 +85,20 @@ def _get_spin_frames(icon_name: str, color: str) -> list[QtGui.QIcon]:
 
 # Background and text color tokens of states that fill the whole frame
 # - crash and validation use 'publisher' colors from style data
+# - states that can continue publishing are blue like progress
+_PROGRESS_FILL = ("--md-ref-palette-primary90", "--md-ref-palette-primary10")
 _STATE_FILLS = {
     0: ("--md-sys-color-tertiary-dark", "--md-sys-color-on-tertiary-dark"),
     1: ("crash", "--md-ref-palette-error5"),
     2: ("warning", "--md-sys-color-on-warning-dark"),
-    3: ("--md-ref-palette-primary90", "--md-ref-palette-primary10"),
+    3: _PROGRESS_FILL,
+    4: _PROGRESS_FILL,
+    5: _PROGRESS_FILL,
+    6: _PROGRESS_FILL,
 }
+# Icon colors that differ from the text color of the state
+# - orange check when plugins logged warnings
+_STATE_ICON_COLORS = {6: "--md-sys-color-warning-container-dark"}
 
 
 class _StatusFrame(QtWidgets.QWidget):
@@ -668,7 +675,7 @@ class PublishFrame(QtWidgets.QWidget):
         - 6 - Stopped after successful validation with warnings
         """
 
-        icon_name, color_key = _STATE_ICONS.get(state, ("", None))
+        icon_name = _STATE_ICONS.get(state, "")
         palette = get_ayon_style().model.palette()
 
         def get_color(key: str) -> str:
@@ -681,11 +688,12 @@ class PublishFrame(QtWidgets.QWidget):
         fill_color = palette["--md-sys-color-surface-container-high-dark"]
         text_color = palette["--md-sys-color-on-surface-dark"]
         secondary_color = palette["--md-sys-color-on-surface-variant-dark"]
+        color_key = None
         if state in _STATE_FILLS:
             fill_key, text_key = _STATE_FILLS[state]
             fill_color = get_color(fill_key)
             text_color = secondary_color = palette[text_key]
-            color_key = text_key
+            color_key = _STATE_ICON_COLORS.get(state, text_key)
 
         color = ""
         if color_key:

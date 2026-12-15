@@ -907,7 +907,8 @@ LogLevelsComboBox {
 }
 
 /* Bar on the filled status frame: lighter chunk on darker track */
-#PublishProgressBar[state="0"], #PublishProgressBar[state="1"], #PublishProgressBar[state="2"], #PublishProgressBar[state="3"] {
+#PublishProgressBar[state="0"], #PublishProgressBar[state="1"], #PublishProgressBar[state="2"], #PublishProgressBar[state="3"],
+#PublishProgressBar[state="4"], #PublishProgressBar[state="5"], #PublishProgressBar[state="6"] {
     background: rgba(0, 0, 0, 0.18);
     border-color: rgba(0, 0, 0, 0.3);
     color: rgba(0, 0, 0, 0.8);
@@ -917,13 +918,6 @@ LogLevelsComboBox {
     background: rgba(255, 255, 255, 0.5);
 }
 
-#PublishProgressBar[state="4"]::chunk, #PublishProgressBar[state="5"]::chunk, #PublishProgressBar[state="6"]::chunk {
-    background: {color:bg-buttons};
-}
-
-#PublishProgressBar[state="4"], #PublishProgressBar[state="5"], #PublishProgressBar[state="6"] {
-    background: {color:bg-inputs};
-}
 
 #PublishDetailViews {
     background: transparent;
