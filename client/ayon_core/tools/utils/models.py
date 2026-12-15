@@ -204,18 +204,19 @@ class RecursiveSortFilterProxyModel(QtCore.QSortFilterProxyModel):
     def filterAcceptsRow(self, row, parent_index):
         if hasattr(self, "filterRegExp"):
             regex = self.filterRegExp()
+            pattern = regex.pattern()
+            # Qt 5 keeps the text of 'setFilterFixedString' unescaped
+            if regex.patternSyntax() == QtCore.QRegExp.FixedString:
+                pattern = re.escape(pattern)
         else:
-            regex = self.filterRegularExpression()
+            pattern = self.filterRegularExpression().pattern()
 
-        pattern = regex.pattern()
         if pattern:
             model = self.sourceModel()
             source_index = model.index(
                 row, self.filterKeyColumn(), parent_index
             )
             if source_index.isValid():
-                pattern = regex.pattern()
-
                 # Check current index itself
                 value = model.data(source_index, self.filterRole())
                 matched = bool(re.search(pattern, value, re.IGNORECASE))

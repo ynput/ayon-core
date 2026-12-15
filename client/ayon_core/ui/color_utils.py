@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import NamedTuple
 
 from qtpy.QtGui import QColor
 
@@ -174,3 +175,158 @@ def compute_color_for_contrast(
         tuple(background), tuple(foreground), min_contrast_ratio
     )
     return QColor(*rgba)
+
+
+class PillColors(NamedTuple):
+    """Colours of a value shown as a pill.
+
+    Attributes:
+        background: Fill colour.
+        border: Inner border colour, ``None`` for a filled pill.
+        text: Text and icon colour.
+    """
+
+    background: str
+    border: str | None
+    text: str
+
+
+PILL_DARK_TEXT = "#1a1e23"
+PILL_LIGHT_TEXT = "#f4f5f5"
+# OKLCH lightness of each part of a tinted pill on the dark theme, and the
+# share of the colour's chroma it keeps
+_TINT_TONES = {
+    "background": (0.34, 0.4),
+    "border": (0.39, 0.6),
+    "text": (0.9, 0.8),
+}
+
+
+def _to_linear(c: float) -> float:
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def _to_gamma(c: float) -> float:
+    if c <= 0.0031308:
+        return 12.92 * c
+    return 1.055 * c ** (1 / 2.4) - 0.055
+
+
+def _rgb_to_oklab(rgb: tuple[float, float, float]) -> tuple[float, ...]:
+    r, g, b = (_to_linear(c) for c in rgb)
+    lc = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
+    mc = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+    sc = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+    return (
+        0.2104542553 * lc + 0.793617785 * mc - 0.0040720468 * sc,
+        1.9779984951 * lc - 2.428592205 * mc + 0.4505937099 * sc,
+        0.0259040371 * lc + 0.7827717662 * mc - 0.808675766 * sc,
+    )
+
+
+def _oklab_to_linear(
+    lightness: float, a: float, b: float
+) -> tuple[float, float, float]:
+    lc = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3
+    mc = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3
+    sc = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3
+    return (
+        4.0767416621 * lc - 3.3077115913 * mc + 0.2309699292 * sc,
+        -1.2684380046 * lc + 2.6097574011 * mc - 0.3413193965 * sc,
+        -0.0041960863 * lc - 0.7034186147 * mc + 1.707614701 * sc,
+    )
+
+
+def _from_lightness(lightness: float, a: float, b: float) -> tuple[int, ...]:
+    """Colour at OKLab ``lightness`` with the hue of ``a``/``b``.
+
+    Chroma is reduced until the colour fits sRGB.
+    """
+    def in_gamut(scale: float) -> bool:
+        return all(
+            -1e-4 <= c <= 1 + 1e-4
+            for c in _oklab_to_linear(lightness, a * scale, b * scale)
+        )
+
+    scale = 1.0
+    if not in_gamut(scale):
+        low, high = 0.0, 1.0
+        for _ in range(16):
+            mid = (low + high) / 2
+            if in_gamut(mid):
+                low = mid
+            else:
+                high = mid
+        scale = low
+    return tuple(
+        round(_to_gamma(min(1.0, max(0.0, c))) * 255)
+        for c in _oklab_to_linear(lightness, a * scale, b * scale)
+    )
+
+
+def _ensure_contrast(
+    rgb: tuple[int, ...], background: tuple[int, ...], min_contrast: float
+) -> tuple[int, ...]:
+    """Move ``rgb`` along OKLab lightness until it reads on ``background``."""
+    bg_lum = relative_luminance(*background)
+
+    def passes(color: tuple[int, ...]) -> bool:
+        lum = relative_luminance(*color)
+        return contrast_ratio(lum, bg_lum) >= min_contrast
+
+    if passes(rgb):
+        return rgb
+    darken = contrast_ratio(0.0, bg_lum) >= contrast_ratio(1.0, bg_lum)
+    end = 0.0 if darken else 1.0
+    lightness, a, b = _rgb_to_oklab(tuple(c / 255 for c in rgb))
+    low, high = 0.0, 1.0
+    for _ in range(20):
+        mid = (low + high) / 2
+        if passes(_from_lightness(lightness + (end - lightness) * mid, a, b)):
+            high = mid
+        else:
+            low = mid
+    return _from_lightness(lightness + (end - lightness) * high, a, b)
+
+
+def _to_hex(rgb: tuple[int, ...]) -> str:
+    return "#{:02x}{:02x}{:02x}".format(*rgb)
+
+
+@lru_cache(maxsize=256)
+def get_pill_colors(color: str, filled: bool = False) -> PillColors:
+    """Colours for a value shown as a pill, matching the web frontend.
+
+    A filled pill (a status) keeps ``color`` as its fill with dark or light
+    text, whichever reads. Any other coloured value (a tag) is tinted: a
+    dark shade of ``color`` with a border a step stronger and light text in
+    the same hue.
+
+    Args:
+        color: Colour of the value, any format ``QColor`` accepts.
+        filled: Fill the pill with ``color`` instead of tinting it.
+
+    Returns:
+        Colours of the pill as hex strings.
+    """
+    rgb = QColor(color).getRgb()[:3]
+    if filled:
+        dark_lum = relative_luminance(*QColor(PILL_DARK_TEXT).getRgb())
+        readable = contrast_ratio(relative_luminance(*rgb), dark_lum) >= 4.5
+        text = PILL_DARK_TEXT if readable else PILL_LIGHT_TEXT
+        return PillColors(_to_hex(rgb), None, text)
+
+    lightness, a, b = _rgb_to_oklab(tuple(c / 255 for c in rgb))
+    tones = {
+        key: _from_lightness(tone_lightness, a * chroma, b * chroma)
+        for key, (tone_lightness, chroma) in _TINT_TONES.items()
+        if key != "text"
+    }
+    text_lightness, text_chroma = _TINT_TONES["text"]
+    text = _from_lightness(
+        max(lightness, text_lightness), a * text_chroma, b * text_chroma
+    )
+    text = _ensure_contrast(text, tones["background"], 4.5)
+    return PillColors(
+        _to_hex(tones["background"]), _to_hex(tones["border"]), _to_hex(text)
+    )
