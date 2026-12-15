@@ -59,7 +59,7 @@ class ExportOTIO(LoaderSimpleActionPlugin):
         form_values: dict[str, Any],
     ) -> Optional[LoaderActionResult]:
         _import_otio()
-        version_ids = set(selection.selected_ids)
+        version_ids = selection.selected_ids
 
         versions_by_id = {
             version["id"]: version
