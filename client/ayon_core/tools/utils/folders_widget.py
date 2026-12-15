@@ -1099,6 +1099,23 @@ class FoldersWidget(QtWidgets.QWidget):
             return index.data(QtCore.Qt.DisplayRole)
         return None
 
+    def get_folder_id_by_path(self, folder_path: str | None) -> str | None:
+        """Folder id of a folder path from loaded folders.
+
+        Does not query the server. Folders are available once the widget
+        is not refreshing ('is_refreshing' or 'refreshed' signal).
+
+        Args:
+            folder_path (str | None): Folder path.
+
+        Returns:
+            str | None: Folder id or None if folder is not loaded.
+
+        """
+        if not folder_path:
+            return None
+        return self._folders_model.get_item_id_by_path(folder_path)
+
     def set_selected_folder(self, folder_id):
         """Change selection.
 

@@ -5,12 +5,17 @@ import math
 from qtmaterialsymbols import get_icon
 from qtpy import QtCore, QtGui, QtWidgets
 
-from ..color_utils import PillColors, compute_color_for_contrast
+from ..color_utils import (
+    PillColors,
+    compute_color_for_contrast,
+    get_pill_colors,
+)
 from ..style_types import get_ayon_style
 from ..variants import QFrameVariants
 from .buttons import AYButton
 from .frame import AYFrame
 from .label import AYLabel
+from .table_model import ValueOption
 
 
 PILL_RADIUS = 4
@@ -143,6 +148,183 @@ class AYValuePill(QtWidgets.QWidget):
         paint_value_pill(
             painter, self.rect(), self._text, self._colors, self._icon
         )
+
+
+class ValuePillDelegate(QtWidgets.QStyledItemDelegate):
+    """Paint the values of a table cell as pills, like the web tables.
+
+    Pills wrap onto further lines when the row is tall enough; pills that
+    still do not fit are summarised by a trailing ``+N`` pill. A pill shows
+    its ``short_label`` when the full label does not fit the cell.
+
+    Subclasses implement :meth:`get_pills` to say which values a cell
+    shows. Implements the ``paint_content`` hook of
+    :class:`~ayon_core.ui.components.table_view.TableItemDelegate`.
+
+    Args:
+        parent: Parent object.
+        pill_height: Height of one pill.
+    """
+
+    def __init__(
+        self,
+        parent: QtCore.QObject | None = None,
+        pill_height: int = 22,
+    ) -> None:
+        super().__init__(parent)
+        self._pill_height = pill_height
+
+    def get_pills(
+        self, index: QtCore.QModelIndex
+    ) -> list[ValueOption] | None:
+        """Values the cell at ``index`` shows as pills.
+
+        A pill without a valid ``color`` is tinted with the view's border
+        colour.
+
+        Returns:
+            Values in display order, or ``None`` to paint the display text
+            plainly.
+        """
+        return None
+
+    def paint_content(
+        self,
+        painter: QtGui.QPainter,
+        option: QtWidgets.QStyleOptionViewItem,
+        index: QtCore.QModelIndex,
+        content_rect: QtCore.QRect,
+        styles: dict[str, dict],
+    ) -> None:
+        pills = self.get_pills(index)
+        painter.setFont(option.font)
+        if pills is None:
+            self._paint_text(painter, option, index, content_rect, styles)
+            return
+        if not pills:
+            return
+
+        metrics = QtGui.QFontMetricsF(option.font)
+        default_color = styles["base"].get("border-color", "#4a4f57")
+        height = min(self._pill_height, content_rect.height())
+        line_height = height + PILL_GAP
+        max_lines = max(1, (content_rect.height() + PILL_GAP) // line_height)
+        lines = self._layout_lines(
+            pills, content_rect.width(), metrics, max_lines
+        )
+        block_height = len(lines) * line_height - PILL_GAP
+        top = content_rect.top() + max(
+            0, (content_rect.height() - block_height) // 2
+        )
+        for row, line in enumerate(lines):
+            x = content_rect.left()
+            y = top + row * line_height
+            for pill, text, width in line:
+                color = pill.color
+                if not color or not QtGui.QColor(color).isValid():
+                    color = default_color
+                paint_value_pill(
+                    painter,
+                    QtCore.QRect(x, y, width, height),
+                    text,
+                    get_pill_colors(color, pill.filled),
+                    pill.icon,
+                )
+                x += width + PILL_GAP
+
+    def _paint_text(
+        self,
+        painter: QtGui.QPainter,
+        option: QtWidgets.QStyleOptionViewItem,
+        index: QtCore.QModelIndex,
+        content_rect: QtCore.QRect,
+        styles: dict[str, dict],
+    ) -> None:
+        text = str(index.data(QtCore.Qt.ItemDataRole.DisplayRole) or "")
+        if not text:
+            return
+        brush = index.data(QtCore.Qt.ItemDataRole.ForegroundRole)
+        if brush is not None:
+            color = QtGui.QColor(brush.color())
+        else:
+            color = QtGui.QColor(styles["base"].get("color", "#f4f5f5"))
+        painter.setPen(color)
+        painter.drawText(
+            content_rect,
+            QtCore.Qt.AlignmentFlag.AlignVCenter
+            | QtCore.Qt.AlignmentFlag.AlignLeft,
+            QtGui.QFontMetrics(option.font).elidedText(
+                text,
+                QtCore.Qt.TextElideMode.ElideRight,
+                content_rect.width(),
+            ),
+        )
+
+    def _layout_lines(
+        self,
+        pills: list[ValueOption],
+        available_width: int,
+        metrics: QtGui.QFontMetricsF,
+        max_lines: int,
+    ) -> list[list[tuple[ValueOption, str, int]]]:
+        """Wrap ``pills`` into at most ``max_lines`` lines.
+
+        Returns:
+            Lines of ``(pill, text, width)`` tuples.
+        """
+        available_width = max(available_width, 0)
+        lines: list[list[tuple[ValueOption, str, int]]] = [[]]
+        used = 0
+        for idx, pill in enumerate(pills):
+            text = pill.label
+            width = value_pill_width(metrics, text, pill.icon)
+            if pill.short_label and width > available_width:
+                text = pill.short_label
+                width = value_pill_width(metrics, text, pill.icon)
+            width = min(width, available_width)
+            needed = width + PILL_GAP if lines[-1] else width
+            if used + needed > available_width and lines[-1]:
+                if len(lines) >= max_lines:
+                    self._append_overflow(
+                        lines, len(pills) - idx, available_width, metrics
+                    )
+                    break
+                lines.append([])
+                used = 0
+                needed = width
+            lines[-1].append((pill, text, width))
+            used += needed
+        return [line for line in lines if line]
+
+    def _append_overflow(
+        self,
+        lines: list[list[tuple[ValueOption, str, int]]],
+        remaining: int,
+        available_width: int,
+        metrics: QtGui.QFontMetricsF,
+    ) -> None:
+        """Summarise pills that did not fit with a trailing ``+N`` pill.
+
+        One real pill is always kept - an elided name says more than a
+        bare counter - so the last pill is narrowed rather than dropped
+        when that is the only way to fit the counter.
+        """
+        line = lines[-1]
+        label = f"+{remaining}"
+        width = value_pill_width(metrics, label)
+        used = sum(w for _, _, w in line) + PILL_GAP * len(line)
+        while len(line) > 1 and used + width > available_width:
+            used -= line.pop()[2] + PILL_GAP
+            remaining += 1
+            label = f"+{remaining}"
+            width = value_pill_width(metrics, label)
+        if used + width > available_width:
+            pill, text, first_width = line[0]
+            shrunk = first_width - (used + width - available_width)
+            if shrunk < 4 * PILL_PADDING:
+                return
+            line[0] = (pill, text, shrunk)
+        line.append((ValueOption(label, label), label, width))
 
 
 class AYTag(AYFrame):

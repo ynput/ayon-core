@@ -1,14 +1,18 @@
-"""Tests for the column separators of AYHeaderView."""
+"""Tests for the column separators of AYHeaderView and AYTableHeader."""
 
 from __future__ import annotations
 
+import pytest
 from qtpy import QtGui
 
 from ayon_core.ui.components import AYTreeView
+from ayon_core.ui.components.table_view import AYTableView
+
+VIEWS = pytest.mark.parametrize("view_cls", [AYTreeView, AYTableView])
 
 
-def _make_view(qtbot) -> AYTreeView:
-    view = AYTreeView()
+def _make_view(qtbot, view_cls) -> AYTreeView:
+    view = view_cls()
     model = QtGui.QStandardItemModel(0, 3, view)
     model.setHorizontalHeaderLabels(["Name", "Status", "Author"])
     view.setModel(model)
@@ -37,8 +41,9 @@ def _has_separator(header, logical_index: int) -> bool:
     return edge != background
 
 
-def test_last_column_has_no_separator(qtbot):
-    view = _make_view(qtbot)
+@VIEWS
+def test_last_column_has_no_separator(qtbot, view_cls):
+    view = _make_view(qtbot, view_cls)
     header = view.header()
 
     assert _has_separator(header, 0)
@@ -46,8 +51,9 @@ def test_last_column_has_no_separator(qtbot):
     assert not _has_separator(header, 2)
 
 
-def test_separator_follows_visual_order(qtbot):
-    view = _make_view(qtbot)
+@VIEWS
+def test_separator_follows_visual_order(qtbot, view_cls):
+    view = _make_view(qtbot, view_cls)
     header = view.header()
     header.moveSection(2, 0)
 
@@ -56,8 +62,9 @@ def test_separator_follows_visual_order(qtbot):
     assert not _has_separator(header, 1)
 
 
-def test_hidden_last_column_moves_the_end(qtbot):
-    view = _make_view(qtbot)
+@VIEWS
+def test_hidden_last_column_moves_the_end(qtbot, view_cls):
+    view = _make_view(qtbot, view_cls)
     header = view.header()
     header.setSectionHidden(2, True)
 
