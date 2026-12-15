@@ -212,6 +212,10 @@ def load_tool_stylesheet(style_path):
     Values from stylesheet data are filled in the same way as in the AYON
     stylesheet.
 
+    Warning:
+        Temporary, will be removed. Only here to help the transition
+        towards removing more of the CSS stylesheets.
+
     Args:
         style_path (str): Path to the stylesheet file of the tool.
 
