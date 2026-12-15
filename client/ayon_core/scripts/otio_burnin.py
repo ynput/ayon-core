@@ -1040,6 +1040,20 @@ def burnins_from_data(
                 if arg in copy_args:
                     ffmpeg_args.extend([arg, args[idx + 1]])
 
+    # Burnins change only the picture, copy audio instead of re-encoding it
+    #   to container default (e.g. AAC for mp4)
+    has_audio = any(
+        stream.get("codec_type") == "audio"
+        for stream in burnin.ffprobe_data["streams"]
+    )
+    audio_args = {"-codec:a", "-c:a", "-acodec", "-an"}
+    has_audio_args = any(
+        arg.split(" ")[0] in audio_args
+        for arg in ffmpeg_args
+    )
+    if has_audio and not has_audio_args:
+        ffmpeg_args.extend(["-codec:a", "copy"])
+
     # Use group one (same as `-intra` argument, which is deprecated)
     ffmpeg_args_str = " ".join(ffmpeg_args)
     burnin.render(
