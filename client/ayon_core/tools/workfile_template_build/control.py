@@ -362,17 +362,34 @@ class WorkfileTemplateBuilderController(BuildResultsMixin):
                 " plugin '{}': {}".format(plugin_identifier, exc)
             ) from exc
 
+    def get_placeholder_enum_items(
+        self, plugin_identifier: str, placeholder_data: dict[str, Any]
+    ) -> dict[str, list[dict[str, Any]]]:
+        plugin = self._get_plugin(plugin_identifier)
+        if plugin is None:
+            return {}
+
+        try:
+            return plugin.get_placeholder_enum_items(placeholder_data) or {}
+        except Exception:
+            self._log.warning(
+                "Failed to collect enum items of placeholder plugin"
+                f" '{plugin_identifier}'.",
+                exc_info=True
+            )
+            return {}
+
     def get_placeholder_dynamic_data(
         self, plugin_identifier: str, placeholder_data: dict[str, Any]
     ) -> PlaceholderDynamicData:
-        """Collect preview and completions in one background-safe call.
+        """Collect preview, completions, and enum items in one call.
 
         Args:
             plugin_identifier (str): Placeholder plugin identifier.
             placeholder_data (dict[str, Any]): Current option values.
 
         Returns:
-            PlaceholderDynamicData: Preview and completion suggestions.
+            PlaceholderDynamicData: Preview, completions, and enum items.
 
         """
         completions = {}
@@ -384,12 +401,16 @@ class WorkfileTemplateBuilderController(BuildResultsMixin):
         except PlaceholderCompletionsError as exc:
             completions_error = str(exc)
 
+        enum_items = self.get_placeholder_enum_items(
+            plugin_identifier, placeholder_data
+        )
         preview = self.get_placeholder_preview(
             plugin_identifier, placeholder_data
         )
         return PlaceholderDynamicData(
             completions=completions,
             completions_error=completions_error,
+            enum_items=enum_items,
             preview=preview,
         )
 

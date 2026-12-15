@@ -34,10 +34,11 @@ class PlaceholderCompletionsError(Exception):
 
 @dataclass
 class PlaceholderDynamicData:
-    """Preview and completions calculated together for one editor state."""
+    """Preview, completions, and dynamic enum items for one editor state."""
 
     completions: dict[str, list[str]] = field(default_factory=dict)
     completions_error: Optional[str] = None
+    enum_items: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     preview: Optional[PlaceholderPreview] = None
 
 

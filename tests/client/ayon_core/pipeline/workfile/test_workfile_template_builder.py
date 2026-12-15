@@ -1,4 +1,6 @@
 """Tests for workfile template builder placeholder API."""
+import re
+
 import pytest
 
 from ayon_core.lib import attribute_definitions
@@ -923,3 +925,272 @@ class TestPlaceholderLabels:
         assert plugin.get_placeholder_label(custom_item) == (
             "hero_anim_create"
         )
+
+
+class TestRepresentationAndLoaderFiltering:
+    @staticmethod
+    def _make_loader(
+        name,
+        label,
+        extensions,
+        product_base_types=None,
+        representations=None,
+    ):
+        attrs = {
+            "label": label,
+            "hosts": ["maya"],
+            "product_base_types": product_base_types or {"model"},
+            "product_types": product_base_types or {"model"},
+            "extensions": extensions,
+        }
+        if representations is not None:
+            attrs["representations"] = representations
+        return type(name, (_HostLoader,), attrs)
+
+    @classmethod
+    def _set_loaders(cls, load_plugin, monkeypatch, loader_exts):
+        loaders = {
+            name: cls._make_loader(name, name, exts)
+            for name, exts in loader_exts.items()
+        }
+        monkeypatch.setattr(
+            load_plugin.builder, "get_loaders_by_name", lambda: loaders
+        )
+
+    @staticmethod
+    def _patch_folders(monkeypatch):
+        def fake_get_folders(
+            project_name,
+            folder_path_regex=None,
+            folder_ids=None,
+            fields=None,
+        ):
+            return [
+                f
+                for f in FOLDER_ENTITIES
+                if (folder_ids is None or f["id"] in folder_ids)
+                and (
+                    not folder_path_regex
+                    or re.search(folder_path_regex, f["path"])
+                )
+            ]
+
+        monkeypatch.setattr(wtb, "get_folders", fake_get_folders)
+
+    @staticmethod
+    def _get_repre_def(load_plugin, options):
+        return next(
+            d
+            for d in load_plugin.get_placeholder_options(options)
+            if d.key == "representation"
+        )
+
+    def test_representation_is_enum_synced_with_context_folder(
+        self, load_plugin, monkeypatch
+    ):
+        monkeypatch.setattr(
+            wtb.ayon_api, "get_link_types", lambda project_name: []
+        )
+        self._set_loaders(load_plugin, monkeypatch, {"any_loader": {"*"}})
+        repre_def = self._get_repre_def(
+            load_plugin,
+            {"builder_type": "context_folder", "product_base_type": "model"},
+        )
+
+        assert isinstance(repre_def, attribute_definitions.EnumDef)
+        assert repre_def.items == [
+            {"label": "<Any>", "value": ""},
+            {"label": "abc", "value": "abc"},
+            {"label": "ma", "value": "ma"},
+        ]
+
+    def test_representation_enum_shows_extension_when_name_differs(
+        self, load_plugin, monkeypatch
+    ):
+        monkeypatch.setattr(
+            wtb,
+            "get_representations",
+            lambda *a, **kw: [
+                {
+                    "id": "r10",
+                    "name": "beauty",
+                    "versionId": "v1",
+                    "context": {"ext": "exr"},
+                },
+                {
+                    "id": "r11",
+                    "name": "abc",
+                    "versionId": "v1",
+                    "context": {"ext": "abc"},
+                },
+            ],
+        )
+        self._set_loaders(
+            load_plugin,
+            monkeypatch,
+            {
+                "exr_loader": {"exr"},
+                "abc_loader": {"abc"},
+                "any_loader": {"*"},
+            },
+        )
+
+        enum_items = load_plugin.get_placeholder_enum_items({
+            "builder_type": "context_folder",
+            "product_base_type": "model",
+            "representation": "beauty",
+        })
+
+        assert enum_items["representation"] == [
+            {"label": "<Any>", "value": ""},
+            {"label": "abc", "value": "abc"},
+            {"label": "beauty (exr)", "value": "beauty"},
+        ]
+        assert sorted(i["value"] for i in enum_items["loader"]) == [
+            "any_loader",
+            "exr_loader",
+        ]
+
+    def test_loader_enum_preserves_saved_repre_and_handles_no_match(
+        self, load_plugin, monkeypatch
+    ):
+        monkeypatch.setattr(wtb, "get_products", lambda *a, **kw: [])
+        self._set_loaders(load_plugin, monkeypatch, {"ma_loader": {"ma"}})
+
+        enum_items = load_plugin.get_placeholder_enum_items({
+            "builder_type": "context_folder",
+            "product_base_type": "model",
+            "representation": "usd",
+        })
+
+        assert enum_items["representation"] == [
+            {"label": "<Any>", "value": ""},
+            {"label": "usd", "value": "usd"},
+        ]
+        assert enum_items["loader"] == [
+            {"label": "<No loaders>", "value": None}
+        ]
+
+    def test_linked_folders_syncs_representation_and_filters_loaders(
+        self, load_plugin, monkeypatch
+    ):
+        monkeypatch.setattr(
+            wtb.ayon_api,
+            "get_link_types",
+            lambda project_name: [
+                {
+                    "name": "Generative",
+                    "linkType": "generative",
+                    "inputType": "folder",
+                    "outputType": "folder",
+                }
+            ],
+        )
+        monkeypatch.setattr(
+            wtb,
+            "get_folder_links",
+            lambda project_name, folder_id, link_types=None, **kw: (
+                [{"entityId": "f2", "entityType": "folder"}]
+                if link_types == ["generative"]
+                else []
+            ),
+        )
+        self._patch_folders(monkeypatch)
+        self._set_loaders(
+            load_plugin,
+            monkeypatch,
+            {"usd_loader": {"usd"}, "ma_loader": {"ma"}},
+        )
+
+        repre_def = self._get_repre_def(
+            load_plugin,
+            {"builder_type": "linked_folders", "product_base_type": "model"},
+        )
+        expected_repres = [
+            {"label": "<Any>", "value": ""},
+            {"label": "usd", "value": "usd"},
+        ]
+        assert repre_def.items == expected_repres
+
+        enum_items = load_plugin.get_placeholder_enum_items({
+            "builder_type": "linked_folders",
+            "link_type": "generative",
+            "product_base_type": "model",
+            "representation": "usd",
+        })
+        assert enum_items["representation"] == expected_repres
+        assert [i["value"] for i in enum_items["loader"]] == ["usd_loader"]
+
+    def test_linked_folders_returns_empty_when_no_links(
+        self, load_plugin, monkeypatch
+    ):
+        monkeypatch.setattr(wtb, "get_folder_links", lambda *a, **kw: [])
+        get_folders_called = []
+        monkeypatch.setattr(
+            wtb,
+            "get_folders",
+            lambda *a, **kw: get_folders_called.append(1) or [],
+        )
+        self._set_loaders(load_plugin, monkeypatch, {"ma_loader": {"ma"}})
+
+        enum_items = load_plugin.get_placeholder_enum_items({
+            "builder_type": "linked_folders",
+            "link_type": "generative",
+            "product_base_type": "model",
+        })
+        assert get_folders_called == []
+        assert enum_items["representation"] == [
+            {"label": "<Any>", "value": ""}
+        ]
+
+    def test_all_folders_syncs_without_and_with_folder_path(
+        self, load_plugin, monkeypatch
+    ):
+        monkeypatch.setattr(
+            wtb.ayon_api, "get_link_types", lambda project_name: []
+        )
+        self._patch_folders(monkeypatch)
+        self._set_loaders(
+            load_plugin,
+            monkeypatch,
+            {
+                "usd_loader": {"usd"},
+                "abc_loader": {"abc"},
+                "ma_loader": {"ma"},
+            },
+        )
+
+        repre_def = self._get_repre_def(
+            load_plugin,
+            {
+                "builder_type": "all_folders",
+                "product_base_type": "model",
+                "folder_path": "",
+            },
+        )
+        assert repre_def.items == [
+            {"label": "<Any>", "value": ""},
+            {"label": "abc", "value": "abc"},
+            {"label": "ma", "value": "ma"},
+            {"label": "usd", "value": "usd"},
+        ]
+
+        unfiltered = load_plugin.get_placeholder_enum_items({
+            "builder_type": "all_folders",
+            "product_base_type": "model",
+            "folder_path": "",
+            "representation": "usd",
+        })
+        assert [i["value"] for i in unfiltered["loader"]] == ["usd_loader"]
+
+        filtered = load_plugin.get_placeholder_enum_items({
+            "builder_type": "all_folders",
+            "product_base_type": "model",
+            "folder_path": "/assets/jim",
+            "representation": "usd",
+        })
+        assert filtered["representation"] == [
+            {"label": "<Any>", "value": ""},
+            {"label": "usd", "value": "usd"},
+        ]
+        assert [i["value"] for i in filtered["loader"]] == ["usd_loader"]

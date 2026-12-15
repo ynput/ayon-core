@@ -1591,3 +1591,75 @@ class TestErrorBoundary:
         window._update_placeholders()
 
         assert errors == ["Failed to update placeholders"]
+
+
+class TestDynamicEnumItems:
+    def test_enum_widget_updates_items_and_preserves_or_resets_value(
+        self, qtbot
+    ):
+        from ayon_core.tools.attribute_defs import AttributeDefinitionsWidget
+
+        widget = AttributeDefinitionsWidget([
+            attribute_definitions.EnumDef(
+                "representation",
+                label="Representation name",
+                default="ma",
+                items=[
+                    {"label": "<Any>", "value": ""},
+                    {"label": "abc", "value": "abc"},
+                    {"label": "ma", "value": "ma"},
+                ],
+            )
+        ])
+        qtbot.addWidget(widget)
+        changed = []
+        widget.value_changed.connect(lambda val, attr_id: changed.append(val))
+
+        widget.set_enum_items({
+            "representation": [
+                {"label": "<Any>", "value": ""},
+                {"label": "ma", "value": "ma"},
+                {"label": "usd", "value": "usd"},
+            ]
+        })
+        assert widget.current_value()["representation"] == "ma"
+        assert changed == []
+
+        widget.set_enum_items({
+            "representation": [
+                {"label": "<Any>", "value": ""},
+                {"label": "usd", "value": "usd"},
+            ]
+        })
+        assert widget.current_value()["representation"] == ""
+        assert changed == [""]
+
+    def test_editor_applies_dynamic_enum_items(self, window, monkeypatch):
+        monkeypatch.setattr(
+            _Plugin,
+            "get_placeholder_options",
+            lambda self, options=None: [
+                attribute_definitions.EnumDef(
+                    "representation",
+                    label="Representation name",
+                    default="",
+                    items=[{"label": "<Any>", "value": ""}],
+                ),
+            ],
+        )
+        window._on_create_request()
+        editor = window._editor_widget
+        editor._apply_dynamic_data(
+            PlaceholderDynamicData(
+                enum_items={
+                    "representation": [
+                        {"label": "<Any>", "value": ""},
+                        {"label": "abc", "value": "abc"},
+                    ]
+                }
+            )
+        )
+        combo = (
+            editor._attrs_widget._widgets_by_key["representation"]._input_widget
+        )
+        assert [combo.itemData(i) for i in range(combo.count())] == ["", "abc"]

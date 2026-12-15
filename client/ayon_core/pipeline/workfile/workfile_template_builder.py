@@ -539,6 +539,8 @@ class AbstractTemplateBuilder(ABC):
             for link in links
             if link["entityType"] == "folder"
         }
+        if not linked_folder_ids:
+            return []
 
         return list(get_folders(
             project_name,
@@ -1936,6 +1938,13 @@ class PlaceholderPlugin(ABC):
 
         return {}
 
+    def get_placeholder_enum_items(self, placeholder_data):
+        """Dynamic enum items for placeholder options by option key."""
+        if isinstance(self, PlaceholderLoadMixin):
+            return self.get_load_placeholder_enum_items(placeholder_data)
+
+        return {}
+
     def delete_placeholder(self, placeholder_item):
         """Remove placeholder from the scene.
 
@@ -2277,6 +2286,51 @@ class _LoadQueryResult:
     )
 
 
+def _get_product_base_type(
+    placeholder_data: dict[str, Any],
+) -> Optional[str]:
+    """Return product base type with legacy product_type/family fallback."""
+    return (
+        placeholder_data.get("product_base_type")
+        or placeholder_data.get("product_type")
+        or placeholder_data.get("family")
+    )
+
+
+def _is_loader_compatible_with_representation(
+    loader: Any,
+    representation_name: Optional[str],
+    extensions: Optional[set[str]] = None,
+) -> bool:
+    """Return whether a loader accepts the representation and extensions."""
+    if not representation_name:
+        return True
+
+    get_repres = getattr(loader, "get_representations", None)
+    plugin_repres = (
+        get_repres()
+        if callable(get_repres)
+        else getattr(loader, "representations", None)
+    )
+    if plugin_repres is not None:
+        repres = set(plugin_repres)
+        if "*" not in repres and representation_name not in repres:
+            return False
+
+    loader_exts = getattr(loader, "extensions", None)
+    if loader_exts is None:
+        return True
+
+    allowed = {ext.lstrip(".").lower() for ext in loader_exts}
+    if "*" in allowed:
+        return True
+
+    targets = {
+        ext.lstrip(".").lower() for ext in (extensions or ()) if ext
+    } or {representation_name.lstrip(".").lower()}
+    return bool(targets & allowed)
+
+
 class PlaceholderLoadMixin(object):
     """Mixin prepared for loading placeholder plugins.
 
@@ -2290,21 +2344,12 @@ class PlaceholderLoadMixin(object):
     - 'load_succeed' - called when loading of one representation succeeded
     """
 
-    def get_load_plugin_options(self, options=None):
-        """Unified attribute definitions for load placeholder.
-
-        Common function for placeholder plugins used for loading of
-        representations. Use it in 'get_placeholder_options'.
-
-        Args:
-            options (Dict[str, Any]): Already available options which are used
-                as defaults for attributes.
-
-        Returns:
-            List[AbstractAttrDef]: Attribute definitions common for load
-                plugins.
-        """
-
+    def _build_loader_enum_items(
+        self,
+        representation_name: Optional[str] = None,
+        extensions: Optional[set[str]] = None,
+    ) -> list[dict[str, Any]]:
+        """Build sorted loader enum items filtered by representation."""
         loaders_by_name = self.builder.get_loaders_by_name()
         host_name = self.builder.host_name
 
@@ -2327,14 +2372,34 @@ class PlaceholderLoadMixin(object):
             for loader_name, loader in sorted(
                 loaders_by_name.items(), key=loader_sort_key
             )
+            if _is_loader_compatible_with_representation(
+                loader, representation_name, extensions
+            )
         ]
         if not loader_items:
             # EnumDef requires at least one item. An empty loader list usually
-            #   means the host has no loader plugins.
+            #   means the host has no matching loader plugins.
             loader_items.append(
                 {"label": "<No loaders>", "value": None}
             )
+        return loader_items
 
+    def get_load_plugin_options(self, options=None):
+        """Unified attribute definitions for load placeholder.
+
+        Common function for placeholder plugins used for loading of
+        representations. Use it in 'get_placeholder_options'.
+
+        Args:
+            options (Dict[str, Any]): Already available options which are used
+                as defaults for attributes.
+
+        Returns:
+            List[AbstractAttrDef]: Attribute definitions common for load
+                plugins.
+        """
+
+        loaders_by_name = self.builder.get_loaders_by_name()
         options = options or {}
 
         # Get product base types from all loaders excluding "*"
@@ -2387,11 +2452,30 @@ class PlaceholderLoadMixin(object):
             " used."
         )
 
-        product_base_type = options.get("product_base_type")
-        if product_base_type is None:
-            product_base_type = options.get("product_type")
-            if product_base_type is None:
-                product_base_type = options.get("family")
+        product_base_type = _get_product_base_type(options)
+
+        effective_product_base_type = product_base_type
+        if (
+            effective_product_base_type is None
+            and product_base_types != ["<No product base types>"]
+        ):
+            effective_product_base_type = product_base_types[0]
+
+        effective_link_type = options.get("link_type")
+        if effective_link_type is None and link_types_enum_items:
+            effective_link_type = link_types_enum_items[0]["value"]
+
+        selected_repre = options.get("representation") or ""
+        initial_data = {
+            "builder_type": options.get("builder_type") or "context_folder",
+            "link_type": effective_link_type,
+            "product_base_type": effective_product_base_type,
+            "representation": selected_repre,
+            "version": options.get("version", "latest"),
+            "folder_path": options.get("folder_path") or "",
+            "product_name": options.get("product_name") or "",
+        }
+        enum_items = self.get_load_placeholder_enum_items(initial_data)
 
         return [
             attribute_definitions.UISeparatorDef(),
@@ -2421,11 +2505,11 @@ class PlaceholderLoadMixin(object):
                 default=product_base_type,
                 items=product_base_types
             ),
-            attribute_definitions.TextDef(
+            attribute_definitions.EnumDef(
                 "representation",
                 label="Representation name",
-                default=options.get("representation"),
-                placeholder="ma, abc, ..."
+                default=selected_repre,
+                items=enum_items["representation"],
             ),
             attribute_definitions.EnumDef(
                 "version",
@@ -2451,7 +2535,7 @@ class PlaceholderLoadMixin(object):
                 "loader",
                 label="Loader",
                 default=options.get("loader"),
-                items=loader_items,
+                items=enum_items["loader"],
                 tooltip=(
                     "Loader"
                     "\nDefines what AYON loader will be used to"
@@ -2596,8 +2680,8 @@ class PlaceholderLoadMixin(object):
 
         """
         project_name = self.builder.project_name
-        builder_type = placeholder_data["builder_type"]
-        folder_path_regex = placeholder_data["folder_path"]
+        builder_type = placeholder_data.get("builder_type")
+        folder_path_regex = placeholder_data.get("folder_path", "")
 
         if builder_type == "all_folders":
             return list(get_folders(
@@ -2711,7 +2795,7 @@ class PlaceholderLoadMixin(object):
 
         product_name_regex = None
         if filter_product_name:
-            product_name_regex_value = placeholder_data["product_name"]
+            product_name_regex_value = placeholder_data.get("product_name")
             if product_name_regex_value:
                 product_name_regex = re.compile(product_name_regex_value)
 
@@ -2752,7 +2836,7 @@ class PlaceholderLoadMixin(object):
 
         representation_names = None
         if filter_representation_name:
-            representation_name = placeholder_data["representation"]
+            representation_name = placeholder_data.get("representation")
             if representation_name:
                 representation_names = [representation_name]
 
@@ -2822,11 +2906,7 @@ class PlaceholderLoadMixin(object):
                 is_error=True,
             )
 
-        product_base_type = (
-            placeholder_data.get("product_base_type")
-            or placeholder_data.get("product_type")
-            or placeholder_data.get("family")
-        )
+        product_base_type = _get_product_base_type(placeholder_data)
         if not product_base_type:
             return PlaceholderPreview(
                 title="Nothing to load",
@@ -2939,11 +3019,7 @@ class PlaceholderLoadMixin(object):
 
         """
         output = {}
-        product_base_type = (
-            placeholder_data.get("product_base_type")
-            or placeholder_data.get("product_type")
-            or placeholder_data.get("family")
-        )
+        product_base_type = _get_product_base_type(placeholder_data)
         if not product_base_type:
             return output
 
@@ -2975,6 +3051,67 @@ class PlaceholderLoadMixin(object):
             for product_entity in result.product_entities_by_id.values()
         })
         return output
+
+    def _query_representation_extensions(
+        self, placeholder_data: dict[str, Any]
+    ) -> dict[str, set[str]]:
+        """Query extensions grouped by representation name for load options."""
+        if not _get_product_base_type(placeholder_data):
+            return {}
+
+        try:
+            result = self._query_load_options(
+                placeholder_data,
+                filter_representation_name=False,
+                filter_product_name=False,
+            )
+        except Exception:
+            self.log.debug(
+                "Failed to query representation extensions.", exc_info=True
+            )
+            return {}
+
+        exts_by_repre: dict[str, set[str]] = {}
+        for repre_entity in result.representation_entities:
+            name = repre_entity.get("name")
+            if not name:
+                continue
+            exts = exts_by_repre.setdefault(name, set())
+            ext = repre_entity.get("context", {}).get("ext", "")
+            if not ext:
+                path = repre_entity.get("attrib", {}).get("path", "")
+                if path:
+                    ext = os.path.splitext(path)[-1] or ""
+
+            ext = ext.lstrip(".").lower()
+            if ext:
+                exts.add(ext)
+        return exts_by_repre
+
+    def get_load_placeholder_enum_items(
+        self, placeholder_data: dict[str, Any]
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Synchronize ``representation`` and ``loader`` dropdown items."""
+        exts_by_repre = self._query_representation_extensions(placeholder_data)
+        repre_items: list[dict[str, Any]] = [{"label": "<Any>", "value": ""}]
+        for name in sorted(exts_by_repre):
+            exts = sorted(exts_by_repre[name])
+            label = (
+                f"{name} ({', '.join(exts)})"
+                if exts and exts != [name.lower()]
+                else name
+            )
+            repre_items.append({"label": label, "value": name})
+
+        selected = placeholder_data.get("representation") or ""
+        if selected and selected not in exts_by_repre:
+            repre_items.append({"label": selected, "value": selected})
+
+        loader_items = self._build_loader_enum_items(
+            representation_name=selected,
+            extensions=exts_by_repre.get(selected),
+        )
+        return {"representation": repre_items, "loader": loader_items}
 
     def _before_placeholder_load(self, placeholder):
         """Can be overridden. It's called before placeholder representations

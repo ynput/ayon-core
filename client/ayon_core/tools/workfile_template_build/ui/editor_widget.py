@@ -639,6 +639,8 @@ class PlaceholderEditorWidget(AYContainer):
             return
 
         if self._attrs_widget is not None:
+            if data.enum_items:
+                self._attrs_widget.set_enum_items(data.enum_items)
             self._attrs_widget.set_completions(data.completions or {})
 
         preview = data.preview
