@@ -832,6 +832,7 @@ class CreateWidget(QtWidgets.QWidget):
     def _set_variant_state_property(self, state: str) -> None:
         # "" | "empty" | "exists" | "new" | "invalid"
         self._variant_widget.set_text_widget_property("state", state)
+        self._variant_widget.set_button_widget_property("state", state)
 
     def _on_first_show(self) -> None:
         width = self.width()

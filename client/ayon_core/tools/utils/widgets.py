@@ -491,6 +491,8 @@ class HintedLineEdit(QtWidgets.QWidget):
         text_input.textChanged.connect(self.textChanged)
         text_input.textEdited.connect(self.textEdited)
         options_button.clicked.connect(self._on_options_button_clicked)
+        # Stylesheet can't style button by focus of the input
+        text_input.installEventFilter(self)
 
         self._text_input = text_input
         self._options_button = options_button
@@ -498,6 +500,16 @@ class HintedLineEdit(QtWidgets.QWidget):
 
         # Set default state
         self.set_options(options)
+
+    def eventFilter(self, obj, event):
+        if obj is self._text_input and event.type() in (
+            QtCore.QEvent.FocusIn, QtCore.QEvent.FocusOut
+        ):
+            focused = event.type() == QtCore.QEvent.FocusIn
+            set_style_property(
+                self._options_button, "inputFocus", "1" if focused else ""
+            )
+        return super().eventFilter(obj, event)
 
     def text(self) -> str:
         return self._text_input.text()
