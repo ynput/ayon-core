@@ -729,6 +729,10 @@ class LoadPlugin(ABC):
             container (ContainerItem): Container to update.
             context (RepresentationContext): Representation to update to.
 
+        The container stays cached in the 'LoadContext' after an update
+            in place, so set values the plugin reads later, e.g. a node
+            name, on it with 'container[key] = value'.
+
         Returns:
             list[ContainerItem] | None: Containers after the update, when
                 the update replaced or removed 'container', e.g. renamed
