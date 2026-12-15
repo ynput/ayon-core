@@ -396,6 +396,7 @@ class CollectAnatomyInstanceData(pyblish.api.ContextPlugin):
             #   a workfile
             if version_number is None:
                 version_number = instance.data.get("version")
+            is_auto_version = version_number is None
 
             # use latest version (+1) if already any exist
             if version_number is None:
@@ -442,6 +443,11 @@ class CollectAnatomyInstanceData(pyblish.api.ContextPlugin):
             instance.data["projectEntity"] = project_entity
             instance.data["anatomyData"] = anatomy_data
             instance.data["version"] = version_number
+            # Next available version of this product, set when the version
+            #   was not requested explicitly, e.g. by the workfile version
+            instance.data["autoVersion"] = (
+                version_number if is_auto_version else None
+            )
 
             # Log collected data
             instance_name = instance.data["name"]

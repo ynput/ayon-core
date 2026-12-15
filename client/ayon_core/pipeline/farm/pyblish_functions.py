@@ -734,7 +734,7 @@ def create_instances_for_aov(
     # create instances for every AOV we found in expected files.
     # NOTE: this is done for every AOV and every render camera (if
     #       there are multiple renderable cameras in scene)
-    return _create_instances_for_aov(
+    instances = _create_instances_for_aov(
         instance,
         skeleton,
         aov_filter,
@@ -743,6 +743,48 @@ def create_instances_for_aov(
         do_not_add_review,
         frames_to_render
     )
+    _set_next_version_per_product(instance, skeleton, instances)
+    return instances
+
+
+def _set_next_version_per_product(instance, skeleton, instances):
+    """Use next version of each AOV product instead of the source product.
+
+    The locked version is the next version of the source product when it
+    was not set explicitly, e.g. by the workfile version. AOV products have
+    their own version history, so each gets its own next version, or no
+    version when it does not exist yet, so the farm picks the first one.
+
+    Args:
+        instance (pyblish.api.Instance): Original instance.
+        skeleton (dict): Skeleton instance data.
+        instances (list[dict]): Instances created from AOVs.
+
+    """
+    version = skeleton.get("version")
+    if version is None or version != instance.data.get("autoVersion"):
+        return
+
+    project_name = instance.context.data["projectName"]
+    product_ids_by_name = {
+        product_entity["name"]: product_entity["id"]
+        for product_entity in ayon_api.get_products(
+            project_name,
+            folder_ids={instance.data["folderEntity"]["id"]},
+            product_names={item["productName"] for item in instances},
+            fields={"id", "name"},
+        )
+    }
+    last_versions_by_product_id = ayon_api.get_last_versions(
+        project_name, product_ids_by_name.values(), fields={"version"}
+    )
+    for item in instances:
+        product_id = product_ids_by_name.get(item["productName"])
+        last_version = last_versions_by_product_id.get(product_id)
+        if last_version is None:
+            item.pop("version")
+        else:
+            item["version"] = last_version["version"] + 1
 
 
 def _get_legacy_product_name_and_group(
