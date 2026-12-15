@@ -951,6 +951,9 @@ class AbstractPublisherFrontend(AbstractPublisherCommon):
     def has_unsaved_changes(self) -> bool:
         """Values changed since last reset or save of changes.
 
+        Event 'create.model.unsaved.changes.changed' is emitted when
+            the state changes.
+
         Returns:
             bool: There are changes to save.
 
