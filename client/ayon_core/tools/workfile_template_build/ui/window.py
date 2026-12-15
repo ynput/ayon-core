@@ -507,7 +507,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
                 "No placeholder type in this host supports re-running"
                 " placeholders."
             )
-        self._context_bar.set_test_build_enabled(enabled, reason)
+        self._context_bar.set_execute_build_enabled(enabled, reason)
 
     def _update_hint_message(self):
         if not self._controller.is_builder_available():

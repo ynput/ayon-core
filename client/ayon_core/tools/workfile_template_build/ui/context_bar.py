@@ -187,7 +187,7 @@ class ContextBarWidget(AYContainer):
             icon=RUN_ICON,
             tooltip=(
                 "Execute: run every placeholder already in the open"
-                " scene for the test context.\n"
+                " scene for the test context."
             ),
         )
         execute_build_btn.setEnabled(False)
@@ -250,7 +250,7 @@ class ContextBarWidget(AYContainer):
         self._reset_btn = reset_btn
         self._controls_widget = controls_widget
         self._execute_build_btn = execute_build_btn
-        self._test_build_tooltip = execute_build_btn.toolTip()
+        self._execute_build_tooltip = execute_build_btn.toolTip()
         self._open_template_btn = open_template_btn
         self._build_template_btn = build_template_btn
         self._template_actions = (open_template_btn, build_template_btn)
@@ -310,7 +310,7 @@ class ContextBarWidget(AYContainer):
         """
         self._context_btn.setEnabled(enabled)
 
-    def set_test_build_enabled(
+    def set_execute_build_enabled(
         self, enabled: bool, reason: Optional[str] = None
     ) -> None:
         """Allow populating all placeholders.
@@ -323,7 +323,7 @@ class ContextBarWidget(AYContainer):
         """
         self._execute_build_btn.setEnabled(enabled)
         self._execute_build_btn.setToolTip(
-            reason or self._test_build_tooltip
+            reason or self._execute_build_tooltip
         )
 
     def set_template_path(self, template_path: Optional[str]) -> None:

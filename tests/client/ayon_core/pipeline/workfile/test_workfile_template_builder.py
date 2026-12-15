@@ -839,3 +839,87 @@ class TestPopulateDataCache:
         builder.build_template(preset=preset)
 
         assert builder.populated == ["imported_1", "imported_2"]
+
+
+class TestPlaceholderLabels:
+    def test_base_plugin_strips_hierarchy_to_leaf_name(self):
+        plugin = _BasePlugin(_Builder(None))
+        item = wtb.PlaceholderItem(
+            "|Assets|Chars|maya_set_context1", {}, plugin
+        )
+
+        assert plugin.get_placeholder_label(item) == "maya_set_context1"
+
+    @pytest.mark.parametrize(
+        "scene_id,data,expected",
+        [
+            (
+                "|Assets|Chars|Context_rig_folder1",
+                {"product_base_type": "rig", "representation": "ma"},
+                "rig (ma)",
+            ),
+            (
+                "|Assets|fake_load1",
+                {
+                    "product_base_type": "rig",
+                    "product_name": "rigHero",
+                    "representation": "ma",
+                },
+                "rig \u00b7 rigHero (ma)",
+            ),
+            (
+                "PLACEHOLDER1",
+                {
+                    "product_base_type": "rig",
+                    "product_name": ".*",
+                    "representation": "ma",
+                },
+                "rig (ma)",
+            ),
+            (
+                "Group1.PLACEHOLDER2",
+                {"product_name": "rigHero", "representation": "ma"},
+                "rigHero (ma)",
+            ),
+            (
+                "fake_load.001",
+                {"product_base_type": "camera"},
+                "camera",
+            ),
+            (
+                "|Assets|fake_load2",
+                {},
+                "fake_load2",
+            ),
+            (
+                "|Assets|Chars|hero_char_rig",
+                {"product_base_type": "rig", "representation": "ma"},
+                "hero_char_rig",
+            ),
+        ],
+    )
+    def test_load_plugin_hybrid_label(self, scene_id, data, expected):
+        plugin = _LoadPlugin(_Builder(None))
+        item = wtb.PlaceholderItem(scene_id, data, plugin)
+
+        assert plugin.get_placeholder_label(item) == expected
+
+    def test_create_plugin_hybrid_label(self):
+        plugin = _CreatePlugin(_Builder(None))
+        auto_item = wtb.PlaceholderItem(
+            "|Shots|fake_create1",
+            {"creator": "FakeCreator", "create_variant": "Main"},
+            plugin,
+        )
+        custom_item = wtb.PlaceholderItem(
+            "|Shots|hero_anim_create",
+            {"creator": "FakeCreator", "create_variant": "Main"},
+            plugin,
+        )
+
+        assert plugin.get_placeholder_label(auto_item) == (
+            "Fake creator \u00b7 Main"
+        )
+        assert plugin.get_placeholder_label(custom_item) == (
+            "hero_anim_create"
+        )

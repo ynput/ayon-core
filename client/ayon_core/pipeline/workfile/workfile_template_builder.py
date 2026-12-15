@@ -1691,6 +1691,46 @@ class AbstractTemplateBuilder(ABC):
         )
 
 
+_DEFAULT_LOAD_NAME_RE = re.compile(
+    r"^(context|linked|all)_(?:.+_)?(folder|folders|asset|assets)$"
+)
+_SCENE_ID_SPLIT_RE = re.compile(r"[|/]")
+
+
+def _get_short_scene_identifier(scene_identifier: str) -> str:
+    """Return the leaf node name from a hierarchical scene identifier."""
+    parts = [
+        part for part in _SCENE_ID_SPLIT_RE.split(scene_identifier) if part
+    ]
+    return parts[-1] if parts else scene_identifier
+
+
+def _is_default_placeholder_name(
+    plugin: PlaceholderPlugin, leaf_name: str
+) -> bool:
+    """Return True when the leaf node still has an auto-generated name."""
+    candidate = leaf_name
+    if "." in leaf_name:
+        # Nuke prefixes nodes inside groups ('Group1.PLACEHOLDER1'), while
+        #   Blender appends numeric suffixes ('fake_load.001').
+        tail = leaf_name.rsplit(".", 1)[-1]
+        if tail and not tail.isdigit():
+            candidate = tail
+
+    base = re.sub(r"(?:\.\d+|\d+)$", "", candidate).lower()
+    return (
+        base == "placeholder"
+        or (
+            bool(plugin.identifier)
+            and base == plugin.identifier.replace(".", "_").lower()
+        )
+        or (
+            isinstance(plugin, PlaceholderLoadMixin)
+            and bool(_DEFAULT_LOAD_NAME_RE.match(base))
+        )
+    )
+
+
 class PlaceholderPlugin(ABC):
     """Plugin which care about handling of placeholder items logic.
 
@@ -1822,9 +1862,9 @@ class PlaceholderPlugin(ABC):
     def get_placeholder_label(self, placeholder_item):
         """Human readable label of a single placeholder item.
 
-        Used by UIs to show the placeholder in a list. Plugins can override
-        it to show more meaningful information, e.g. the product that will
-        be loaded.
+        Used by UIs to show the placeholder in a list. Custom-named scene
+        placeholders keep their short leaf name; auto-generated load/create
+        placeholders fall back to a concise summary from their options.
 
         Args:
             placeholder_item (PlaceholderItem): Placeholder item to label.
@@ -1833,7 +1873,19 @@ class PlaceholderPlugin(ABC):
             str: Label of the placeholder item.
 
         """
-        return placeholder_item.scene_identifier
+        leaf_name = _get_short_scene_identifier(
+            placeholder_item.scene_identifier
+        )
+        if _is_default_placeholder_name(self, leaf_name):
+            if isinstance(self, PlaceholderLoadMixin):
+                label = self.get_load_placeholder_label(placeholder_item)
+                if label:
+                    return label
+            elif isinstance(self, PlaceholderCreateMixin):
+                label = self.get_create_placeholder_label(placeholder_item)
+                if label:
+                    return label
+        return leaf_name
 
     def get_placeholder_preview(self, placeholder_data):
         """Preview of what the placeholder would do when populated.
@@ -3098,6 +3150,39 @@ class PlaceholderLoadMixin(object):
 
         pass
 
+    def get_load_placeholder_label(self, placeholder_item):
+        """Build a concise label from a load placeholder's options.
+
+        Includes ``product_base_type``, the ``product_name`` filter when set
+        (ignoring a catch-all ``.*``), and ``representation``.
+
+        Args:
+            placeholder_item (PlaceholderItem): Placeholder item to label.
+
+        Returns:
+            str: Formatted label, or empty string when no fields are set.
+
+        """
+        data = placeholder_item.data
+        product_base_type = (
+            data.get("product_base_type")
+            or data.get("product_type")
+            or data.get("family")
+            or ""
+        ).strip()
+        product_name = (data.get("product_name") or "").strip()
+        if product_name == ".*":
+            product_name = ""
+        representation = (data.get("representation") or "").strip()
+
+        main_parts = [
+            part for part in (product_base_type, product_name) if part
+        ]
+        main = " \u00b7 ".join(main_parts)
+        if main and representation:
+            return "{} ({})".format(main, representation)
+        return main or representation
+
     def delete_placeholder(self, placeholder):
         """Called when all item population is done."""
         self.log.debug("Clean up of placeholder is not implemented.")
@@ -3193,6 +3278,29 @@ class PlaceholderCreateMixin(object):
                 )
             )
         ]
+
+    def get_create_placeholder_label(self, placeholder_item):
+        """Build a concise label from a create placeholder's options.
+
+        Args:
+            placeholder_item (PlaceholderItem): Placeholder item to label.
+
+        Returns:
+            str: Formatted label, or empty string when no fields are set.
+
+        """
+        data = placeholder_item.data
+        creator_name = (data.get("creator") or "").strip()
+        variant = (data.get("create_variant") or "").strip()
+
+        creator_label = creator_name
+        if creator_name:
+            creator = self.builder.get_creators_by_name().get(creator_name)
+            if creator is not None and creator.label:
+                creator_label = creator.label
+
+        parts = [part for part in (creator_label, variant) if part]
+        return " \u00b7 ".join(parts)
 
     def get_create_placeholder_preview(self, placeholder_data):
         """Publish instance that would be created with current options.

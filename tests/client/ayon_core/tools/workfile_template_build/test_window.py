@@ -1128,8 +1128,8 @@ class TestRunSupport:
         window._on_create_request("fake")
         window._on_create_confirmed("fake", {"name": "one"})
 
-        test_build_btn = window._context_bar._execute_build_btn
-        assert test_build_btn.isEnabled()
+        execute_build_btn = window._context_bar._execute_build_btn
+        assert execute_build_btn.isEnabled()
 
         result = window._controller.run_template_build()
         window._update_build_status(result)

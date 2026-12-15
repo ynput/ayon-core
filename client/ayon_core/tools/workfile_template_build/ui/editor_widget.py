@@ -376,8 +376,7 @@ class PlaceholderEditorWidget(AYContainer):
             self._on_confirm_click()
 
     def save_changes(self) -> bool:
-        """Apply pending editor changes before an action such as a
-        executing to populate the placeholder.
+        """Apply pending editor changes before running placeholders.
 
         Returns:
             bool: True when there are no unsaved changes left.
