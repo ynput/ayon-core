@@ -19,6 +19,7 @@ from ayon_core.tools.common_models import (
     UsersModel,
     WSEventsModel,
     ThumbnailsModel,
+    PublishedVersionsModel,
 )
 
 from .abstract import (
@@ -42,6 +43,8 @@ if typing.TYPE_CHECKING:
         TaskTypeItem,
         StatusItem,
         UserItem,
+        PublishedVersionItem,
+        ProductTypeIconMapping,
     )
 
     from .abstract import (
@@ -186,6 +189,7 @@ class BaseWorkfileController(
         self._projects_model = self._create_projects_model()
         self._hierarchy_model = self._create_hierarchy_model()
         self._thumbnails_model = ThumbnailsModel()
+        self._published_versions_model = PublishedVersionsModel(self)
         self._workfiles_model = self._create_workfiles_model()
         self._actions_model = self._create_actions_model()
         self._ws_events_model = WSEventsModel(self)
@@ -252,6 +256,13 @@ class BaseWorkfileController(
 
     def get_project_entity(self, project_name: str) -> dict[str, Any] | None:
         return self._projects_model.get_project_entity(
+            project_name
+        )
+
+    def get_product_type_icons_mapping(
+        self, project_name: str | None
+    ) -> ProductTypeIconMapping:
+        return self._projects_model.get_product_type_icons_mapping(
             project_name
         )
 
@@ -334,8 +345,11 @@ class BaseWorkfileController(
             {"enabled": enabled}
         )
 
-    def get_user_items_by_name(self) -> dict[str, UserItem]:
-        project_name = self.get_current_project_name()
+    def get_user_items_by_name(
+        self, project_name: str | None = None
+    ) -> dict[str, UserItem]:
+        if project_name is None:
+            project_name = self.get_current_project_name()
         return self._users_model.get_user_items_by_name(project_name)
 
     # Host information
@@ -513,6 +527,13 @@ class BaseWorkfileController(
             folder_id, task_id
         )
 
+    def get_published_version_items(
+        self, folder_id: str, rootless_paths: list[str]
+    ) -> dict[str, list[PublishedVersionItem]]:
+        return self._published_versions_model.get_version_items(
+            self.get_current_project_name(), folder_id, rootless_paths
+        )
+
     def get_workarea_save_as_data(
         self, folder_id: str, task_id: str
     ) -> dict[str, Any]:
@@ -628,6 +649,8 @@ class BaseWorkfileController(
         self._thumbnails_model.reset()
         self._workfiles_model.reset()
         self._actions_model.reset()
+        if force:
+            self._published_versions_model.reset()
 
         if not expected_folder_id:
             expected_folder_id = folder_id

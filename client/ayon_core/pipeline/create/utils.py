@@ -86,6 +86,9 @@ def get_last_versions_for_instances(
         fields={"version", "productId"}
     )
     for product_id, version_entity in last_versions_by_product_id.items():
+        # Product without active version
+        if version_entity is None:
+            continue
         product_entity = product_entities_by_id[product_id]
         product_name = product_entity["name"]
         folder_id = product_entity["folderId"]

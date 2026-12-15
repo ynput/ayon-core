@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import typing
+from dataclasses import dataclass
 from typing import Any, Callable
 
 from qtpy import QtWidgets, QtCore
@@ -24,6 +25,19 @@ if typing.TYPE_CHECKING:
         TaskItem,
     )
     from ayon_core.tools.common_models.settings import TaskSortMode
+
+
+@dataclass
+class _ExpectedContext:
+    """Folder and task to select once folders are loaded.
+
+    Folder is defined by id or by path, path is resolved to id using
+    loaded folders.
+    """
+    project_name: str | None
+    folder_id: str | None
+    folder_path: str | None
+    task_name: str | None
 
 
 class CreateSelectionModel(object):
@@ -237,6 +251,7 @@ class CreateContextWidget(QtWidgets.QWidget):
         self._last_project_name: str | None = None
         self._last_folder_id: str | None = None
         self._last_selected_task_name: str | None = None
+        self._expected_context: _ExpectedContext | None = None
 
         headers_widget = QtWidgets.QWidget(self)
 
@@ -271,6 +286,7 @@ class CreateContextWidget(QtWidgets.QWidget):
         main_layout.addWidget(tasks_widget, 1)
 
         folders_widget.selection_changed.connect(self._on_folder_change)
+        folders_widget.refreshed.connect(self._on_folders_refresh)
         tasks_widget.selection_changed.connect(self._on_task_change)
         current_context_btn.clicked.connect(self._on_current_context_click)
         filters_widget.text_changed.connect(self._on_folder_filter_change)
@@ -300,12 +316,22 @@ class CreateContextWidget(QtWidgets.QWidget):
         self._current_context_btn.setVisible(bool(folder_path))
 
     def set_selected_context(
-        self, folder_id: str | None, task_name: str | None
+        self, folder_path: str | None, task_name: str | None
     ) -> None:
-        self._hierarchy_controller.set_expected_selection(
+        """Select folder and task.
+
+        Folder is found by path in loaded folders, the selection is
+        applied once folders widget finished refreshing.
+
+        Args:
+            folder_path (str | None): Folder path.
+            task_name (str | None): Task name.
+
+        """
+        self._set_expected_context(
             self._controller.get_current_project_name(),
-            folder_id,
-            task_name
+            task_name,
+            folder_path=folder_path,
         )
 
     def is_enabled(self) -> bool:
@@ -327,26 +353,29 @@ class CreateContextWidget(QtWidgets.QWidget):
             self._clear_selection()
 
         elif self._last_selected_task_name is not None:
-            self._hierarchy_controller.set_expected_selection(
+            self._set_expected_context(
                 self._last_project_name,
-                self._last_folder_id,
-                self._last_selected_task_name
+                self._last_selected_task_name,
+                folder_id=self._last_folder_id,
             )
 
     def refresh(self) -> None:
         self._last_project_name = self._controller.get_current_project_name()
         folder_id = self._last_folder_id
+        folder_path = None
         task_name = self._last_selected_task_name
         if folder_id is None:
             folder_path = self._controller.get_current_folder_path()
-            folder_id = self._controller.get_folder_id_from_path(folder_path)
             task_name = self._controller.get_current_task_name()
         self._hierarchy_controller.set_selected_project(
             self._last_project_name
         )
         self._folders_widget.set_project_name(self._last_project_name)
-        self._hierarchy_controller.set_expected_selection(
-            self._last_project_name, folder_id, task_name
+        self._set_expected_context(
+            self._last_project_name,
+            task_name,
+            folder_id=folder_id,
+            folder_path=folder_path,
         )
         # Update my tasks
         self._on_my_tasks_change(
@@ -363,12 +392,57 @@ class CreateContextWidget(QtWidgets.QWidget):
         self.task_changed.emit()
 
     def _on_current_context_click(self) -> None:
-        folder_path = self._controller.get_current_folder_path()
-        task_name = self._controller.get_current_task_name()
-        folder_id = self._controller.get_folder_id_from_path(folder_path)
-        self._hierarchy_controller.set_expected_selection(
-            self._last_project_name, folder_id, task_name
+        self._set_expected_context(
+            self._last_project_name,
+            self._controller.get_current_task_name(),
+            folder_path=self._controller.get_current_folder_path(),
         )
+
+    def _set_expected_context(
+        self,
+        project_name: str | None,
+        task_name: str | None,
+        folder_id: str | None = None,
+        folder_path: str | None = None,
+    ) -> None:
+        """Set folder and task to select.
+
+        Folder path is resolved to folder id from folders loaded by
+        folders widget, without querying server. While folders widget is
+        refreshing the selection waits for 'refreshed' signal, last
+        request wins.
+
+        Args:
+            project_name (str | None): Project name.
+            task_name (str | None): Task name.
+            folder_id (str | None): Folder id, has priority over path.
+            folder_path (str | None): Folder path.
+
+        """
+        self._expected_context = _ExpectedContext(
+            project_name=project_name,
+            folder_id=folder_id,
+            folder_path=folder_path,
+            task_name=task_name,
+        )
+        if not self._folders_widget.is_refreshing:
+            self._apply_expected_context()
+
+    def _apply_expected_context(self) -> None:
+        context, self._expected_context = self._expected_context, None
+        if context is None:
+            return
+        folder_id = context.folder_id
+        if folder_id is None:
+            folder_id = self._folders_widget.get_folder_id_by_path(
+                context.folder_path
+            )
+        self._hierarchy_controller.set_expected_selection(
+            context.project_name, folder_id, context.task_name
+        )
+
+    def _on_folders_refresh(self) -> None:
+        self._apply_expected_context()
 
     def _on_folder_filter_change(self, text: str) -> None:
         self._folders_widget.set_name_filter(text)

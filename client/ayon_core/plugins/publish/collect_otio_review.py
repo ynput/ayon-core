@@ -8,7 +8,7 @@ Optional:
 
 Provides:
     instance -> otioReviewClips
-    instance -> families (adding ["review", "ftrack"])
+    instance -> families (adding ["review"])
 """
 
 from pprint import pformat
@@ -37,8 +37,6 @@ class CollectOTIOReviewTrack(pyblish.api.InstancePlugin):
         instance.data["families"] += [
             "review",
             "otio.clip.review",
-            # TODO find out why is needed?
-            "ftrack",
         ]
         instance.data["otioReviewClips"] = otio_review_clips
 
@@ -259,8 +257,6 @@ class CollectOtioReview(CollectOTIOReviewTrack):
             instance.data["families"] += [
                 "review",
                 "otio.clip.review",
-                # TODO find out why is needed?
-                "ftrack",
             ]
             instance.data["otioReviewClips"] = otio_review_clips
 
