@@ -611,6 +611,7 @@ class LoadContext:
 
         project_entity = ayon_api.get_project(project_name)
         anatomy = Anatomy(project_name, project_entity=project_entity)
+        path_errors_by_repre_id: dict[str, str | None] = {}
         for index, version_entity in version_by_index.items():
             names = names_by_index[index]
             new_repre = next(
@@ -636,9 +637,18 @@ class LoadContext:
                 version_entity=version_entity,
                 representation_entity=new_repre,
             )
-            path = get_representation_path_with_anatomy(new_repre, anatomy)
-            if not path or not os.path.exists(path):
-                output[index] = f"Path {path} doesn't exist"
+            repre_id = new_repre["id"]
+            if repre_id not in path_errors_by_repre_id:
+                path = get_representation_path_with_anatomy(
+                    new_repre, anatomy
+                )
+                path_errors_by_repre_id[repre_id] = (
+                    None if path and os.path.exists(path)
+                    else f"Path {path} doesn't exist"
+                )
+            path_error = path_errors_by_repre_id[repre_id]
+            if path_error:
+                output[index] = path_error
                 continue
             output[index] = context
         return output

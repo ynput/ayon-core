@@ -549,6 +549,36 @@ def _update_containers(load_context, server, count, version=-1):
     return containers, load_context.update_containers(containers, version)
 
 
+def test_update_checks_each_path_once(
+    load_context_factory, fake_server, monkeypatch
+):
+    server = fake_server(1)
+    checked = []
+
+    def exists(path):
+        checked.append(path)
+        return server.exists(path)
+
+    monkeypatch.setattr(context_module.os.path, "exists", exists)
+    load_context = load_context_factory([SceneLoadPlugin])
+    containers = [
+        ContainerItem(
+            load_plugin_identifier="SceneLoadPlugin",
+            scene_identifier=f"c{index}",
+            project_name=PROJECT_NAME,
+            representation_id=server.repre_id(0, 1),
+            label="model",
+            namespace="ns",
+        )
+        for index in range(5)
+    ]
+
+    result = load_context.update_containers(containers, -1)
+
+    assert result.success, result.errors
+    assert len(checked) == 1
+
+
 def test_update_requests_do_not_grow_with_containers(
     load_context_factory, fake_server
 ):
