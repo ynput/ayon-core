@@ -944,6 +944,13 @@ HintedLineEditButton[state="exists"] {
 #PublishDetailViews::item {
     margin: 1px 0px 1px 0px;
 }
+/* Delegate draws hover, the view would fill whole cell behind sections */
+#PublishDetailViews::item:hover {
+    background: transparent;
+}
+#PublishDetailViews::item:selected:hover {
+    background: {color:bg-view-selection-hover};
+}
 #ProductTypeIconLabel {
     font-size: 10pt;
 }
