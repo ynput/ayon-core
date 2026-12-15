@@ -152,20 +152,6 @@ def example():
                                 "width": 580
                             }
                         }
-                    }, {
-                        "type": "table",
-                        "values": [
-                            ["Submitting For:", "{intent}"]
-                        ],
-                        "style": {
-                            "table-item-field[0:0]": {
-                                "width": 160
-                            },
-                            "table-item-field[0:1]": {
-                                "width": 218,
-                                "alignment-horizontal": "right"
-                            }
-                        }
                     }]
                 }, {
                     "type": "rectangle",
