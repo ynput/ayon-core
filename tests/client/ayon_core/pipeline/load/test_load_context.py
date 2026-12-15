@@ -946,3 +946,28 @@ def test_update_keeps_scene_data_in_sync(load_context_factory):
     assert container.scene_data["representation"] == (
         context.representation_id
     )
+
+
+class SceneNode:
+    """Scene object in a host record that can't be copied."""
+
+    def __deepcopy__(self, memo):
+        raise TypeError("cannot pickle 'SwigPyObject' object")
+
+
+def test_host_records_may_hold_scene_objects(load_context_factory):
+    LegacyNoSwitchLoader.updated = []
+    node = SceneNode()
+    record = make_record("LegacyNoSwitchLoader")
+    record["node"] = node
+    load_context = load_context_factory(
+        [], [LegacyNoSwitchLoader], host=FakeHost([record])
+    )
+    container = load_context.get_container_by_id(record["objectName"])
+
+    assert container.scene_data["node"] is node
+    result = load_context.change_representations(
+        [(container, make_context())]
+    )
+    assert result.success, result.errors
+    assert LegacyNoSwitchLoader.updated == [record["objectName"]]
