@@ -357,19 +357,30 @@ class LoadContext:
             LoadResult: Result per item, in order of items.
 
         """
+        replaced = False
+
         def _update_batch(plugin, plugin_items):
+            nonlocal replaced
             batch_results = plugin.update_batch(plugin_items)
             for batch_result in batch_results:
-                if batch_result.success:
-                    container, context = batch_result.item
+                if not batch_result.success:
+                    continue
+                container, context = batch_result.item
+                if container in batch_result.containers:
                     container.set_representation(
                         context.project_name, context.representation_id
                     )
+                else:
+                    replaced = True
             return batch_results
 
-        return self._run_per_plugin(
+        result = self._run_per_plugin(
             list(items), lambda item: item[0], _update_batch
         )
+        if replaced:
+            # Updates replaced containers, list the scene again
+            self.reset_containers()
+        return result
 
     def container_from_host_record(
         self, record: dict[str, Any]

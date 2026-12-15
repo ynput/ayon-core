@@ -711,7 +711,7 @@ class LoadPlugin(ABC):
         self,
         container: ContainerItem,
         context: RepresentationContext,
-    ) -> None:
+    ) -> list[ContainerItem] | None:
         """Update one container to another representation.
 
         Used to change the version, the representation or the product.
@@ -719,6 +719,12 @@ class LoadPlugin(ABC):
         Args:
             container (ContainerItem): Container to update.
             context (RepresentationContext): Representation to update to.
+
+        Returns:
+            list[ContainerItem] | None: Containers after the update, when
+                the update replaced or removed 'container', e.g. renamed
+                its node or merged it into another container. None when
+                'container' was updated in place.
 
         """
         raise NotImplementedError(
@@ -774,8 +780,10 @@ class LoadPlugin(ABC):
         for item in items:
             container, context = item
             try:
-                self.update(container, context)
-                results.append(LoadItemResult(item, [container]))
+                containers = self.update(container, context)
+                if containers is None:
+                    containers = [container]
+                results.append(LoadItemResult(item, containers))
             except Exception as exc:
                 self.log.warning("Update failed", exc_info=True)
                 results.append(LoadItemResult.from_exception(item, exc))

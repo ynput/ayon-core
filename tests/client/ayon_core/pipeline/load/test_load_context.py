@@ -946,6 +946,34 @@ def test_switch_load_knows_replaced_container(load_context_factory):
     assert load_context.get_plugin("SceneLoadPlugin").removed == [old.id]
 
 
+class RenamingPlugin(SceneLoadPlugin):
+    """Update gives the container a new identity, e.g. renames its node."""
+
+    def update(self, container, context):
+        self.scene = [c for c in self.scene if c.id != container.id]
+        renamed = make_container(self.identifier, context)
+        self.scene.append(renamed)
+        return [renamed]
+
+
+def test_update_that_replaces_container_relists(load_context_factory):
+    load_context = load_context_factory([RenamingPlugin])
+    old = load_context.load_representations(
+        "RenamingPlugin", [make_context()]
+    ).containers[0]
+    load_context.get_containers()
+    context = make_context()
+
+    result = load_context.change_representations([(old, context)])
+
+    assert result.success, result.errors
+    renamed = result.containers[0]
+    assert renamed.id != old.id
+    assert load_context.get_container_by_id(old.id) is None
+    assert load_context.get_container_by_id(renamed.id) is not None
+    assert old.representation_id != context.representation_id
+
+
 class FailingLoadPlugin(SceneLoadPlugin):
     def load(self, item):
         raise RuntimeError("load failed")
