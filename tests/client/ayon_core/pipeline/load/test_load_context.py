@@ -893,3 +893,25 @@ def test_default_options_are_filled(load_context_factory):
     )
 
     assert plugin.options == [{"count": 1}, {"count": 3}]
+
+
+class FailingLoadPlugin(SceneLoadPlugin):
+    def load(self, item):
+        raise RuntimeError("load failed")
+
+
+def test_switch_loads_before_removing(load_context_factory):
+    load_context = load_context_factory([SceneLoadPlugin, FailingLoadPlugin])
+    source = load_context.get_plugin("SceneLoadPlugin")
+    old = load_context.load_representations(
+        "SceneLoadPlugin", [make_context()]
+    ).containers[0]
+
+    # A failed load keeps the old container
+    result = load_context.switch_containers(
+        "FailingLoadPlugin", [(old, make_context())]
+    )
+    assert not result.success
+    assert result.items[0].error == "load failed"
+    assert source.removed == []
+    assert load_context.get_container_by_id(old.id) is old

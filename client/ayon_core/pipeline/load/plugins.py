@@ -25,7 +25,7 @@ from .structures import (
     LoadItemResult,
     container_from_host_record,
 )
-from .utils import get_representation_path_from_context
+from .utils import LoadError, get_representation_path_from_context
 
 if typing.TYPE_CHECKING:
     from .context import LoadContext
@@ -827,11 +827,12 @@ class LoadPlugin(ABC):
         """Switch a container to another representation with this plugin.
 
         The plugin decides what happens with the old container. By
-            default, a container of this plugin is updated, a container of
-            another plugin is removed through its own plugin and 'context'
-            is loaded. Override to convert the old container instead, e.g.
-            to keep edits made in the scene, and call 'super().switch' for
-            the default.
+            default, a container of this plugin is updated. For a container
+            of another plugin 'context' is loaded, then the old container
+            is removed through its own plugin, so a failed load keeps it.
+            Override to convert the old container instead, e.g. to keep
+            edits made in the scene, and call 'super().switch' for the
+            default.
 
         Args:
             container (ContainerItem): Container to switch.
@@ -848,12 +849,18 @@ class LoadPlugin(ABC):
                 raise RuntimeError(result.error)
             return [container]
 
+        containers = self.load(LoadItem(
+            context,
+            options=self.get_default_options([context]),
+            parent_id=container.parent_scene_identifier,
+        ))
         result = self.load_context.remove_containers([container])
         if not result.success:
-            raise RuntimeError(result.errors[0].error)
-        return self.load(LoadItem(
-            context, parent_id=container.parent_scene_identifier
-        ))
+            raise LoadError(
+                "Loaded the new representation but failed to remove the"
+                f" old container: {result.errors[0].error}"
+            )
+        return containers
 
     def switch_batch(
         self,
