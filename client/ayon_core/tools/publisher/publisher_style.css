@@ -272,7 +272,7 @@ QComboBox QAbstractItemView::item:selected:hover {
 QComboBox::drop-down {
     subcontrol-origin: padding;
     subcontrol-position: center right;
-    width: 15px;
+    width: 26px;
     border-style: none;
     border-left-style: solid;
     border-left-color: {color:border};
@@ -698,6 +698,8 @@ HintedLineEditButton {
     border-top-left-radius: 0px;
     padding: 0px;
     qproperty-iconSize: 11px 11px;
+    min-width: 27px;
+    max-width: 27px;
 }
 
 #InfoText {
@@ -873,6 +875,8 @@ PixmapButton:disabled {
     border-bottom-left-radius: 0px;
     border-top-left-radius: 0px;
     padding: 0px;
+    min-width: 26px;
+    max-width: 26px;
     qproperty-iconSize: 11px 11px;
     border-left: 1px solid {color:border};
     border-right: none;
@@ -1012,5 +1016,4 @@ SupportLabel {
 }
 #PublishOptionsWidget #FolderPathInputButton {
     qproperty-iconSize: 14px 14px;
-    padding: 0px 4px;
 }
