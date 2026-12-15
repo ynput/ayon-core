@@ -321,3 +321,37 @@ def test_version_loader_runs_in_selection_order(server, model, monkeypatch):
     )
 
     assert loaded == selected_ids
+
+
+def test_loader_action_gets_the_selection_in_order(
+    server, model, monkeypatch
+):
+    executed = {}
+
+    def _execute_action(identifier, selection, **kwargs):
+        executed["selected_ids"] = selection.selected_ids
+        executed["version_ids"] = [
+            version["id"]
+            for version in selection.get_selected_version_entities()
+        ]
+
+    monkeypatch.setattr(
+        model._loader_actions, "execute_action", _execute_action
+    )
+    selected_ids = ["version3", "version1", "version2"]
+
+    model.trigger_action_item(
+        identifier="core.export-otio",
+        project_name="demo",
+        selected_ids=selected_ids,
+        selected_entity_type="version",
+        data=None,
+        options={},
+        form_values={},
+        alternative_identifier=None,
+    )
+
+    assert executed == {
+        "selected_ids": selected_ids,
+        "version_ids": selected_ids,
+    }

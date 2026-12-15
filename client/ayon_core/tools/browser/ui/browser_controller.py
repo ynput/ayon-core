@@ -2265,7 +2265,7 @@ class BrowserWidgetController(QtCore.QObject):
     def get_action_items(
         self,
         project_name: str,
-        entity_ids: set[str],
+        entity_ids: list[str],
         entity_type: str,
         loaders_grouping: LoadersGrouping,
     ) -> list[ActionItem]:
@@ -2277,7 +2277,7 @@ class BrowserWidgetController(QtCore.QObject):
 
         Args:
             project_name: AYON project name.
-            entity_ids: Set of selected entity IDs.
+            entity_ids: Selected entity IDs, in view order.
             entity_type: Entity type string (e.g. ``"version"``).
             loaders_grouping: Whether the items of a loader that loads
                 per representation are grouped under the loader label,

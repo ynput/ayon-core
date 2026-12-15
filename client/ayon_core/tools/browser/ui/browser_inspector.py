@@ -589,7 +589,7 @@ class Representations(AYContainer):
         #   list in a submenu per loader
         action_items = self._controller.get_action_items(
             self._current_project_name,
-            set(selected_ids),
+            selected_ids,
             "representation",
             LoadersGrouping.UNGROUPED,
         )
