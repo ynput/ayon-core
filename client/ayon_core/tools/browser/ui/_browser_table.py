@@ -2173,7 +2173,7 @@ class BrowserTable(AYContainer):
                     text_search=True,
                 ),
                 FilterEntry(
-                    "representationExtension", "File Extension",
+                    "representationExtension", "File extension",
                     icon="description", entity="Representation",
                     text_search=True,
                 ),
