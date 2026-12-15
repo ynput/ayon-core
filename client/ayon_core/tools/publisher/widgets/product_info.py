@@ -6,6 +6,7 @@ import shutil
 
 from qtpy import QtWidgets, QtCore, QtGui
 
+from ayon_core.style import get_objected_colors
 from ayon_core.tools.publisher.abstract import AbstractPublisherFrontend
 from ayon_core.ui.components import (
     AYButton,
@@ -18,6 +19,7 @@ from .thumbnail_widget import IDENTITY_THUMBNAIL_SIZE, ThumbnailWidget
 from .widgets import ExpandingFilterWidget, SectionWidget
 from .product_context import GlobalAttrsWidget
 from .product_attributes import (
+    AttrsSectionInfo,
     CreatorAttrsWidget,
     PublishPluginAttrsWidget,
 )
@@ -26,12 +28,15 @@ from .product_attributes import (
 class SettingsOutlineWidget(QtWidgets.QWidget):
     """Dimmed list of settings sections, a click scrolls to the section.
 
-    Entries have a level, level 1 entries are indented under level 0.
+    Each entry shows a summary of the section: a dot before the title when
+    settings were changed from defaults, a ring when values differ between
+    selected items and a badge with state of optional plugins after it.
     """
     entry_clicked = QtCore.Signal(int)
 
     entry_height = 24
-    level_indent = 12
+    marker_size = 6
+    text_offset = 20
 
     def __init__(self, parent: QtWidgets.QWidget) -> None:
         super().__init__(parent)
@@ -55,11 +60,14 @@ class SettingsOutlineWidget(QtWidgets.QWidget):
         self._rail_color = QtGui.QColor(
             palette["--md-sys-color-surface-container-high-dark"]
         )
-        self._entries: list[tuple[str, int]] = []
+        self._changed_color = get_objected_colors(
+            "font-overridden"
+        ).get_qcolor()
+        self._entries: list[AttrsSectionInfo] = []
         self._current_idx = -1
         self._hover_idx = -1
 
-    def set_entries(self, entries: list[tuple[str, int]]) -> None:
+    def set_entries(self, entries: list[AttrsSectionInfo]) -> None:
         self._entries = list(entries)
         self._current_idx = min(self._current_idx, len(self._entries) - 1)
         self._hover_idx = -1
@@ -76,6 +84,52 @@ class SettingsOutlineWidget(QtWidgets.QWidget):
 
     def minimumSizeHint(self) -> QtCore.QSize:
         return self.sizeHint()
+
+    def event(self, event: QtCore.QEvent) -> bool:
+        if event.type() == QtCore.QEvent.ToolTip:
+            idx = self._index_at(event.pos())
+            if idx < 0:
+                QtWidgets.QToolTip.hideText()
+            else:
+                QtWidgets.QToolTip.showText(
+                    event.globalPos(), self._get_tooltip(idx), self
+                )
+            return True
+        return super().event(event)
+
+    def _get_tooltip(self, idx: int) -> str:
+        entry = self._entries[idx]
+        lines = [f"<b>{entry.title}</b>"]
+        if entry.toggles:
+            lines.append(
+                f"{entry.toggles_on} of {entry.toggles} optional"
+                " plug-ins are on"
+            )
+        if entry.enabled is False:
+            lines.append("Plug-in is off")
+        elif entry.enabled is None:
+            lines.append("Plug-in is off for some of the selected items")
+        if entry.changed:
+            noun = "setting" if entry.changed == 1 else "settings"
+            lines.append(f"{entry.changed} {noun} changed from default")
+        if entry.differs:
+            noun = "settings differ"
+            if entry.differs == 1:
+                noun = "setting differs"
+            lines.append(
+                f"{entry.differs} {noun} between the selected items"
+            )
+        return "<br>".join(lines)
+
+    @staticmethod
+    def _get_badge(entry: AttrsSectionInfo) -> str:
+        if entry.toggles:
+            return f"{entry.toggles_on}/{entry.toggles}"
+        if entry.enabled is False:
+            return "off"
+        if entry.enabled is None:
+            return "mixed"
+        return ""
 
     def _index_at(self, pos: QtCore.QPoint) -> int:
         idx = pos.y() // self.entry_height
@@ -108,10 +162,12 @@ class SettingsOutlineWidget(QtWidgets.QWidget):
 
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
         painter = QtGui.QPainter(self)
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
         height = len(self._entries) * self.entry_height
         painter.fillRect(QtCore.QRect(0, 0, 1, height), self._rail_color)
         metrics = self.fontMetrics()
-        for idx, (title, level) in enumerate(self._entries):
+        size = self.marker_size
+        for idx, entry in enumerate(self._entries):
             rect = QtCore.QRect(
                 0, idx * self.entry_height, self.width(), self.entry_height
             )
@@ -124,13 +180,51 @@ class SettingsOutlineWidget(QtWidgets.QWidget):
                 )
             elif idx == self._hover_idx:
                 color = self._hover_color
-            text_rect = rect.adjusted(12 + level * self.level_indent, 0, 0, 0)
+
+            right = rect.right() - 4
+            badge = self._get_badge(entry)
+            if badge:
+                badge_width = metrics.horizontalAdvance(badge)
+                painter.setPen(self._text_color)
+                painter.drawText(
+                    QtCore.QRect(
+                        right - badge_width, rect.top(),
+                        badge_width, rect.height()
+                    ),
+                    QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter,
+                    badge,
+                )
+                right -= badge_width + 8
+
+            # Changed values fill the marker, differing values ring it
+            center = QtCore.QPointF(
+                self.text_offset / 2 + 1, rect.center().y() + 1
+            )
+            if entry.differs:
+                painter.setPen(QtGui.QPen(self._hover_color, 1.2))
+                painter.setBrush(QtCore.Qt.NoBrush)
+                painter.drawEllipse(center, size / 2 + 1, size / 2 + 1)
+            if entry.changed:
+                radius = size / 2
+                if entry.differs:
+                    radius -= 1.5
+                painter.setPen(QtCore.Qt.NoPen)
+                painter.setBrush(self._changed_color)
+                painter.drawEllipse(center, radius, radius)
+
+            if entry.enabled is False:
+                color = QtGui.QColor(color)
+                color.setAlphaF(0.55)
+            text_rect = QtCore.QRect(
+                self.text_offset, rect.top(),
+                max(0, right - self.text_offset), rect.height()
+            )
             painter.setPen(color)
             painter.drawText(
                 text_rect,
                 QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter,
                 metrics.elidedText(
-                    title, QtCore.Qt.ElideRight, text_rect.width()
+                    entry.title, QtCore.Qt.ElideRight, text_rect.width()
                 ),
             )
         painter.end()
@@ -247,9 +341,9 @@ class ProductInfoWidget(QtWidgets.QWidget):
         attrs_layout.addStretch(1)
         attrs_scroll.setWidget(attrs_widget)
 
-        # Outline of sections is shown only when the settings scroll
+        # Outline of sections with a summary of their values
         outline_wrap = QtWidgets.QWidget(settings_widget)
-        outline_wrap.setFixedWidth(176)
+        outline_wrap.setFixedWidth(200)
         outline_wrap.setVisible(False)
         outline_widget = SettingsOutlineWidget(outline_wrap)
         outline_layout = QtWidgets.QVBoxLayout(outline_wrap)
@@ -304,9 +398,10 @@ class ProductInfoWidget(QtWidgets.QWidget):
         thumbnail_widget.thumbnail_created.connect(self._on_thumbnail_create)
         thumbnail_widget.thumbnail_cleared.connect(self._on_thumbnail_clear)
         outline_widget.entry_clicked.connect(self._on_outline_click)
+        creator_attrs_widget.sections_changed.connect(outline_widget.update)
+        publish_attrs_widget.sections_changed.connect(outline_widget.update)
         scroll_bar = attrs_scroll.verticalScrollBar()
         scroll_bar.valueChanged.connect(self._on_attrs_scroll)
-        scroll_bar.rangeChanged.connect(self._update_outline_visibility)
 
         controller.register_event_callback(
             "create.model.instances.context.changed",
@@ -438,22 +533,15 @@ class ProductInfoWidget(QtWidgets.QWidget):
     def _refresh_outline(self) -> None:
         entries = []
         if not self._creator_widget.isHidden():
-            entries.append(("Product settings", 0, self._creator_widget))
+            for section in self.creator_attrs_widget.get_sections():
+                section.anchor = self._creator_widget
+                entries.append(section)
         if not self._publish_widget.isHidden():
-            for title, header in self.publish_attrs_widget.get_sections():
-                entries.append((title, 0, header))
-        self._outline_anchors = [anchor for *_, anchor in entries]
-        self._outline_widget.set_entries(
-            [(title, level) for title, level, _ in entries]
-        )
-        self._update_outline_visibility()
+            entries.extend(self.publish_attrs_widget.get_sections())
+        self._outline_anchors = [section.anchor for section in entries]
+        self._outline_widget.set_entries(entries)
+        self._outline_wrap.setVisible(len(entries) > 1)
         self._on_attrs_scroll()
-
-    def _update_outline_visibility(self, *args) -> None:
-        scroll_bar = self._attrs_scroll.verticalScrollBar()
-        self._outline_wrap.setVisible(
-            len(self._outline_anchors) > 1 and scroll_bar.maximum() > 0
-        )
 
     def _get_anchor_y(self, anchor: QtWidgets.QWidget) -> int:
         pos = anchor.mapTo(self._attrs_widget, QtCore.QPoint(0, 0))
