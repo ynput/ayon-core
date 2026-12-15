@@ -967,6 +967,21 @@ class ReplacingPlugin(SceneLoadPlugin):
         return super().load(item)
 
 
+def test_switch_to_batch_only_plugin(load_context_factory):
+    load_context = load_context_factory([SceneLoadPlugin, BatchLoadPlugin])
+    old = load_context.load_representations(
+        "SceneLoadPlugin", [make_context()]
+    ).containers[0]
+
+    result = load_context.switch_containers(
+        "BatchLoadPlugin", [(old, make_context())]
+    )
+
+    assert result.success, result.errors
+    assert load_context.get_plugin("BatchLoadPlugin").batches == [1]
+    assert load_context.get_plugin("SceneLoadPlugin").removed == [old.id]
+
+
 def test_switch_load_knows_replaced_container(load_context_factory):
     load_context = load_context_factory([SceneLoadPlugin, ReplacingPlugin])
     old = load_context.load_representations(

@@ -860,12 +860,15 @@ class LoadPlugin(ABC):
                 old container when it was converted in place.
 
         """
-        containers = self.load(LoadItem(
+        load_result = self.load_batch([LoadItem(
             context,
             options=self.get_default_options([context]),
             parent_id=container.parent_scene_identifier,
             replaces=container,
-        ))
+        )])[0]
+        if not load_result.success:
+            raise LoadError(load_result.error)
+        containers = load_result.containers
         result = self.load_context.remove_containers([container])
         if not result.success:
             raise LoadError(
