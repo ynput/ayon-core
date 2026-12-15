@@ -191,7 +191,7 @@ class FakeController:
     def get_server_connection_state(self) -> bool:
         return True
 
-    def reset(self) -> None:
+    def reset(self, force: bool = False) -> None:
         self.reset_count += 1
         self._history_model.reset()
 
