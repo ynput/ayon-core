@@ -4,6 +4,7 @@ import copy
 from dataclasses import dataclass
 import logging
 import re
+import traceback
 from typing import (
     Union,
     List,
@@ -863,6 +864,23 @@ class CreateModel:
                 {
                     "title": "Instances save failed",
                     "failed_info": exc.failed_info
+                }
+            )
+
+        except Exception as exc:
+            self.log.warning("Failed to save changes.", exc_info=True)
+            self._emit_event(
+                "instances.save.failed",
+                {
+                    "title": "Save changes failed",
+                    "failed_info": [{
+                        "creator_identifier": (
+                            self._create_context.host_name
+                        ),
+                        "creator_label": None,
+                        "message": str(exc),
+                        "traceback": traceback.format_exc(),
+                    }]
                 }
             )
 
