@@ -7,9 +7,11 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
-from ayon_core.lib import TrackDictChangesItem
+from ayon_core.lib import Logger, TrackDictChangesItem
 
 from .utils import LoadError
+
+_log = Logger.get_logger(__name__)
 
 
 @dataclass
@@ -396,19 +398,28 @@ def container_from_host_record(
             valid representation id.
 
     """
+    object_name = record.get("objectName")
     repre_id = record.get("representation")
     try:
         uuid.UUID(repre_id)
     except (ValueError, TypeError, AttributeError):
+        _log.warning(
+            f"Container '{object_name}' is skipped, its representation id"
+            f" '{repre_id}' is not valid."
+        )
         return None
+
+    scene_identifier = record.get("scene_identifier") or object_name
+    if not scene_identifier:
+        scene_identifier = uuid.uuid4().hex
+        _log.warning(
+            f"Container of '{load_plugin_identifier}' has no 'objectName',"
+            " it gets a new identifier on each listing."
+        )
 
     return ContainerItem(
         load_plugin_identifier=load_plugin_identifier,
-        scene_identifier=(
-            record.get("scene_identifier")
-            or record.get("objectName")
-            or uuid.uuid4().hex
-        ),
+        scene_identifier=scene_identifier,
         project_name=record.get("project_name") or default_project_name,
         representation_id=repre_id,
         label=record.get("name"),

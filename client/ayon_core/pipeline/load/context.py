@@ -146,7 +146,10 @@ class LoadContext:
             return
 
         for container in containers:
-            if container.id in self._containers:
+            existing = self._containers.get(container.id)
+            if existing is container:
+                continue
+            if existing is not None:
                 self.log.warning(
                     f"Container '{container.id}' is already collected."
                 )

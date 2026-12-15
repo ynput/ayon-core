@@ -1035,6 +1035,23 @@ def test_record_scene_identifier_wins_over_object_name(
     }
 
 
+def test_records_without_valid_ids_warn(load_context_factory, caplog):
+    bad_repre = make_record("SceneLoadPlugin", "bad_CON")
+    bad_repre["representation"] = "not-an-id"
+    no_name = make_record("SceneLoadPlugin")
+    del no_name["objectName"]
+    load_context = load_context_factory(
+        [SceneLoadPlugin], host=FakeHost([bad_repre, no_name])
+    )
+
+    with caplog.at_level("WARNING"):
+        containers = load_context.get_containers()
+
+    assert len(containers) == 1
+    assert "'bad_CON' is skipped" in caplog.text
+    assert "has no 'objectName'" in caplog.text
+
+
 def test_update_keeps_scene_data_in_sync(load_context_factory):
     record = make_record("SceneLoadPlugin")
     load_context = load_context_factory(
