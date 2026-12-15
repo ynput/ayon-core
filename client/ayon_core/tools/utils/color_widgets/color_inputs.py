@@ -166,6 +166,7 @@ class AlphaInputs(QtWidgets.QWidget):
         int_input.setMaximum(255)
 
         layout = QtWidgets.QHBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(int_input)
         layout.addWidget(QtWidgets.QLabel("0-255"))
@@ -241,6 +242,7 @@ class RGBInputs(QtWidgets.QWidget):
         input_blue.setMaximum(255)
 
         layout = QtWidgets.QHBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(input_red, 1)
         layout.addWidget(input_green, 1)
@@ -323,6 +325,7 @@ class CMYKInputs(QtWidgets.QWidget):
         input_black.setMaximum(255)
 
         layout = QtWidgets.QHBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(input_cyan, 1)
         layout.addWidget(input_magenta, 1)
@@ -389,6 +392,7 @@ class HEXInputs(QtWidgets.QWidget):
         input_field = QtWidgets.QLineEdit(self)
 
         layout = QtWidgets.QHBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(input_field, 1)
 
@@ -450,6 +454,7 @@ class HSVInputs(QtWidgets.QWidget):
         input_val.setMaximum(255)
 
         layout = QtWidgets.QHBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(input_hue, 1)
         layout.addWidget(input_sat, 1)
@@ -524,6 +529,7 @@ class HSLInputs(QtWidgets.QWidget):
         input_light.setMaximum(255)
 
         layout = QtWidgets.QHBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(input_hue, 1)
         layout.addWidget(input_sat, 1)
@@ -598,12 +604,15 @@ class ColorInputsWidget(QtWidgets.QWidget):
 
         inputs_widget = QtWidgets.QWidget(self)
         inputs_layout = QtWidgets.QVBoxLayout(inputs_widget)
+        inputs_layout.setContentsMargins(9, 9, 9, 9)
+        inputs_layout.setSpacing(6)
 
         for input_field in input_fields:
             inputs_layout.addWidget(input_field)
             input_field.value_changed.connect(self._on_value_change)
 
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(inputs_widget, 0)
         spacer = QtWidgets.QWidget(self)

@@ -30,7 +30,7 @@ def save_changes_prompt(parent: QtWidgets.QWidget) -> bool | None:
         messagebox.windowFlags() | QtCore.Qt.FramelessWindowHint
     )
     messagebox.setIcon(QtWidgets.QMessageBox.Warning)
-    messagebox.setWindowTitle("Unsaved Changes!")
+    messagebox.setWindowTitle("Unsaved changes")
     messagebox.setText(
         "There are unsaved changes to the current file."
         "\nDo you want to save the changes?"

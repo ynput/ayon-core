@@ -6,13 +6,16 @@ from collections import defaultdict
 from ayon_core.ui.components.buttons import AYButton
 from ayon_core.ui.components.container import AYContainer
 from ayon_core.ui.components.entity_thumbnail import AYEntityThumbnail
+from ayon_core.ui.color_utils import get_pill_colors
 from ayon_core.ui.components.label import AYLabel
 from ayon_core.ui.components.layouts import AYHBoxLayout
 from ayon_core.ui.components.tab_bar import AYTabBar
 from ayon_core.ui.components.table_view import AYTableView
+from ayon_core.ui.components.tag import AYValuePill
 from ayon_core.ui.components.task_queue import AsyncTask, get_task_queue
 from ayon_core.ui.components.user_avatars import UserAvatarCache
 from ayon_core.ui.image_cache import ImageCache
+from ayon_core.ui.style import get_ayon_style_data
 from qtpy import QtCore, QtGui, QtWidgets, shiboken
 
 from ayon_core.tools.browser.abstract import LoadersGrouping, RepreItem
@@ -24,7 +27,10 @@ from ayon_core.tools.utils import get_qt_icon
 from ayon_core.tools.utils.activity_widget import ActivityWidget
 
 from ._browser_cell_delegates import format_relative_time
+from ._browser_filmstrip import FilmstripOverlay
 from ._browser_thumbnails import _thumbnail_loader
+
+MIXED = "Mixed"
 
 
 class ReviewInspector(AYContainer):
@@ -115,6 +121,11 @@ class ReviewInspector(AYContainer):
             variant=AYEntityThumbnail.Variants.Entity_Card,
             size=(280, 160),
         )
+        # Scrub through the video reviewable while hovering the thumbnail
+        self._filmstrip = FilmstripOverlay(
+            self._thumbnail,
+            background=self._thumbnail._bg_color,
+        )
         thumb_wrapper = AYHBoxLayout(margin=0, spacing=0)
         thumb_wrapper.setAlignment(QtCore.Qt.AlignCenter)
         thumb_wrapper.addWidget(self._thumbnail)
@@ -155,7 +166,7 @@ class ReviewInspector(AYContainer):
         # Version info
         details_page.add_widget(
             AYLabel(
-                "Version Info",
+                "Version info",
                 variant=AYLabel.Variants.Default,
                 rel_text_size=1,
             )
@@ -177,6 +188,11 @@ class ReviewInspector(AYContainer):
         self.info_lyt.add_row(
             AYLabel("Version:", dim=True), self._version_value
         )
+        # status and tags
+        self._status_value = self._make_pills_row()
+        self.info_lyt.add_row(AYLabel("Status:", dim=True), self._status_value)
+        self._tags_value = self._make_pills_row()
+        self.info_lyt.add_row(AYLabel("Tags:", dim=True), self._tags_value)
         # comment
         self._comment_value = AYLabel("-", copy_text=True)
         self._comment_value.setWordWrap(True)
@@ -188,6 +204,9 @@ class ReviewInspector(AYContainer):
         )
         cmt_wrapper.add_widget(self._comment_value, stretch=1)
         self.info_lyt.add_row(AYLabel("Comment:", dim=True), cmt_wrapper)
+        # author
+        self._author_value = AYLabel("-")
+        self.info_lyt.add_row(AYLabel("Author:", dim=True), self._author_value)
         # created
         self._created_value = AYLabel("-")
         self.info_lyt.add_row(
@@ -222,6 +241,15 @@ class ReviewInspector(AYContainer):
         )
         self._representations = Representations(self._controller)
         details_page.add_widget(self._representations)
+
+    @staticmethod
+    def _make_pills_row() -> AYContainer:
+        return AYContainer(
+            layout=AYContainer.Layout.Flow,
+            variant=AYContainer.Variants.Low,
+            layout_margin=0,
+            layout_spacing=4,
+        )
 
     def set_view(self, view: QtWidgets.QAbstractItemView) -> None:
         """Set the view for the inspector."""
@@ -363,34 +391,38 @@ class ReviewInspector(AYContainer):
         ]
         n_sel = len(selected_data)
         single = n_sel <= 1
-        default = "-" if single else f"{n_sel} items selected"
 
         data = selected_data[0] if selected_data else {}
 
+        def shared(key: str) -> str:
+            values = {str(d.get(key) or "") for d in selected_data}
+            if len(values) > 1:
+                return MIXED
+            return next(iter(values), "") or "-"
+
         self._path_label.setText(
-            data.get("path", default) if single else default
+            data.get("path", "-") if single else f"{n_sel} versions selected"
         )
-        self._product_value.setText(
-            data.get("productName", default) if single else default
+        self._product_value.setText(shared("productName"))
+        self._version_value.setText(shared("version"))
+        self._comment_value.setText(shared("comment"))
+        self._author_value.setText(shared("author__label"))
+        created_at = shared("createdAt")
+        self._created_value.setText(
+            created_at
+            if created_at in (MIXED, "-")
+            else format_relative_time(created_at) or "-"
         )
-        self._version_value.setText(
-            data.get("version", default) if single else default
-        )
-        self._comment_value.setText(
-            data.get("comment", default) or default if single else default
-        )
-        created = (
-            format_relative_time(data.get("createdAt", "")) if single else ""
-        )
-        self._created_value.setText(created or default)
         # The relative text is the readable one; keep the exact local
         # timestamp a hover away.
         self._created_value.setToolTip(
-            data.get("createdAt__tooltip", "") if single else ""
+            data.get("createdAt__tooltip", "") if created_at != MIXED else ""
         )
-        source = data.get("source", default) if single else default
+        source = shared("source")
         self._source_value.setToolTip(source)
         self._source_value.setText(source)
+        self._set_status(shared("status"), data)
+        self._set_tags(selected_data)
 
         thumb_keys: list[str] = []
         version_ids: list[str] = []
@@ -406,6 +438,11 @@ class ReviewInspector(AYContainer):
                 thumb_keys.append(f"{pname}/{vid}/{tid}")
             version_ids.append(d.get("_action_version_id") or vid)
             activity_version_ids.append(vid)
+
+        if single and version_ids:
+            self._filmstrip.set_source(project_name, version_ids[0])
+        else:
+            self._filmstrip.set_source()
 
         if thumb_keys:
             thumb_keys = sorted(thumb_keys)  # limit cache misses
@@ -453,6 +490,49 @@ class ReviewInspector(AYContainer):
             folder_ids,
             "Select a folder or version to see its activity",
         )
+
+    def _set_status(self, status: str, data: dict) -> None:
+        """Show the status shared by the selection as a pill."""
+        self._status_value.clear()
+        color = data.get("status__color") or ""
+        if status in (MIXED, "-") or not QtGui.QColor(color).isValid():
+            self._status_value.add_widget(AYLabel(status))
+            return
+        self._status_value.add_widget(
+            AYValuePill(
+                status,
+                get_pill_colors(color, filled=True),
+                data.get("status__icon") or None,
+            )
+        )
+
+    def _set_tags(self, selected_data: list[dict]) -> None:
+        """Show the tags shared by the selection as pills."""
+        self._tags_value.clear()
+        chips_by_names = {
+            tuple(name for name, _color in d.get("tags__chips") or []): (
+                d.get("tags__chips") or []
+            )
+            for d in selected_data
+        }
+        if len(chips_by_names) != 1:
+            self._tags_value.add_widget(
+                AYLabel(MIXED if chips_by_names else "-")
+            )
+            return
+        chips = next(iter(chips_by_names.values()))
+        if not chips:
+            self._tags_value.add_widget(AYLabel("-"))
+            return
+        default_color = get_ayon_style_data(
+            "AYTableView", "default"
+        ).get("border-color", "#4a4f57")
+        for name, color in chips:
+            if not QtGui.QColor(color).isValid():
+                color = default_color
+            self._tags_value.add_widget(
+                AYValuePill(name, get_pill_colors(color))
+            )
 
     def _load_representations(
         self, project_name: str, version_ids: list[str]
@@ -615,7 +695,9 @@ class Representations(AYContainer):
             variant=AYTableView.Variants.Low,
         )
         self._model = QtGui.QStandardItemModel()
-        self._model.setHorizontalHeaderLabels(["Name", "Folder"])
+        self._model.setHorizontalHeaderLabels(
+            ["Name", "Folder", "Colorspace"]
+        )
         self._table.setModel(self._model)
         self._table.setShowGrid(False)
         self._table.setSortingEnabled(True)
@@ -670,7 +752,7 @@ class Representations(AYContainer):
         result = show_actions_menu(
             action_items, global_point, len(selected_ids) == 1, self
         )
-        action_item, options = result
+        action_item, options, alternative_identifier = result
         if action_item is None or options is None:
             return
 
@@ -682,6 +764,7 @@ class Representations(AYContainer):
             data=action_item.data,
             options=options,
             form_values={},
+            alternative_identifier=alternative_identifier,
         )
 
     def _set_tree_mode(self, enabled: bool) -> None:
@@ -693,7 +776,7 @@ class Representations(AYContainer):
         self._table._apply_tree_mode(enabled)
 
     def _make_row(self, repre: RepreItem) -> list[QtGui.QStandardItem]:
-        """Build the two-column item list for a representation.
+        """Build the row items for a representation.
 
         Args:
             repre: A
@@ -701,7 +784,7 @@ class Representations(AYContainer):
                 instance.
 
         Returns:
-            A two-element list ``[name_item, folder_item]`` ready for
+            A list ``[name_item, folder_item, colorspace_item]`` ready for
             :meth:`QtGui.QStandardItemModel.appendRow`.
         """
         name_item = QtGui.QStandardItem(repre.representation_name)
@@ -717,14 +800,22 @@ class Representations(AYContainer):
         folder_item = QtGui.QStandardItem(repre.folder_label)
         folder_item.setEditable(False)
 
-        return [name_item, folder_item]
+        colorspace_item = QtGui.QStandardItem(repre.colorspace or "")
+        colorspace_item.setEditable(False)
+        if repre.colorspace:
+            tooltip = repre.colorspace
+            if repre.ocio_config:
+                tooltip += f"\nOCIO config: {repre.ocio_config}"
+            colorspace_item.setToolTip(tooltip)
+
+        return [name_item, folder_item, colorspace_item]
 
     def _make_group_row(
         self, name: str, sample_repre: RepreItem
     ) -> QtGui.QStandardItem:
         """Build the parent (group) item for a shared representation name.
 
-        The group item spans the Name column only; the Folder cell is
+        The group item spans the Name column only; the other cells are
         intentionally left empty.
 
         Args:

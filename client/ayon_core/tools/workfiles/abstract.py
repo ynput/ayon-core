@@ -204,6 +204,18 @@ class AbstractWorkfilesCommon(ABC):
         pass
 
     @abstractmethod
+    def get_workfile_save_extensions(self) -> list[str]:
+        """Get extensions the workfile can be saved as.
+
+        Defined by host implementation.
+
+        Returns:
+            list[str]: List of extensions.
+
+        """
+        pass
+
+    @abstractmethod
     def is_save_enabled(self) -> bool:
         """Is workfile save enabled.
 
@@ -279,6 +291,19 @@ class AbstractWorkfilesBackend(AbstractWorkfilesCommon):
 
         Returns:
             str: Name of project.
+
+        """
+        pass
+
+    @abstractmethod
+    def get_current_context(self) -> dict[str, str | None]:
+        """Folder id and task name from current context of host.
+
+        Use it when both are needed, to get the host context only once.
+
+        Returns:
+            dict[str, str | None]: Current context with 'folder_id'
+                and 'task_name'.
 
         """
         pass
@@ -1133,11 +1158,16 @@ class AbstractWorkfilesFrontend(AbstractWorkfilesCommon):
 
     # General commands
     @abstractmethod
-    def reset(self) -> None:
+    def reset(self, force: bool = False) -> None:
         """Reset everything, models, ui etc.
 
         Triggers 'controller.reset.started' event at the beginning and
         'controller.reset.finished' at the end.
+
+        Args:
+            force (bool): Reset also data shared with other tools, e.g.
+                folders hierarchy. Should be used when user explicitly
+                asks for a refresh.
 
         """
         pass
@@ -1207,7 +1237,8 @@ class AbstractWorkfilesFrontend(AbstractWorkfilesCommon):
         """Action to copy published workfile representation to workarea.
 
         Triggers 'copy_representation.started' event on start and
-        'copy_representation.finished' event with '{"failed": bool}'.
+        'copy_representation.finished' event with '{"failed": bool,
+            "error_message": Optional[str]}'.
 
         Args:
             representation_id (str): Representation id.

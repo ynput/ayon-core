@@ -234,7 +234,7 @@ class GroupItemDelegate(QtWidgets.QStyledItemDelegate):
 
         label = index.data(QtCore.Qt.DisplayRole)
         label = option.fontMetrics.elidedText(
-            label, QtCore.Qt.ElideRight, label_rect.width()
+            label, QtCore.Qt.ElideMiddle, label_rect.width()
         )
 
         painter.save()

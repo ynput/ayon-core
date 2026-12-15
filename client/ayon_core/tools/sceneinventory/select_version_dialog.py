@@ -220,12 +220,15 @@ class SelectVersionDialog(QtWidgets.QDialog):
         cancel_btn = QtWidgets.QPushButton("Cancel", btns_widget)
 
         btns_layout = QtWidgets.QHBoxLayout(btns_widget)
+        btns_layout.setSpacing(6)
         btns_layout.setContentsMargins(0, 0, 0, 0)
         btns_layout.addStretch(1)
         btns_layout.addWidget(confirm_btn, 0)
         btns_layout.addWidget(cancel_btn, 0)
 
         main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.setContentsMargins(11, 11, 11, 11)
+        main_layout.setSpacing(6)
         main_layout.addWidget(label_widget, 0)
         main_layout.addWidget(versions_combobox, 0)
         main_layout.addWidget(btns_widget, 0)

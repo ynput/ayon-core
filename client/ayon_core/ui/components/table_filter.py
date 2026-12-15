@@ -17,11 +17,17 @@ from qtpy.QtCore import (
 from qtpy.QtGui import (
     QCloseEvent,
     QContextMenuEvent,
+    QFontMetricsF,
+    QIcon,
     QKeySequence,
     QMouseEvent,
+    QPainter,
+    QPaintEvent,
 )
 from qtpy.QtWidgets import (
     QFrame,
+    QStyle,
+    QStyleOptionButton,
     QShortcut,
     QScrollArea,
     QSizePolicy,
@@ -29,6 +35,8 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
+from ..color_utils import get_pill_colors
+from ..style_types import get_ayon_style
 from .buttons import AYButton
 from .check_box import AYCheckBox
 from .container import AYClickableRow, AYContainer
@@ -37,6 +45,7 @@ from .frame import AYFrame, HoverReveal, RowHoverTracker
 from .label import AYLabel
 from .layouts import AYHBoxLayout, AYVBoxLayout
 from .line_edit import AYLineEdit
+from .tag import AYValuePill, paint_value_pill, value_pill_width
 from .table_model import (
     FLAG_VALUE,
     FilterEntry,
@@ -78,6 +87,22 @@ def is_empty_filter_value(value: Any) -> bool:
     )
 
 
+def split_filter_text(text: str) -> list[str]:
+    """Split text typed into a filter into the parts it searches for.
+
+    Parts are separated by commas, so ``main, lighting`` searches for
+    ``main`` or ``lighting``. Whitespace around each part is dropped, as
+    are empty parts.
+
+    Args:
+        text: Text typed into the filter.
+
+    Returns:
+        Parts to search for; any of them may match.
+    """
+    return [part.strip() for part in text.split(",") if part.strip()]
+
+
 def filter_values_match(
     cell_value: Any,
     values: Iterable[str],
@@ -92,7 +117,9 @@ def filter_values_match(
         cell_value: Row value compared to the values.
         values: Values of the criterion, combined with OR logic.
         use_substring: Match the values as case-insensitive substrings
-            instead of whole values.
+            instead of whole values. Each value is typed text and may
+            hold several comma-separated parts, see
+            :func:`split_filter_text`.
         is_empty: Returns whether the row value counts as empty, for the
             "No value" and "Has value" options. Checks *cell_value* by
             default.
@@ -112,7 +139,9 @@ def filter_values_match(
             continue
         value_lower = value.lower()
         if use_substring:
-            if value_lower in cell_str:
+            parts = split_filter_text(value_lower)
+            # Text holding no part (e.g. only commas) does not filter.
+            if not parts or any(part in cell_str for part in parts):
                 return True
         elif cell_str == value_lower:
             return True
@@ -180,6 +209,11 @@ class FilterCriterion:
         )
 
 
+def criterion_text_value(value: str) -> str:
+    """Return how one criterion value reads in the filter bar."""
+    return {NO_VALUE: "No value", HAS_VALUE: "Has value"}.get(value, value)
+
+
 def criterion_text(
     criterion: "FilterCriterion", compact: bool = False
 ) -> str:
@@ -201,9 +235,8 @@ def criterion_text(
     if criterion.values == [FLAG_VALUE]:
         label = criterion.attribute_label
         return f"Not {label.lower()}" if criterion.exclude else label
-    names = {NO_VALUE: "No value", HAS_VALUE: "Has value"}
     values_text = (
-        " or ".join(names.get(value, value) for value in criterion.values)
+        " or ".join(criterion_text_value(value) for value in criterion.values)
         if criterion.values
         else "…"
     )
@@ -429,6 +462,58 @@ class AYTableFilterProxyModel(QSortFilterProxyModel):
             self.invalidateFilter()
 
 
+class _ValuePillButton(AYButton):
+    """Value row showing a coloured value as a pill, like the web filter.
+
+    The label stays the button text, so searching the values still works.
+    """
+
+    PADDING = 6
+    PILL_HEIGHT = 20
+
+    def __init__(self, option: ValueOption) -> None:
+        super().__init__(
+            option.label,
+            variant=AYButton.Variants.Text,
+            fixed_width=False,
+            checkable=True,
+            label_alignment=Qt.AlignmentFlag.AlignLeft,
+        )
+        self._option = option
+        self._colors = get_pill_colors(option.color, option.filled)
+
+    def _pill_width(self) -> int:
+        return value_pill_width(
+            QFontMetricsF(self.font()), self._option.label, self._option.icon
+        )
+
+    def sizeHint(self) -> QSize:
+        hint = super().sizeHint()
+        width = self._pill_width() + 2 * self.PADDING
+        return QSize(max(hint.width(), width), hint.height())
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        painter = QPainter(self)
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        option.text = ""
+        option.icon = QIcon()
+        self.setFixedHeight(self.sizeHint().height())
+        get_ayon_style().drawControl(
+            QStyle.ControlElement.CE_PushButton, option, painter, self
+        )
+        height = min(self.PILL_HEIGHT, self.height())
+        rect = self.rect().adjusted(self.PADDING, 0, -self.PADDING, 0)
+        rect.setTop((self.height() - height) // 2)
+        rect.setHeight(height)
+        rect.setWidth(min(self._pill_width(), rect.width()))
+        painter.setFont(self.font())
+        paint_value_pill(
+            painter, rect, self._option.label, self._colors,
+            self._option.icon,
+        )
+
+
 # ---------------------------------------------------------------------------
 # Floating two-page dropdown
 # ---------------------------------------------------------------------------
@@ -469,13 +554,15 @@ class _FilterDropdown(AYDropdownPopup):
         #   result of a search
         self._search_key = search_key
         self._filters = filters
-        self._column_values: dict[str, list[str]] = {}
+        self._column_values: dict[str, list[str | ValueOption]] = {}
         self._filters_by_key: dict[str, FilterEntry] = {}
         self._filters_by_entity: dict[str, list[FilterEntry]] = {}
         self._reindex_filters()
         self._current_key: str = ""
         self._current_label: str = ""
         self._value_buttons: dict[str, AYButton] = {}
+        # Picks the typed text itself, for filters allowing custom values.
+        self._custom_value_btn: AYButton | None = None
         self._is_free_text: bool = False
         self._selected_entity: str | None = None
         self._value_scroll: QScrollArea | None = None
@@ -719,6 +806,7 @@ class _FilterDropdown(AYDropdownPopup):
             criterion.key,
             criterion.attribute_label,
             criterion.values,
+            use_substring=criterion.use_substring,
         )
         self._exclude_checkbox.setChecked(
             criterion.exclude and not self._exclude_checkbox.isHidden()
@@ -728,11 +816,26 @@ class _FilterDropdown(AYDropdownPopup):
         self.show_below(anchor)
         self._attr_search.setFocus()
 
-    def set_column_values(self, values: dict[str, list[str]]) -> None:
+    def set_column_values(
+        self, values: dict[str, list[str | ValueOption]]
+    ) -> None:
         """Set stable value lists for columns backed by project metadata."""
         self._column_values = {
             key: list(items) for key, items in values.items()
         }
+
+    def get_value_options(self) -> dict[str, dict[str, ValueOption]]:
+        """Return the known value options per filter key, by value."""
+        output: dict[str, dict[str, ValueOption]] = {}
+        sources = [
+            (entry.key, entry.options) for entry in self._filters
+        ] + list(self._column_values.items())
+        for key, items in sources:
+            by_value = output.setdefault(key, {})
+            for item in items:
+                if isinstance(item, ValueOption):
+                    by_value.setdefault(item.value, item)
+        return output
 
     # ------------------------------------------------------------------
     # Attribute page helpers
@@ -1009,10 +1112,21 @@ class _FilterDropdown(AYDropdownPopup):
         if self._is_free_text:
             return
 
-        query = text.lower().strip()
+        typed = split_filter_text(text)
+        parts = [part.lower() for part in typed]
         for value, button in self._value_buttons.items():
             label = button.text().lower()
-            button.setVisible(not query or query in label)
+            button.setVisible(
+                not parts or any(part in label for part in parts)
+            )
+        if self._custom_value_btn is not None:
+            quoted = " or ".join(f'"{part}"' for part in typed)
+            self._custom_value_btn.setText(
+                self._label_with_icon_spacing(f"Contains {quoted}", "search")
+            )
+            self._custom_value_btn.setVisible(bool(typed))
+            if not typed:
+                self._custom_value_btn.setChecked(False)
         self._adjust_height()
 
     def _on_search_return_pressed(self) -> None:
@@ -1039,6 +1153,7 @@ class _FilterDropdown(AYDropdownPopup):
         label: str,
         selected_values: list[str],
         preselect: bool = False,
+        use_substring: bool = False,
     ) -> None:
         """Rebuild the value content area for the given column.
 
@@ -1048,10 +1163,13 @@ class _FilterDropdown(AYDropdownPopup):
             selected_values: Values currently selected (for edit mode).
             preselect: Check the first value of a single-select filter
                 when nothing is selected, so it only needs confirming.
+            use_substring: Whether *selected_values* were typed text,
+                which goes back into the search field.
         """
         self._current_key = key
         self._current_label = label
         self._value_buttons = {}
+        self._custom_value_btn = None
         self._preselected = False
         self._exclude_checkbox.setChecked(False)
         self._attr_search.blockSignals(True)
@@ -1077,41 +1195,60 @@ class _FilterDropdown(AYDropdownPopup):
         # its own current value - whenever its list happened to come up
         # short.
         is_text_search = entry is not None and entry.text_search
-        if is_text_search:
-            distinct = []
-        else:
-            # Every source contributes, rather than the first non-empty
-            # one winning. Picking just one made the page's contents
-            # depend on how much of the table had paged in by the time it
-            # was opened: a column whose values are configured showed
-            # them, but one relying on loaded rows came up empty on first
-            # open and filled in later, so re-entering the same filter
-            # gave a different list. Configured values lead, in their
-            # configured order; values only the data knows about follow.
-            distinct = []
-            seen_ids: set[str] = set()
-            for source in (
-                list(entry.options) if entry is not None else [],
-                self._column_values.get(key) or [],
-                (
+        # Every source contributes, rather than the first non-empty one
+        # winning. Picking just one made the page's contents depend on how
+        # much of the table had paged in by the time it was opened: a
+        # column whose values are configured showed them, but one relying
+        # on loaded rows came up empty on first open and filled in later,
+        # so re-entering the same filter gave a different list. Configured
+        # values lead, in their configured order; values only the data
+        # knows about follow.
+        listed: list[ValueOption | str] = []
+        if not is_text_search:
+            listed = [
+                *(entry.options if entry is not None else []),
+                *(self._column_values.get(key) or []),
+                *(
                     self._values_getter(key)
                     if self._values_getter is not None
                     else []
                 ),
-                selected_values,
+            ]
+        # Typed text goes back into the search field; listed values stay
+        # checked rows.
+        typed_values: list[str] = []
+        if is_text_search or (
+            use_substring
+            and entry is not None
+            and entry.allows_custom_values
+        ):
+            listed_ids = {
+                value.value if isinstance(value, ValueOption) else value
+                for value in listed
+            }
+            typed_values = [
+                value
+                for value in selected_values
+                if value not in EMPTY_VALUE_OPTIONS
+                and value not in listed_ids
+            ]
+            selected_values = [
+                value
+                for value in selected_values
+                if value not in typed_values
+            ]
+        distinct = []
+        seen_ids: set[str] = set()
+        for value in (*listed, *selected_values):
+            value_id: str = (
+                value.value if isinstance(value, ValueOption) else value
+            )
+            if (
+                value_id not in seen_ids
+                and value_id not in EMPTY_VALUE_OPTIONS
             ):
-                for value in source:
-                    value_id: str = (
-                        value.value
-                        if isinstance(value, ValueOption)
-                        else value
-                    )
-                    if (
-                        value_id not in seen_ids
-                        and value_id not in EMPTY_VALUE_OPTIONS
-                    ):
-                        seen_ids.add(value_id)
-                        distinct.append(value)
+                seen_ids.add(value_id)
+                distinct.append(value)
 
         # Like the web frontend: "No {label}" and "Has {label}" lead the
         # list, and exist for text filters too, next to the typed text.
@@ -1147,22 +1284,42 @@ class _FilterDropdown(AYDropdownPopup):
             inner = AYFrame(variant=AYFrame.Variants.Low)
             inner_layout = AYVBoxLayout(inner, margin=0, spacing=0)
 
-            for option in options:
-                value_label = self._label_with_icon_spacing(
-                    option.label,
-                    option.icon,
-                )
-                btn = AYButton(
-                    value_label,
-                    icon=option.icon,
-                    icon_color=option.color,
+            if (
+                entry is not None
+                and entry.allows_custom_values
+                and not self._is_free_text
+            ):
+                # Shown with the typed text once something is typed.
+                custom_btn = AYButton(
+                    "",
+                    icon="search",
                     variant=AYButton.Variants.Text,
                     fixed_width=False,
                     checkable=True,
                     label_alignment=Qt.AlignmentFlag.AlignLeft,
-                    # TODO: support icons for enum columns
-                    #       (need to expose in model)
                 )
+                custom_btn.setSizePolicy(
+                    QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+                )
+                custom_btn.setVisible(False)
+                custom_btn.installEventFilter(self)
+                inner_layout.addWidget(custom_btn)
+                self._custom_value_btn = custom_btn
+
+            for option in options:
+                if option.color:
+                    btn = _ValuePillButton(option)
+                else:
+                    btn = AYButton(
+                        self._label_with_icon_spacing(
+                            option.label, option.icon
+                        ),
+                        icon=option.icon,
+                        variant=AYButton.Variants.Text,
+                        fixed_width=False,
+                        checkable=True,
+                        label_alignment=Qt.AlignmentFlag.AlignLeft,
+                    )
                 btn.setSizePolicy(
                     QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
                 )
@@ -1207,20 +1364,16 @@ class _FilterDropdown(AYDropdownPopup):
         # the same as picking the other one.
         self._exclude_checkbox.setVisible(not single_select)
 
-        # Only a text filter carries its value in the search box; a
-        # multi-select shows its values in the list above and leaves the
-        # box free for searching.
-        if is_text_search:
-            text = next(
-                (
-                    value
-                    for value in selected_values
-                    if value not in EMPTY_VALUE_OPTIONS
-                ),
-                None,
-            )
-            if text:
-                self._attr_search.setText(text)
+        # Typed text goes back into the search box; values picked from the
+        # list are shown checked above and leave the box free for searching.
+        if typed_values:
+            text = ", ".join(typed_values)
+            self._attr_search.blockSignals(True)
+            self._attr_search.setText(text)
+            self._attr_search.blockSignals(False)
+            self._on_value_search_changed(text)
+            if self._custom_value_btn is not None:
+                self._custom_value_btn.setChecked(True)
 
         self._apply_btn.installEventFilter(self)
 
@@ -1272,6 +1425,8 @@ class _FilterDropdown(AYDropdownPopup):
         self._preselected = False
         for button in self._value_buttons.values():
             button.setChecked(False)
+        if self._custom_value_btn is not None:
+            self._custom_value_btn.setChecked(False)
 
     def _on_toggle_selection(self) -> None:
         self._preselected = False
@@ -1292,6 +1447,8 @@ class _FilterDropdown(AYDropdownPopup):
         invisible and the ring would come out empty.
         """
         widgets: list[QWidget] = [self._attr_search]
+        if self._custom_value_btn is not None:
+            widgets.append(self._custom_value_btn)
         widgets.extend(self._value_buttons.values())
         if self._value_back_btn is not None:
             widgets.append(self._value_back_btn)
@@ -1340,7 +1497,10 @@ class _FilterDropdown(AYDropdownPopup):
                 step = -1 if event.key() == Qt.Key.Key_Up else 1
                 widget = widgets[(current + step) % len(widgets)]
                 widget.setFocus()
-                if widget in self._value_buttons.values():
+                if (
+                    widget is self._custom_value_btn
+                    or widget in self._value_buttons.values()
+                ):
                     self._ensure_widget_visible(
                         self._value_scroll,
                         widget,
@@ -1360,6 +1520,14 @@ class _FilterDropdown(AYDropdownPopup):
                     widget = widgets[0]
                 if widget is self._attr_search:
                     if self._is_free_text:
+                        self._on_apply()
+                    elif (
+                        self._custom_value_btn is not None
+                        and not self._custom_value_btn.isHidden()
+                    ):
+                        # Enter takes the typed text itself; a listed
+                        # value is reached with the arrow keys.
+                        self._custom_value_btn.setChecked(True)
                         self._on_apply()
                     else:
                         # Enter straight from typing takes the first
@@ -1463,25 +1631,23 @@ class _FilterDropdown(AYDropdownPopup):
             self._applying = False
 
     def _current_values(self) -> tuple[list[str], bool]:
-        """Return the current value-page selection and match mode."""
-        if self._is_free_text:
-            text = self._attr_search.text().strip()
-            values = [
-                val
-                for val, btn in self._value_buttons.items()
-                if btn.isChecked()
-            ]
-            if text:
-                values.append(text)
-            return values, bool(text)
-        return (
-            [
-                val
-                for val, btn in self._value_buttons.items()
-                if btn.isChecked()
-            ],
-            False,
-        )
+        """Return the current value-page selection and match mode.
+
+        Typed text, split at commas, matches every value containing any
+        of its parts. Values picked next to it then match the same way.
+        """
+        values = [
+            val
+            for val, btn in self._value_buttons.items()
+            if btn.isChecked()
+        ]
+        typed: list[str] = []
+        if self._is_free_text or (
+            self._custom_value_btn is not None
+            and self._custom_value_btn.isChecked()
+        ):
+            typed = split_filter_text(self._attr_search.text())
+        return values + typed, bool(typed)
 
     def closeEvent(self, event: QCloseEvent) -> None:
         """Commit a non-empty value selection when dismissing the popup."""
@@ -1539,8 +1705,11 @@ class _FilterDropdown(AYDropdownPopup):
             # excludes exactly the ones it should.
             buttons = [
                 button
-                for button in self._value_buttons.values()
-                if not button.isHidden()
+                for button in (
+                    self._custom_value_btn,
+                    *self._value_buttons.values(),
+                )
+                if button is not None and not button.isHidden()
             ]
             separator = None
 
@@ -1617,6 +1786,7 @@ class _CriterionBadge(AYContainer):
         criterion: FilterCriterion,
         parent: QWidget | None = None,
         icon: str | None = None,
+        options: dict[str, ValueOption] | None = None,
     ) -> None:
         super().__init__(
             parent=parent,
@@ -1646,11 +1816,20 @@ class _CriterionBadge(AYContainer):
         )
         self.add_widget(front_icon)
 
-        self._label = AYLabel(criterion_text(criterion, compact=bool(icon)))
-        self._label.setAttribute(
-            Qt.WidgetAttribute.WA_TransparentForMouseEvents
-        )
-        self.add_widget(self._label)
+        options = options or {}
+        if any(
+            options.get(value) and options[value].color
+            for value in criterion.values
+        ):
+            self._add_pill_values(criterion, options, compact=bool(icon))
+        else:
+            self._label = AYLabel(
+                criterion_text(criterion, compact=bool(icon))
+            )
+            self._label.setAttribute(
+                Qt.WidgetAttribute.WA_TransparentForMouseEvents
+            )
+            self.add_widget(self._label)
 
         self._close_btn = AYButton(
             icon="close",
@@ -1662,6 +1841,40 @@ class _CriterionBadge(AYContainer):
             lambda: self.remove_requested.emit(self._criterion)
         )
         self.add_widget(self._close_btn)
+
+    def _add_pill_values(
+        self,
+        criterion: FilterCriterion,
+        options: dict[str, ValueOption],
+        compact: bool = False,
+    ) -> None:
+        """Show the label, then each value as a pill when it has a colour.
+
+        A compact badge leaves out the label, as its icon names the filter.
+        """
+        label_parts = [] if compact else [f"{criterion.attribute_label}:"]
+        if criterion.exclude:
+            label_parts.append("not")
+        widgets: list[QWidget] = (
+            [AYLabel(" ".join(label_parts))] if label_parts else []
+        )
+        for i, value in enumerate(criterion.values):
+            if i > 0:
+                widgets.append(AYLabel("or", dim=True))
+            option = options.get(value)
+            if option is not None and option.color:
+                widgets.append(AYValuePill(
+                    option.label,
+                    get_pill_colors(option.color, option.filled),
+                    option.icon,
+                ))
+            else:
+                widgets.append(AYLabel(criterion_text_value(value)))
+        for widget in widgets:
+            widget.setAttribute(
+                Qt.WidgetAttribute.WA_TransparentForMouseEvents
+            )
+            self.add_widget(widget)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -1915,6 +2128,12 @@ class AYFilterBar(AYContainer):
                 filter bar.
         """
         self._criteria = list(criteria)
+        filter_keys = {entry.key for entry in self._filters}
+        for criterion in self._criteria:
+            if criterion.key in filter_keys:
+                criterion.attribute_label = self._get_criterion_label(
+                    criterion.key
+                )
         self._editing_criterion = None
         self._rebuild_bar()
         self._on_criteria_changed()
@@ -1954,7 +2173,7 @@ class AYFilterBar(AYContainer):
 
     def set_column_filter_values(
         self,
-        values: dict[str, list[str]],
+        values: dict[str, list[str | ValueOption]],
     ) -> None:
         """Set project-wide values offered for regular column filters."""
         self._dropdown.set_column_values(values)
@@ -2067,6 +2286,7 @@ class AYFilterBar(AYContainer):
             return
 
         icons = {entry.key: entry.icon for entry in self._filters}
+        options_by_key = self._dropdown.get_value_options()
         for i, criterion in enumerate(self._criteria):
             if i > 0 and not self._compact:
                 sep = AYLabel("and", dim=True)
@@ -2079,6 +2299,7 @@ class AYFilterBar(AYContainer):
             badge = _CriterionBadge(
                 criterion,
                 icon=icons.get(criterion.key) if self._compact else None,
+                options=options_by_key.get(criterion.key),
             )
             badge.edit_requested.connect(self._on_badge_edit)
             badge.remove_requested.connect(self._on_badge_remove)
@@ -2110,8 +2331,10 @@ class AYFilterBar(AYContainer):
             (item for item in self._filters if item.key == key),
             None,
         )
-        if entry is None or entry.entity == "Other":
-            return entry.label if entry is not None else key
+        if entry is None:
+            return key
+        if entry.entity == "Other" or entry.label.startswith(entry.entity):
+            return entry.label
         return f"{entry.entity} {entry.label}"
 
     def _toggle_flag(self, key: str) -> None:
