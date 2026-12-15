@@ -78,6 +78,8 @@ class ScrollMessageBox(QtWidgets.QDialog):
 
         message_len = 0
         content_layout = QtWidgets.QVBoxLayout(content_widget)
+        content_layout.setContentsMargins(9, 9, 9, 9)
+        content_layout.setSpacing(6)
         for message in messages:
             label_widget = QtWidgets.QLabel(message, content_widget)
             content_layout.addWidget(label_widget)
@@ -95,13 +97,16 @@ class ScrollMessageBox(QtWidgets.QDialog):
         btn_box.accepted.connect(self.accept)
 
         if cancelable:
-            btn_box.reject.connect(self.reject)
+            btn_box.rejected.connect(self.reject)
 
         btn = QtWidgets.QPushButton("Copy to clipboard")
         btn.clicked.connect(self._on_copy_click)
         btn_box.addButton(btn, QtWidgets.QDialogButtonBox.NoRole)
 
         main_layout = QtWidgets.QGridLayout(self)
+        main_layout.setContentsMargins(11, 11, 11, 11)
+        main_layout.setHorizontalSpacing(6)
+        main_layout.setVerticalSpacing(6)
         main_layout.addWidget(wrapped_icon, 0, 0,
             alignment=QtCore.Qt.AlignmentFlag.AlignTop,
         )

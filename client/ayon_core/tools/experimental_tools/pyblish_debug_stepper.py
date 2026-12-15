@@ -173,6 +173,8 @@ class DebugUI(QtWidgets.QDialog):
         )
 
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(11, 11, 11, 11)
+        layout.setSpacing(6)
         text_edit = QtWidgets.QTextEdit()
         text_edit.setFixedHeight(65)
         font = QtGui.QFont("NONEXISTENTFONT")

@@ -1,4 +1,4 @@
-from .exceptions import MissingMethodsError
+from .exceptions import MissingMethodsError, WorkfileError
 from .workfiles import (
     IWorkfileHost,
     WorkfileInfo,
@@ -34,6 +34,7 @@ from .interfaces import (
 
 __all__ = (
     "MissingMethodsError",
+    "WorkfileError",
 
     "IWorkfileHost",
     "WorkfileInfo",

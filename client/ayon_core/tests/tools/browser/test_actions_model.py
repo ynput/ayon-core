@@ -176,6 +176,7 @@ def test_loader_actions_with_same_group_label_share_a_submenu():
             order=idx,
             data={"loader": idx},
             options=None,
+            alternative_launch_items=[],
         )
         for idx in range(2)
     ]
