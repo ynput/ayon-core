@@ -30,6 +30,7 @@ def _loader(name: str, label: str, order: int) -> type:
             "label": label,
             "order": order,
             "icon": None,
+            "is_multiple_contexts_compatible": False,
             "get_options": classmethod(lambda cls, contexts: []),
         },
     )
@@ -190,8 +191,9 @@ def server(monkeypatch):
     """Serve three shots with a version and an 'exr' representation each.
 
     Like a server, entities come in its own order, here sorted by id, not
-    in the order they are asked for.
+    in the order they are asked for. Yields the names of the called getters.
     """
+    calls = []
     entities = []
     for idx in (1, 2, 3):
         entities.extend([
@@ -214,11 +216,20 @@ def server(monkeypatch):
         ])
     entities.sort(key=lambda entity: entity["id"])
 
-    def _getter(filter_arg):
-        def _get_entities(project_name, **kwargs):
-            entity_ids = kwargs[filter_arg]
+    def _getter(getter_name, filter_arg):
+        def _get_entities(project_name, fields=None, **kwargs):
+            calls.append(getter_name)
+            key, entity_ids = next(
+                (key, value)
+                for key, value in kwargs.items()
+                if value is not None
+            )
+            # Filter by own ids, or by parent ids like 'version_ids'
+            key = "id" if key == filter_arg else f"{key[:-4]}Id"
             return [
-                entity for entity in entities if entity["id"] in entity_ids
+                entity
+                for entity in entities
+                if entity.get(key) in entity_ids
             ]
         return _get_entities
 
@@ -231,25 +242,56 @@ def server(monkeypatch):
         ("get_versions", "version_ids"),
         ("get_representations", "representation_ids"),
     ):
-        monkeypatch.setattr(ayon_api, getter_name, _getter(filter_arg))
+        monkeypatch.setattr(
+            ayon_api, getter_name, _getter(getter_name, filter_arg)
+        )
+    monkeypatch.setattr(
+        ayon_api, "get_representations_hierarchy", lambda *args, **kw: {}
+    )
+    return calls
 
 
-def _trigger_loader(
-    model, monkeypatch, loader, data, selected_ids, selected_entity_type
-):
+def _get_menu_item(
+    model, monkeypatch, loader, selected_ids, selected_entity_type
+) -> ActionItem:
+    """Context menu item of a loader for the selection."""
+    monkeypatch.setattr(
+        model._loader_actions, "get_action_items", lambda selection: []
+    )
     monkeypatch.setattr(
         model, "_get_loader_by_identifier", lambda *args: loader
     )
+    items = model.get_action_items(
+        "demo",
+        selected_ids,
+        selected_entity_type,
+        LoadersGrouping.UNGROUPED,
+    )
+    return next(
+        item for item in items if item.data["loader"] == loader.__name__
+    )
+
+
+def _trigger(model, item, selected_ids, selected_entity_type):
     model.trigger_action_item(
         identifier=LOADER_PLUGIN_ID,
         project_name="demo",
         selected_ids=selected_ids,
         selected_entity_type=selected_entity_type,
-        data=data,
+        data=item.data,
         options={},
         form_values={},
         alternative_identifier=None,
     )
+
+
+def _open_menu_and_trigger(
+    model, monkeypatch, loader, selected_ids, selected_entity_type
+):
+    item = _get_menu_item(
+        model, monkeypatch, loader, selected_ids, selected_entity_type
+    )
+    _trigger(model, item, selected_ids, selected_entity_type)
 
 
 @pytest.mark.parametrize(
@@ -279,19 +321,9 @@ def test_repre_loader_runs_in_selection_order(
             context["representation"]["id"]
         ),
     )
-    data = {
-        "loader": "ImageLoader",
-        "entity_type": "representation",
-        "entity_ids": ["repre1", "repre2", "repre3"],
-    }
 
-    _trigger_loader(
-        model,
-        monkeypatch,
-        _ImageLoader,
-        data,
-        selected_ids,
-        selected_entity_type,
+    _open_menu_and_trigger(
+        model, monkeypatch, _ImageLoader, selected_ids, selected_entity_type
     )
 
     assert loaded == expected
@@ -306,21 +338,36 @@ def test_version_loader_runs_in_selection_order(server, model, monkeypatch):
             context["version"]["id"]
         ),
     )
-    loader = type(
-        "VersionLoader", (), {"is_multiple_contexts_compatible": False}
-    )
     selected_ids = ["version3", "version1", "version2"]
-    data = {
-        "loader": "VersionLoader",
-        "entity_type": "version",
-        "entity_ids": sorted(selected_ids),
-    }
 
-    _trigger_loader(
-        model, monkeypatch, loader, data, selected_ids, "version"
+    _open_menu_and_trigger(
+        model, monkeypatch, _ProductLoader, selected_ids, "version"
     )
 
     assert loaded == selected_ids
+
+
+@pytest.mark.parametrize(
+    "loader, selected_entity_type, selected_ids",
+    [
+        (_ImageLoader, "version", ["version3", "version1"]),
+        (_ImageLoader, "representation", ["repre3", "repre1"]),
+        (_ProductLoader, "version", ["version3", "version1"]),
+    ],
+)
+def test_loader_uses_the_entities_of_the_menu(
+    server, model, monkeypatch, loader, selected_entity_type, selected_ids
+):
+    for func_name in ("load_with_repre_context", "load_with_product_context"):
+        monkeypatch.setattr(actions_module, func_name, Mock())
+    item = _get_menu_item(
+        model, monkeypatch, loader, selected_ids, selected_entity_type
+    )
+    server.clear()
+
+    _trigger(model, item, selected_ids, selected_entity_type)
+
+    assert server == []
 
 
 def test_loader_action_gets_the_selection_in_order(
