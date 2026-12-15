@@ -3004,6 +3004,21 @@ class PlaceholderLoadMixin(object):
             hidden_items_count=hidden_items_count,
         )
 
+    def _get_folder_path_completions(self, placeholder_data):
+        """Return sorted folder paths available for current builder type."""
+        try:
+            folders = self._get_load_folder_entities(
+                dict(placeholder_data, folder_path="")
+            )
+        except Exception:
+            self.log.debug(
+                "Failed to collect folder path completions.", exc_info=True
+            )
+            return []
+        return sorted({
+            folder["path"] for folder in folders if folder.get("path")
+        })
+
     def get_load_placeholder_completions(self, placeholder_data):
         """Representation and product names available for load options.
 
@@ -3019,6 +3034,10 @@ class PlaceholderLoadMixin(object):
 
         """
         output = {}
+        folder_paths = self._get_folder_path_completions(placeholder_data)
+        if folder_paths:
+            output["folder_path"] = folder_paths
+
         product_base_type = _get_product_base_type(placeholder_data)
         if not product_base_type:
             return output

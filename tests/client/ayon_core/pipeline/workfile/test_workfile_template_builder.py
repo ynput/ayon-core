@@ -357,6 +357,7 @@ class TestLoadPlaceholderCompletions:
                 product_name="nothing-matches",
             )
         )
+        assert completions["folder_path"] == ["/assets/bob", "/assets/jim"]
         assert completions["representation"] == ["abc", "ma", "usd"]
         assert completions["product_name"] == ["modelMain", "modelProxy"]
 
@@ -364,13 +365,51 @@ class TestLoadPlaceholderCompletions:
         completions = load_plugin.get_placeholder_completions(
             dict(LOAD_OPTIONS, product_base_type=None)
         )
-        assert completions == {}
+        assert completions == {"folder_path": ["/assets/bob", "/assets/jim"]}
 
     def test_no_completions_for_unfiltered_all_folders(self, load_plugin):
         completions = load_plugin.get_load_placeholder_completions(
             dict(LOAD_OPTIONS, folder_path="")
         )
-        assert completions == {}
+        assert completions == {"folder_path": ["/assets/bob", "/assets/jim"]}
+
+    def test_folder_path_completions_follow_builder_type(
+        self, load_plugin, monkeypatch
+    ):
+        monkeypatch.setattr(
+            wtb,
+            "get_folder_links",
+            lambda *a, **kw: [{"entityId": "f2", "entityType": "folder"}],
+        )
+        monkeypatch.setattr(
+            wtb,
+            "get_folders",
+            lambda project_name, folder_ids=None, **kw: [
+                f
+                for f in FOLDER_ENTITIES
+                if folder_ids is None or f["id"] in folder_ids
+            ],
+        )
+
+        ctx = load_plugin.get_placeholder_completions({
+            "builder_type": "context_folder",
+            "product_base_type": "model",
+        })
+        assert ctx["folder_path"] == ["/assets/bob"]
+
+        linked = load_plugin.get_placeholder_completions({
+            "builder_type": "linked_folders",
+            "link_type": "generative",
+            "product_base_type": "model",
+        })
+        assert linked["folder_path"] == ["/assets/jim"]
+
+        partial = load_plugin.get_placeholder_completions({
+            "builder_type": "all_folders",
+            "folder_path": "/assets/j",
+            "product_base_type": "model",
+        })
+        assert partial["folder_path"] == ["/assets/bob", "/assets/jim"]
 
 
 class TestCreatePlaceholderPreview:
