@@ -152,12 +152,23 @@ class PluginLoadReportModel(QtGui.QStandardItemModel):
         return cls._blocking_icon
 
 
-class DetailWidget(QtWidgets.QTextEdit):
-    def __init__(self, text: str, *args, **kwargs):
+class PluginLoadDetailWidget(QtWidgets.QTextEdit):
+    def __init__(self, filepath: str, traceback_txt: str, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
         self.setReadOnly(True)
-        self.setHtml(text)
+        # 'insertText' is literal: no html parsing, nothing to escape
+        bold = QtGui.QTextCharFormat()
+        bold.setFontWeight(QtGui.QFont.Bold)
+        regular = QtGui.QTextCharFormat()
+        mono = QtGui.QTextCharFormat()
+        mono.setFontFixedPitch(True)
+        mono.setFontFamilies(["Noto Sans Mono"])
+        cursor = QtGui.QTextCursor(self.document())
+        cursor.insertText("Filepath:\n", bold)
+        cursor.insertText(f"{filepath}\n\n", regular)
+        cursor.insertText("Traceback:\n", bold)
+        cursor.insertText(traceback_txt.rstrip("\n"), mono)
         self.setTextInteractionFlags(QtCore.Qt.TextBrowserInteraction)
         self.setWordWrapMode(
             QtGui.QTextOption.WrapAtWordBoundaryOrAnywhere
@@ -236,14 +247,9 @@ class PluginLoadReportWidget(QtWidgets.QWidget):
         if filepath in self._widgets_by_filepath:
             return
 
-        traceback_txt = index.data(TRACEBACK_ROLE).replace("\n", "<br/>")
-        detail_text = (
-            "<b>Filepath:</b><br/>"
-            f"{filepath}<br/><br/>"
-            "<b>Traceback:</b><br/>"
-            f"{traceback_txt}"
+        widget = PluginLoadDetailWidget(
+            filepath, index.data(TRACEBACK_ROLE), self
         )
-        widget = DetailWidget(detail_text, self)
         self._view.setIndexWidget(index, widget)
         self._widgets_by_filepath[filepath] = (widget, index)
 
