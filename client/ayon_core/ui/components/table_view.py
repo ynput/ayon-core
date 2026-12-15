@@ -14,19 +14,16 @@ from qtpy.QtCore import (
     QItemSelection,
     QModelIndex,
     QRect,
-    QRectF,
     Qt,
     Signal,
 )
 from qtpy.QtGui import (
-    QBrush,
     QColor,
     QCursor,
     QIcon,
     QPainter,
     QPaintEvent,
     QPalette,
-    QPen,
 )
 from qtpy.QtWidgets import (
     QHeaderView,
@@ -41,8 +38,10 @@ from qtpy.QtWidgets import (
 from ayon_core.lib import Logger
 
 from ..drawers._utils import enum_to_str
+from ..drawers.tree_view import fill_cell_grid
 from ..style_types import StyleData, get_ayon_style
 from ..variants import AYTableViewVariants
+from .header_view import is_last_visible_section
 from .scroll_area import AYScrollBar
 from .style_mixin import StyleMixin
 from .table_model import PaginatedTableModel
@@ -124,18 +123,20 @@ class AYTableHeader(StyleMixin, QHeaderView):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setClipRect(rect)
 
-        # Draw cell background and the column separator on its right edge
+        # Draw cell background and the column separator on its right edge,
+        #   the last column has no column to separate from
         painter.fillRect(
             rect, QColor(tbl_style.get("header-background-color", "#272d35"))
         )
-        border_width = int(tbl_style.get("header-border-width", 1))
-        painter.fillRect(
-            rect.right() + 1 - border_width,
-            rect.top(),
-            border_width,
-            rect.height(),
-            QColor(tbl_style.get("header-border-color", "#41474d")),
-        )
+        if not is_last_visible_section(self, logical_index):
+            border_width = int(tbl_style.get("header-border-width", 1))
+            painter.fillRect(
+                rect.right() + 1 - border_width,
+                rect.top(),
+                border_width,
+                rect.height(),
+                QColor(tbl_style.get("header-border-color", "#41474d")),
+            )
 
         # Label text
         padding = tbl_style.get("header-padding", [4, 8])
@@ -1264,7 +1265,7 @@ class TableItemDelegate(StyleMixin, QtWidgets.QStyledItemDelegate):
             self._styles_cache = self._style_model.get_styles(
                 "AYTableView",
                 self._variant_str,
-                ["base", "hover", "selected", "selected-hover", "current"],
+                ["base", "hover", "selected", "selected-hover"],
             )
         return self._styles_cache
 
@@ -1504,47 +1505,9 @@ class TableItemDelegate(StyleMixin, QtWidgets.QStyledItemDelegate):
                 )
             )
 
-        view = self.parent()
-        current_style = styles["current"]
-        is_current = (
-            is_selected
-            and isinstance(view, QtWidgets.QAbstractItemView)
-            and view.currentIndex() == index
-        )
-        if is_current:
-            bg_color = QColor(current_style["background-color"])
-
-        painter.setBrush(QBrush(bg_color))
-
-        show_grid = getattr(view, "_show_grid", True)
-        pen_width = base_style.get("border-width", 0) if show_grid else 0
-        if pen_width > 0:
-            pen_color = QColor(base_style.get("border-color", "#000000"))
-            pen = QPen(pen_color)
-            pen.setWidth(pen_width)
-            painter.setPen(pen)
-        else:
-            painter.setPen(Qt.PenStyle.NoPen)
-        column = index.column()
-        if not show_grid:
-            painter.fillRect(opt.rect, bg_color)
-        elif column == 1:
-            painter.fillRect(opt.rect, bg_color)
-            painter.drawPolyline(
-                [
-                    opt.rect.topLeft(),
-                    opt.rect.topRight(),
-                    opt.rect.bottomRight(),
-                    opt.rect.bottomLeft(),
-                ]
-            )
-        else:
-            painter.drawRect(opt.rect)
-
-        if is_current:
-            painter.setPen(QPen(QColor(current_style["border-color"]), 1))
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawRect(QRectF(opt.rect).adjusted(0.5, 0.5, -0.5, -0.5))
+        painter.fillRect(opt.rect, bg_color)
+        if getattr(self.parent(), "_show_grid", True):
+            fill_cell_grid(painter, opt.rect, base_style)
 
         if has_widget:
             painter.restore()

@@ -410,9 +410,8 @@ class WorkfilesToolWindow(AYContainer):
 
     def _on_save_as_finished(self, event):
         if event["failed"]:
-            self._overlay_messages_widget.add_message(
-                "Failed to save workfile",
-                "error",
+            self._show_failed_message(
+                "Failed to save workfile", event["error_message"]
             )
         else:
             self._overlay_messages_widget.add_message(
@@ -421,9 +420,8 @@ class WorkfilesToolWindow(AYContainer):
 
     def _on_copy_representation_finished(self, event):
         if event["failed"]:
-            self._overlay_messages_widget.add_message(
-                "Failed to copy published workfile",
-                "error",
+            self._show_failed_message(
+                "Failed to copy published workfile", event["error_message"]
             )
         else:
             self._overlay_messages_widget.add_message(
@@ -432,12 +430,17 @@ class WorkfilesToolWindow(AYContainer):
 
     def _on_open_finished(self, event):
         if event["failed"]:
-            self._overlay_messages_widget.add_message(
-                "Failed to open workfile",
-                "error",
+            self._show_failed_message(
+                "Failed to open workfile", event["error_message"]
             )
         else:
             self.close()
+
+    def _show_failed_message(self, title, error_message):
+        if not error_message:
+            self._overlay_messages_widget.add_message(title, "error")
+            return
+        QtWidgets.QMessageBox.warning(self, title, error_message)
 
     def _on_workfile_action_finished(self, event):
         if event["crashed"]:

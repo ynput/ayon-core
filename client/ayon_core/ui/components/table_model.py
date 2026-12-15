@@ -133,6 +133,7 @@ class ValueOption:
         color: Colour of the value, shown as a pill, if any.
         filled: Fill the pill with ``color`` (a status) instead of
             tinting it (a tag).
+        short_label: Label of the pill when ``label`` does not fit.
     """
 
     value: str
@@ -140,6 +141,7 @@ class ValueOption:
     icon: str | None = None
     color: str | None = None
     filled: bool = False
+    short_label: str | None = None
 
     @classmethod
     def from_value(
