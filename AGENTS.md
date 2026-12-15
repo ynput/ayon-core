@@ -30,7 +30,7 @@ Use `./tools/manage.sh` for all common tasks:
 
 ## Testing
 
-- Tests live in `tests/` (not `client/ayon_core/tests/` despite the pyproject.toml `testpaths` setting — the actual path is `tests/` at repo root).
+- Tests live in `tests/` at repo root, mirroring the `client/` layout (e.g. `tests/client/ayon_core/lib/`).
 - `conftest.py` adds `client/` to `sys.path` so `ayon_core` is importable.
 - Run a single test: `./tools/manage.sh run pytest <path> -v`
 - Markers: `unit`, `integration`, `api`, `cli`, `slow`, `server`

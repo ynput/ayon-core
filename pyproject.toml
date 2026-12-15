@@ -75,7 +75,6 @@ log_cli = true
 log_cli_level = "INFO"
 addopts = "-ra -q -m 'not optional'"
 testpaths = [
-    "client/ayon_core/tests",
     "tests",
 ]
 pythonpath = [
