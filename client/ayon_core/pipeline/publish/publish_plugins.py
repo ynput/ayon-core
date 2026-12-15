@@ -362,6 +362,9 @@ class OptionalPyblishPluginMixin(AYONPyblishPluginMixin):
         active = attr_values.get("active")
         if active is None:
             active = getattr(self, "active", True)
+        if not active:
+            label = getattr(self, "label", None) or self.__class__.__name__
+            self.log.debug(f"Skipped: \"{label}\" is disabled.")
         return active
 
 

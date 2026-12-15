@@ -499,6 +499,7 @@ class CreateModel:
         )
         # State flags to prevent executing method which is already in progress
         self._creator_items = None
+        # Values did change since last reset or save
         self._has_unsaved_changes = False
 
     @property
@@ -554,8 +555,7 @@ class CreateModel:
         self._creator_items = None
 
         self._reset_instances()
-
-        self._has_unsaved_changes = False
+        self._set_has_unsaved_changes(False)
         self._emit_event("create.model.reset")
 
         self._create_context.add_instances_added_callback(
@@ -836,7 +836,9 @@ class CreateModel:
         """Values changed since last reset or save.
 
         Values filled with defaults during collection are not counted,
-            they are saved with the next save anyway.
+            they are saved with the next save anyway. Event
+            'create.model.unsaved.changes.changed' is emitted when
+            the state changes.
         """
         return self._has_unsaved_changes
 
@@ -864,7 +866,7 @@ class CreateModel:
 
         try:
             self._create_context.save_changes()
-            self._has_unsaved_changes = False
+            self._set_has_unsaved_changes(False)
             if show_message:
                 self._controller.emit_card_message("Saved changes..")
             return True
@@ -1114,6 +1116,19 @@ class CreateModel:
     ):
         self._controller.emit_event(topic, data, CREATE_EVENT_SOURCE)
 
+    def _set_has_unsaved_changes(self, has_changes: bool) -> None:
+        # Changes can't be saved if host is not valid
+        if not self._create_context.host_is_valid:
+            has_changes = False
+
+        if has_changes is self._has_unsaved_changes:
+            return
+        self._has_unsaved_changes = has_changes
+        self._emit_event(
+            "create.model.unsaved.changes.changed",
+            {"has_unsaved_changes": has_changes},
+        )
+
     def _get_current_project_settings(self) -> Dict[str, Any]:
         """Current project settings.
 
@@ -1301,8 +1316,7 @@ class CreateModel:
         )
 
     def _cc_value_changed(self, event):
-        self._has_unsaved_changes = True
-        self._emit_event("create.model.value.changed")
+        self._set_has_unsaved_changes(True)
         if event.source == CREATE_EVENT_SOURCE:
             return
 

@@ -13,7 +13,6 @@ from ayon_api.graphql_queries import projects_graphql_query
 from ayon_core.style import get_default_entity_icon_color
 from ayon_core.lib.icon_definitions import (
     MaterialSymbolsIcon,
-    AwesomeFontIcon,
     get_icon_def_from_data,
 )
 from ayon_core.lib import (
@@ -191,7 +190,7 @@ class ProjectItem:
     name: str
     active: bool
     is_library: bool
-    icon: AwesomeFontIcon
+    icon: MaterialSymbolsIcon
     is_pinned: bool = False
 
     @classmethod
@@ -205,8 +204,8 @@ class ProjectItem:
             ProjectItem: Project item.
 
         """
-        icon = AwesomeFontIcon(
-            "fa.book" if project_entity["library"] else "fa.map",
+        icon = MaterialSymbolsIcon(
+            "local_library" if project_entity["library"] else "map",
             color=get_default_entity_icon_color(),
         )
         return cls(

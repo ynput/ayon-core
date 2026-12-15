@@ -219,7 +219,7 @@ class BrowserController(AbstractBrowserController):
     def get_action_items(
         self,
         project_name: str,
-        entity_ids: set[str],
+        entity_ids: list[str],
         entity_type: str,
         loaders_grouping: LoadersGrouping,
     ) -> list[ActionItem]:
@@ -241,7 +241,7 @@ class BrowserController(AbstractBrowserController):
         self,
         identifier: str,
         project_name: str,
-        selected_ids: set[str],
+        selected_ids: list[str],
         selected_entity_type: str,
         data: dict[str, Any] | None,
         options: dict[str, Any],

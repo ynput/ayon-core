@@ -6,6 +6,7 @@ import os
 
 from qtpy import QtWidgets
 
+from ayon_core import style
 from ayon_core.tools.attribute_defs.files_widget import FilesWidget
 
 FILENAMES = [
@@ -167,3 +168,39 @@ def test_files_view_grows_up_to_max_rows(qtbot, tmp_path):
 
     assert heights[0] < heights[1]
     assert heights[1] == heights[2]
+
+
+def test_files_view_is_empty_without_files(qtbot, tmp_path):
+    """Stylesheet hides border of empty view under the dashed drop outline."""
+    path = tmp_path / "review.mov"
+    path.write_text("")
+    widget = _create_widget(qtbot, [".mov"])
+    view = widget._files_view
+    assert view.property("empty") is True
+
+    widget.set_value([str(path)], False)
+    assert view.property("empty") is False
+
+    widget.set_value([], False)
+    assert view.property("empty") is True
+
+
+def test_styled_files_view_fits_max_rows(qtbot, tmp_path):
+    """Border and padding of the view do not hide rows behind a scrollbar."""
+    paths = []
+    for name in ("alpha", "bravo", "charlie", "delta"):
+        path = tmp_path / f"{name}.mov"
+        path.write_text("")
+        paths.append(str(path))
+
+    widget = _create_widget(qtbot, [".mov"])
+    widget.setStyleSheet(style.load_stylesheet())
+    view = widget._files_view
+    assert len(paths) == view.max_visible_rows
+
+    widget.set_value(paths, False)
+    _show_widget(qtbot, widget, 360)
+    widget.resize(360, widget.sizeHint().height())
+    qtbot.wait(10)
+    assert view.frameWidth() > 0
+    assert view.verticalScrollBar().maximum() == 0

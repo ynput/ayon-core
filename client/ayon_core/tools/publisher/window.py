@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import re
 import json
 import time
 import collections
@@ -31,7 +30,7 @@ from ayon_core.ui.components import (
 )
 from ayon_core.ui.style_types import get_ayon_style
 
-from .constants import ResetKeySequence
+from .constants import ResetKeySequence, PUBLISHER_STYLE_PATH
 from .publish_report_viewer import PublishReportViewerWidget
 from .abstract import CardMessageTypes, AbstractPublisherFrontend
 from .control_qt import QtPublisherController
@@ -58,27 +57,6 @@ if typing.TYPE_CHECKING:
     from ayon_core.tools.common_models import TaskTypeItem
 
     from .widgets.typing import TabIdentifier
-
-
-def _get_stylesheet() -> str:
-    """AYON stylesheet without background of plain widgets.
-
-    AY containers paint backgrounds of the window and its panels. Plain
-    wrapper widgets would cover them with the stylesheet background.
-    Dialogs opened from the publisher still need it.
-    """
-    stylesheet = style.load_stylesheet()
-    bg_color = style.get_colors_data()["bg"]
-    stylesheet, count = re.subn(
-        r"^(QWidget \{[^}]*?background:)[^;]+;",
-        r"\1 transparent;",
-        stylesheet,
-        count=1,
-        flags=re.MULTILINE,
-    )
-    if not count:
-        return stylesheet
-    return stylesheet + f"\nQDialog {{background: {bg_color};}}\n"
 
 
 class _LoadingOverlay(QtWidgets.QWidget):
@@ -385,6 +363,10 @@ class PublisherWindow(QtWidgets.QDialog):
             "create.model.reset", self._on_create_model_reset
         )
         controller.register_event_callback(
+            "create.model.unsaved.changes.changed",
+            self._update_save_btn_state
+        )
+        controller.register_event_callback(
             "create.context.added.instance",
             self._event_callback_validate_instances
         )
@@ -423,9 +405,6 @@ class PublisherWindow(QtWidgets.QDialog):
         )
         controller.register_event_callback(
             "publish.process.instance.changed", self._on_publish_progress
-        )
-        controller.register_event_callback(
-            "create.model.value.changed", self._on_create_value_changed
         )
         controller.register_event_callback(
             "show.card.message", self._on_overlay_message
@@ -604,11 +583,9 @@ class PublisherWindow(QtWidgets.QDialog):
         self._update_create_overlay_size()
 
     def closeEvent(self, event) -> None:
+        self._save_changes_on_close()
         self._window_is_visible = False
         self._uninstall_app_event_listener()
-        # TODO capture changes and ask user if wants to save changes on close
-        if not self._controller.host_context_has_changed():
-            self._save_changes(False)
         self._comment_input.setText("")  # clear comment
         self._reset_on_show = True
         self._controller.clear_thumbnail_temp_dir_path()
@@ -693,7 +670,7 @@ class PublisherWindow(QtWidgets.QDialog):
 
     def _on_first_show(self):
         self.resize(self.default_width, self.default_height)
-        self.setStyleSheet(_get_stylesheet())
+        self.setStyleSheet(style.load_tool_stylesheet(PUBLISHER_STYLE_PATH))
         center_window(self)
         self._reset_on_show = self._reset_on_first_show
         if self._reset_on_show:
@@ -768,6 +745,43 @@ class PublisherWindow(QtWidgets.QDialog):
         )
         return result == QtWidgets.QMessageBox.Save
 
+    def _save_changes_on_close(self) -> None:
+        """Ask user if unsaved changes should be saved on window close.
+
+        Window is closed in any case, changes are saved only if user
+            confirms it. Changes are not saved when host context did change
+            since last reset, to avoid storing them to a different workfile.
+
+        """
+        if (
+            not self.isVisible()
+            or self._controller.host_context_has_changed()
+            or not self._controller.has_unsaved_changes()
+        ):
+            return
+
+        # Changes can't be made in Create tab during publishing, keep them
+        #   and don't bother user with a dialog
+        if self._controller.publish_has_started():
+            self._save_changes(False)
+            return
+
+        dialog = QtWidgets.QMessageBox(
+            QtWidgets.QMessageBox.Question,
+            "Unsaved changes",
+            (
+                "There are unsaved changes in Publisher.\n\n"
+                "Do you want to save them before closing?"
+            ),
+            QtWidgets.QMessageBox.Save | QtWidgets.QMessageBox.Discard,
+            self
+        )
+        dialog.setDefaultButton(QtWidgets.QMessageBox.Save)
+        # Closing the dialog does not save changes
+        dialog.setEscapeButton(QtWidgets.QMessageBox.Discard)
+        if dialog.exec_() == QtWidgets.QMessageBox.Save:
+            self._save_changes(False)
+
     def _save_changes(self, explicit_save: bool) -> bool:
         """Save changes of Creation part.
 
@@ -788,9 +802,7 @@ class PublisherWindow(QtWidgets.QDialog):
         """
         if not self._checks_before_save(explicit_save):
             return False
-        result = self._controller.save_changes()
-        self._update_save_btn_state()
-        return result
+        return self._controller.save_changes()
 
     def reset(self, force: bool = False) -> None:
         try:
@@ -1062,9 +1074,6 @@ class PublisherWindow(QtWidgets.QDialog):
     def _on_save_clicked(self) -> None:
         self._save_changes(True)
 
-    def _on_create_value_changed(self) -> None:
-        self._update_save_btn_state()
-
     def _update_save_btn_state(self) -> None:
         self._save_btn.setEnabled(
             not self._blocked_by_crashed_paths
@@ -1146,12 +1155,7 @@ class PublisherWindow(QtWidgets.QDialog):
             not self._blocked_by_crashed_paths
             and self._create_context_valid
         )
-        save_enabled = (
-            not self._blocked_by_crashed_paths
-            and self._controller.has_unsaved_changes()
-        )
-
-        self._save_btn.setEnabled(save_enabled)
+        self._update_save_btn_state()
         self._reset_btn.setEnabled(True)
         self._validate_btn.setEnabled(enabled)
         self._set_publish_btn_enabled(enabled)

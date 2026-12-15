@@ -64,8 +64,8 @@ class PublisherController(
         "create.context.added.instance" - Create instance added to context.
         "create.context.value.changed" - Create instance or context value
             changed.
-        "create.model.value.changed" - Any value changed, including changes
-            made by the publisher itself.
+        "create.model.unsaved.changes.changed" - Values changed since last
+            reset or save, or changes were saved.
         "create.context.pre.create.attrs.changed" - Pre create attributes
             changed.
         "create.context.create.attrs.changed" - Create attributes changed.
