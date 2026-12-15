@@ -6,7 +6,6 @@ import shutil
 
 from qtpy import QtWidgets, QtCore, QtGui
 
-from ayon_core.style import get_objected_colors
 from ayon_core.tools.publisher.abstract import AbstractPublisherFrontend
 from ayon_core.ui.components import (
     AYButton,
@@ -28,15 +27,14 @@ from .product_attributes import (
 class SettingsOutlineWidget(QtWidgets.QWidget):
     """Dimmed list of settings sections, a click scrolls to the section.
 
-    Each entry shows a summary of the section: a dot before the title when
-    settings were changed from defaults, a ring when values differ between
-    selected items and a badge with state of optional plugins after it.
+    Entries show state of optional plugins after the title and the tooltip
+    tells how many settings were changed from defaults or differ between
+    the selected items.
     """
     entry_clicked = QtCore.Signal(int)
 
     entry_height = 24
-    marker_size = 6
-    text_offset = 20
+    text_offset = 12
 
     def __init__(self, parent: QtWidgets.QWidget) -> None:
         super().__init__(parent)
@@ -60,9 +58,6 @@ class SettingsOutlineWidget(QtWidgets.QWidget):
         self._rail_color = QtGui.QColor(
             palette["--md-sys-color-surface-container-high-dark"]
         )
-        self._changed_color = get_objected_colors(
-            "font-overridden"
-        ).get_qcolor()
         self._entries: list[AttrsSectionInfo] = []
         self._current_idx = -1
         self._hover_idx = -1
@@ -166,7 +161,6 @@ class SettingsOutlineWidget(QtWidgets.QWidget):
         height = len(self._entries) * self.entry_height
         painter.fillRect(QtCore.QRect(0, 0, 1, height), self._rail_color)
         metrics = self.fontMetrics()
-        size = self.marker_size
         for idx, entry in enumerate(self._entries):
             rect = QtCore.QRect(
                 0, idx * self.entry_height, self.width(), self.entry_height
@@ -195,22 +189,6 @@ class SettingsOutlineWidget(QtWidgets.QWidget):
                     badge,
                 )
                 right -= badge_width + 8
-
-            # Changed values fill the marker, differing values ring it
-            center = QtCore.QPointF(
-                self.text_offset / 2 + 1, rect.center().y() + 1
-            )
-            if entry.differs:
-                painter.setPen(QtGui.QPen(self._hover_color, 1.2))
-                painter.setBrush(QtCore.Qt.NoBrush)
-                painter.drawEllipse(center, size / 2 + 1, size / 2 + 1)
-            if entry.changed:
-                radius = size / 2
-                if entry.differs:
-                    radius -= 1.5
-                painter.setPen(QtCore.Qt.NoPen)
-                painter.setBrush(self._changed_color)
-                painter.drawEllipse(center, radius, radius)
 
             if entry.enabled is False:
                 color = QtGui.QColor(color)
