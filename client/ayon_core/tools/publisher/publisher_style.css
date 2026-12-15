@@ -272,7 +272,7 @@ QComboBox QAbstractItemView::item:selected:hover {
 QComboBox::drop-down {
     subcontrol-origin: padding;
     subcontrol-position: center right;
-    width: 26px;
+    width: 15px;
     border-style: none;
     border-left-style: solid;
     border-left-color: {color:border};
@@ -698,8 +698,6 @@ HintedLineEditButton {
     border-top-left-radius: 0px;
     padding: 0px;
     qproperty-iconSize: 11px 11px;
-    min-width: 27px;
-    max-width: 27px;
 }
 
 #InfoText {
@@ -1023,4 +1021,8 @@ SupportLabel {
 }
 #PublishOptionsWidget #FolderPathInputButton {
     qproperty-iconSize: 14px 14px;
+}
+/* Same width as the folder picker button above it */
+#PublishOptionsWidget TasksCombobox::drop-down {
+    width: 26px;
 }
