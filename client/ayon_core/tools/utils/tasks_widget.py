@@ -6,7 +6,6 @@ from qtpy import QtWidgets, QtGui, QtCore
 
 from ayon_core.lib import Logger
 from ayon_core.lib.icon_definitions import (
-    AwesomeFontIcon,
     MaterialSymbolsIcon,
 )
 from ayon_core.style import (
@@ -132,8 +131,8 @@ class TasksQtModel(QtGui.QStandardItemModel):
         if self._invalid_selection_item is None:
             item = QtGui.QStandardItem("Select a folder")
             item.setFlags(QtCore.Qt.NoItemFlags)
-            icon = get_qt_icon(AwesomeFontIcon(
-                "fa.times",
+            icon = get_qt_icon(MaterialSymbolsIcon(
+                "folder_open",
                 color=get_disabled_entity_icon_color(),
             ))
             item.setData(icon, QtCore.Qt.DecorationRole)
@@ -143,8 +142,8 @@ class TasksQtModel(QtGui.QStandardItemModel):
     def _get_empty_task_item(self):
         if self._empty_tasks_item is None:
             item = QtGui.QStandardItem("No task")
-            icon = get_qt_icon(AwesomeFontIcon(
-                "fa.exclamation-circle",
+            icon = get_qt_icon(MaterialSymbolsIcon(
+                "indeterminate_check_box",
                 color=get_disabled_entity_icon_color(),
             ))
             item.setData(icon, QtCore.Qt.DecorationRole)
@@ -235,8 +234,8 @@ class TasksQtModel(QtGui.QStandardItemModel):
     @classmethod
     def _get_default_task_icon(cls):
         if cls._default_task_icon is None:
-            cls._default_task_icon = get_qt_icon(AwesomeFontIcon(
-                "fa.male",
+            cls._default_task_icon = get_qt_icon(MaterialSymbolsIcon(
+                "check_circle",
                 color=get_default_entity_icon_color()
             ))
         return cls._default_task_icon
