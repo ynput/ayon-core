@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import collections
+import contextlib
 import copy
+import functools
 import os
 import typing
 from typing import Any, Callable, Iterable, Union
@@ -44,6 +46,15 @@ if typing.TYPE_CHECKING:
     from ayon_core.host import AbstractHost
 
 
+def _operation(method):
+    """Run a public 'LoadContext' method as one load operation."""
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._operation_scope():
+            return method(self, *args, **kwargs)
+    return wrapper
+
+
 class LoadContext:
     """Context of logic related to loading.
 
@@ -59,6 +70,7 @@ class LoadContext:
         self.log: logging.Logger = Logger.get_logger(self.__class__.__name__)
         self._host: AbstractHost = host
         self._collection_shared_data: dict[str, Any] | None = None
+        self._operation_shared_data: dict[str, Any] | None = None
         self._plugins: dict[str, LoadPlugin] = {}
         self._plugins_discovered: bool = False
         self._project_settings: dict[str, Any] | None = None
@@ -166,6 +178,53 @@ class LoadContext:
             )
         return self._collection_shared_data
 
+    @property
+    def operation_shared_data(self) -> dict[str, Any]:
+        """Data shared between load plugins during one operation.
+
+        An operation is one call of 'load_representations',
+            'change_representations', 'update_containers',
+            'remove_containers' or 'switch_containers', with the calls
+            plugins make on the load context meanwhile, e.g. a layout that
+            loads its elements. Keep data items share here, e.g. a
+            CreateContext, instead of on the plugin. The data are cleared
+            when the operation finishes, so they can't get stale.
+
+        Raises:
+            UnavailableSharedData: When used outside of an operation.
+
+        Returns:
+            dict[str, Any]: Shared data.
+
+        """
+        if self._operation_shared_data is None:
+            raise UnavailableSharedData(
+                "Shared data are available only during a load operation."
+            )
+        return self._operation_shared_data
+
+    @contextlib.contextmanager
+    def _operation_scope(self):
+        """Scope of one operation, entered once also for nested calls.
+
+        The host's 'load_operation' wraps the operation, e.g. to make it
+            one undo step.
+        """
+        if self._operation_shared_data is not None:
+            yield
+            return
+
+        self._operation_shared_data = {}
+        try:
+            load_operation = getattr(self._host, "load_operation", None)
+            if load_operation is None:
+                yield
+            else:
+                with load_operation():
+                    yield
+        finally:
+            self._operation_shared_data = None
+
     def get_representation_contexts(
         self,
         representation_ids: Iterable[str],
@@ -196,6 +255,7 @@ class LoadContext:
             if context["representation"] is not None
         }
 
+    @_operation
     def load_representations(
         self,
         identifier: str,
@@ -266,6 +326,7 @@ class LoadContext:
         self.add_containers(result.containers)
         return result
 
+    @_operation
     def change_representations(
         self,
         items: Iterable[tuple[ContainerItem, RepresentationContext]],
@@ -316,6 +377,7 @@ class LoadContext:
             record, record.get("loader") or "", self.get_project_name()
         )
 
+    @_operation
     def update_containers(
         self,
         containers: Iterable[ContainerItem],
@@ -553,6 +615,7 @@ class LoadContext:
             output[index] = context
         return output
 
+    @_operation
     def remove_containers(
         self,
         containers: Iterable[ContainerItem],
@@ -660,6 +723,7 @@ class LoadContext:
             return True
         return plugin.can_switch_container(container)
 
+    @_operation
     def switch_containers(
         self,
         identifier: str,

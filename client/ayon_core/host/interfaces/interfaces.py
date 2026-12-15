@@ -1,3 +1,4 @@
+import contextlib
 from abc import abstractmethod
 
 from ayon_core.host.abstract import AbstractHost
@@ -37,6 +38,16 @@ class ILoadHost(AbstractHost):
                 'loader', 'representation' and 'project_name'.
         """
         return []
+
+    @contextlib.contextmanager
+    def load_operation(self):
+        """Scope of one load operation, e.g. loading a selection.
+
+        'LoadContext' enters it once per operation, around the batch calls
+            of all load plugins involved, e.g. to make the operation one
+            undo step or to pause viewport updates.
+        """
+        yield
 
     def ls(self):
         """Deprecated variant of 'get_containers'.

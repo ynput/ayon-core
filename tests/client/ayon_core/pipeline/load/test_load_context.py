@@ -833,3 +833,51 @@ def test_default_loader_action_loads_whole_selection(load_context_factory):
     assert result.success
     assert plugin.batches == [3]
     assert plugin.options == [{"count": 4}] * 3
+
+class OperationHost(FakeHost):
+    def __init__(self, records=None):
+        super().__init__(records)
+        self.operations = []
+
+    def load_operation(self):
+        import contextlib
+
+        @contextlib.contextmanager
+        def scope():
+            self.operations.append("enter")
+            yield
+            self.operations.append("exit")
+
+        return scope()
+
+
+class SharedDataPlugin(SceneLoadPlugin):
+    def load(self, item):
+        data = self.load_context.operation_shared_data
+        data["loads"] = data.get("loads", 0) + 1
+        return super().load(item)
+
+    def remove(self, container):
+        data = self.load_context.operation_shared_data
+        data.setdefault("removed", []).append(container.id)
+        super().remove(container)
+
+
+def test_operation_scope_wraps_nested_calls(load_context_factory):
+    host = OperationHost()
+    load_context = load_context_factory(
+        [SharedDataPlugin, OtherScenePlugin], host=host
+    )
+    old = load_context.load_representations(
+        "OtherScenePlugin", [make_context()]
+    ).containers[0]
+    assert host.operations == ["enter", "exit"]
+
+    # Switch loads, then removes through another plugin in the same scope
+    result = load_context.switch_containers(
+        "SharedDataPlugin", [(old, make_context())]
+    )
+    assert result.success, result.errors
+    assert host.operations == ["enter", "exit"] * 2
+    with pytest.raises(UnavailableSharedData):
+        load_context.operation_shared_data
