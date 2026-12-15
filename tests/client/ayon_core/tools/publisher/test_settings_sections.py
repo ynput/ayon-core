@@ -55,6 +55,7 @@ def _publish_defs():
     attr_def = BoolDef("review", label="Review", default=False)
     return [SimpleNamespace(
         plugin_name="Plugin",
+        plugin_label="Plugin",
         attr_defs=[attr_def],
         instance_ids=[INSTANCE_ID],
         values={"review": [(INSTANCE_ID, False, False)]},
@@ -114,9 +115,7 @@ def test_sections_inputs_are_aligned(qtbot, tmp_path):
     for attrs_widget in (
         widget.creator_attrs_widget, widget.publish_attrs_widget
     ):
-        input_widget = attrs_widget._attr_def_layout.itemAtPosition(
-            0, 1
-        ).widget()
+        input_widget = attrs_widget._attr_def_widgets[0]
         input_x.add(input_widget.mapTo(widget, QtCore.QPoint()).x())
     assert len(input_x) == 1
 

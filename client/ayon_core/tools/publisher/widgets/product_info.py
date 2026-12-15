@@ -12,6 +12,7 @@ from ayon_core.ui.components import (
     AYContainer,
     AYLabel,
 )
+from ayon_core.ui.style_types import get_ayon_style
 
 from .thumbnail_widget import IDENTITY_THUMBNAIL_SIZE, ThumbnailWidget
 from .widgets import ExpandingFilterWidget, SectionWidget
@@ -20,6 +21,119 @@ from .product_attributes import (
     CreatorAttrsWidget,
     PublishPluginAttrsWidget,
 )
+
+
+class SettingsOutlineWidget(QtWidgets.QWidget):
+    """Dimmed list of settings sections, a click scrolls to the section.
+
+    Entries have a level, level 1 entries are indented under level 0.
+    """
+    entry_clicked = QtCore.Signal(int)
+
+    entry_height = 24
+    level_indent = 12
+
+    def __init__(self, parent: QtWidgets.QWidget) -> None:
+        super().__init__(parent)
+        self.setMouseTracking(True)
+        self.setSizePolicy(
+            QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed
+        )
+        palette = get_ayon_style().model.palette()
+        self._text_color = QtGui.QColor(
+            palette["--md-ref-palette-neutral-variant50"]
+        )
+        self._hover_color = QtGui.QColor(
+            palette["--md-sys-color-on-surface-variant-dark"]
+        )
+        self._current_color = QtGui.QColor(
+            palette["--md-sys-color-on-surface-dark"]
+        )
+        self._marker_color = QtGui.QColor(
+            palette["--md-sys-color-primary-dark"]
+        )
+        self._rail_color = QtGui.QColor(
+            palette["--md-sys-color-surface-container-high-dark"]
+        )
+        self._entries: list[tuple[str, int]] = []
+        self._current_idx = -1
+        self._hover_idx = -1
+
+    def set_entries(self, entries: list[tuple[str, int]]) -> None:
+        self._entries = list(entries)
+        self._current_idx = min(self._current_idx, len(self._entries) - 1)
+        self._hover_idx = -1
+        self.updateGeometry()
+        self.update()
+
+    def set_current_index(self, idx: int) -> None:
+        if idx != self._current_idx:
+            self._current_idx = idx
+            self.update()
+
+    def sizeHint(self) -> QtCore.QSize:
+        return QtCore.QSize(160, len(self._entries) * self.entry_height)
+
+    def minimumSizeHint(self) -> QtCore.QSize:
+        return self.sizeHint()
+
+    def _index_at(self, pos: QtCore.QPoint) -> int:
+        idx = pos.y() // self.entry_height
+        if 0 <= idx < len(self._entries):
+            return idx
+        return -1
+
+    def mouseMoveEvent(self, event: QtGui.QMouseEvent) -> None:
+        idx = self._index_at(event.pos())
+        if idx != self._hover_idx:
+            self._hover_idx = idx
+            cursor = QtCore.Qt.ArrowCursor
+            if idx >= 0:
+                cursor = QtCore.Qt.PointingHandCursor
+            self.setCursor(cursor)
+            self.update()
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event: QtCore.QEvent) -> None:
+        self._hover_idx = -1
+        self.update()
+        super().leaveEvent(event)
+
+    def mouseReleaseEvent(self, event: QtGui.QMouseEvent) -> None:
+        if event.button() == QtCore.Qt.LeftButton:
+            idx = self._index_at(event.pos())
+            if idx >= 0:
+                self.entry_clicked.emit(idx)
+        super().mouseReleaseEvent(event)
+
+    def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        painter = QtGui.QPainter(self)
+        height = len(self._entries) * self.entry_height
+        painter.fillRect(QtCore.QRect(0, 0, 1, height), self._rail_color)
+        metrics = self.fontMetrics()
+        for idx, (title, level) in enumerate(self._entries):
+            rect = QtCore.QRect(
+                0, idx * self.entry_height, self.width(), self.entry_height
+            )
+            color = self._text_color
+            if idx == self._current_idx:
+                color = self._current_color
+                painter.fillRect(
+                    QtCore.QRect(0, rect.top() + 4, 2, rect.height() - 8),
+                    self._marker_color,
+                )
+            elif idx == self._hover_idx:
+                color = self._hover_color
+            text_rect = rect.adjusted(12 + level * self.level_indent, 0, 0, 0)
+            painter.setPen(color)
+            painter.drawText(
+                text_rect,
+                QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter,
+                metrics.elidedText(
+                    title, QtCore.Qt.ElideRight, text_rect.width()
+                ),
+            )
+        painter.end()
 
 
 class ProductInfoWidget(QtWidgets.QWidget):
@@ -133,13 +247,37 @@ class ProductInfoWidget(QtWidgets.QWidget):
         attrs_layout.addStretch(1)
         attrs_scroll.setWidget(attrs_widget)
 
+        # Outline of sections is shown only when the settings scroll
+        outline_wrap = QtWidgets.QWidget(settings_widget)
+        outline_wrap.setFixedWidth(176)
+        outline_wrap.setVisible(False)
+        outline_widget = SettingsOutlineWidget(outline_wrap)
+        outline_layout = QtWidgets.QVBoxLayout(outline_wrap)
+        outline_layout.setContentsMargins(0, 3, 0, 0)
+        outline_layout.setSpacing(0)
+        outline_layout.addWidget(outline_widget, 0)
+        outline_layout.addStretch(1)
+
+        attrs_row = QtWidgets.QWidget(settings_widget)
+        attrs_row_layout = QtWidgets.QHBoxLayout(attrs_row)
+        attrs_row_layout.setContentsMargins(0, 0, 0, 0)
+        attrs_row_layout.setSpacing(16)
+        attrs_row_layout.addWidget(outline_wrap, 0)
+        attrs_row_layout.addWidget(attrs_scroll, 1)
+
+        outline_anim = QtCore.QPropertyAnimation(
+            attrs_scroll.verticalScrollBar(), b"value", self
+        )
+        outline_anim.setDuration(180)
+        outline_anim.setEasingCurve(QtCore.QEasingCurve.OutCubic)
+
         no_settings_label = AYLabel(parent=settings_widget, dim=True)
         no_settings_label.setAlignment(QtCore.Qt.AlignCenter)
         no_settings_label.setWordWrap(True)
         no_settings_label.setVisible(False)
 
         settings_widget.add_widget(convert_widget, 0)
-        settings_widget.add_widget(attrs_scroll, 1)
+        settings_widget.add_widget(attrs_row, 1)
         settings_widget.add_widget(no_settings_label, 1)
 
         layout = QtWidgets.QVBoxLayout(self)
@@ -165,6 +303,10 @@ class ProductInfoWidget(QtWidgets.QWidget):
         publish_attrs_widget.content_changed.connect(self._update_sections)
         thumbnail_widget.thumbnail_created.connect(self._on_thumbnail_create)
         thumbnail_widget.thumbnail_cleared.connect(self._on_thumbnail_clear)
+        outline_widget.entry_clicked.connect(self._on_outline_click)
+        scroll_bar = attrs_scroll.verticalScrollBar()
+        scroll_bar.valueChanged.connect(self._on_attrs_scroll)
+        scroll_bar.rangeChanged.connect(self._update_outline_visibility)
 
         controller.register_event_callback(
             "create.model.instances.context.changed",
@@ -179,6 +321,12 @@ class ProductInfoWidget(QtWidgets.QWidget):
 
         self._convert_widget = convert_widget
         self._attrs_scroll = attrs_scroll
+        self._attrs_widget = attrs_widget
+        self._attrs_row = attrs_row
+        self._outline_wrap = outline_wrap
+        self._outline_widget = outline_widget
+        self._outline_anim = outline_anim
+        self._outline_anchors: list[QtWidgets.QWidget] = []
         self._creator_widget = creator_widget
         self._publish_widget = publish_widget
         self._filter_section = creator_widget
@@ -248,7 +396,7 @@ class ProductInfoWidget(QtWidgets.QWidget):
         has_settings = has_creator or has_publish
         self._creator_widget.setVisible(has_creator)
         self._publish_widget.setVisible(has_publish)
-        self._attrs_scroll.setVisible(has_settings)
+        self._attrs_row.setVisible(has_settings)
 
         # Filter is in the title row of the first visible section
         filter_section = self._publish_widget
@@ -259,6 +407,10 @@ class ProductInfoWidget(QtWidgets.QWidget):
             filter_section.add_title_widget(self._filter_widget)
             self._filter_section = filter_section
         self._filter_widget.setVisible(has_settings)
+        # Plugin options have their own section titles
+        self._publish_widget.set_title_visible(
+            filter_section is self._publish_widget
+        )
 
         if self._current_instances:
             no_settings_text = "Selected products have no settings"
@@ -280,6 +432,65 @@ class ProductInfoWidget(QtWidgets.QWidget):
         )
         for widget in attrs_widgets:
             widget.set_label_column_width(label_width)
+
+        self._refresh_outline()
+
+    def _refresh_outline(self) -> None:
+        entries = []
+        if not self._creator_widget.isHidden():
+            entries.append(("Product settings", 0, self._creator_widget))
+        if not self._publish_widget.isHidden():
+            for title, header in self.publish_attrs_widget.get_sections():
+                entries.append((title, 0, header))
+        self._outline_anchors = [anchor for *_, anchor in entries]
+        self._outline_widget.set_entries(
+            [(title, level) for title, level, _ in entries]
+        )
+        self._update_outline_visibility()
+        self._on_attrs_scroll()
+
+    def _update_outline_visibility(self, *args) -> None:
+        scroll_bar = self._attrs_scroll.verticalScrollBar()
+        self._outline_wrap.setVisible(
+            len(self._outline_anchors) > 1 and scroll_bar.maximum() > 0
+        )
+
+    def _get_anchor_y(self, anchor: QtWidgets.QWidget) -> int:
+        pos = anchor.mapTo(self._attrs_widget, QtCore.QPoint(0, 0))
+        return pos.y() + anchor.contentsMargins().top()
+
+    def _on_attrs_scroll(self, *args) -> None:
+        if (
+            self._outline_anim.state()
+            == QtCore.QAbstractAnimation.Running
+        ):
+            return
+        scroll_bar = self._attrs_scroll.verticalScrollBar()
+        value = scroll_bar.value()
+        current_idx = 0 if self._outline_anchors else -1
+        for idx, anchor in enumerate(self._outline_anchors):
+            if self._get_anchor_y(anchor) <= value + 8:
+                current_idx = idx
+
+        # Last sections can't reach the top, use the last visible one
+        if scroll_bar.maximum() > 0 and value >= scroll_bar.maximum():
+            bottom = value + self._attrs_scroll.viewport().height()
+            for idx, anchor in enumerate(self._outline_anchors):
+                if self._get_anchor_y(anchor) < bottom - anchor.height():
+                    current_idx = max(current_idx, idx)
+        self._outline_widget.set_current_index(current_idx)
+
+    def _on_outline_click(self, idx: int) -> None:
+        scroll_bar = self._attrs_scroll.verticalScrollBar()
+        target = min(
+            self._get_anchor_y(self._outline_anchors[idx]),
+            scroll_bar.maximum(),
+        )
+        self._outline_anim.stop()
+        self._outline_anim.setStartValue(scroll_bar.value())
+        self._outline_anim.setEndValue(target)
+        self._outline_anim.start()
+        self._outline_widget.set_current_index(idx)
 
     def _on_instance_context_change(self):
         instance_ids = {
@@ -305,6 +516,7 @@ class ProductInfoWidget(QtWidgets.QWidget):
     def _on_filter_change(self, text):
         self.creator_attrs_widget.set_filter_text(text)
         self.publish_attrs_widget.set_filter_text(text)
+        self._refresh_outline()
 
     def _on_thumbnail_create(self, path):
         instance_ids = [

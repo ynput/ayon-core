@@ -9,6 +9,7 @@ from qtpy import QtWidgets, QtCore
 from ayon_core.lib import UILabelDef, UISeparatorDef
 from ayon_core.lib.attribute_definitions import (
     AbstractAttrDef,
+    BoolDef,
     UnknownDef,
     ButtonDef,
 )
@@ -18,7 +19,10 @@ from ayon_core.tools.attribute_defs import (
     BaseAttrDefWidget,
 )
 from ayon_core.tools.utils import set_style_property
-from ayon_core.tools.publisher.abstract import AbstractPublisherFrontend
+from ayon_core.tools.publisher.abstract import (
+    AbstractPublisherFrontend,
+    PublishAttrDefsInfo,
+)
 from ayon_core.tools.publisher.constants import INPUTS_LAYOUT_VSPACING
 from ayon_core.ui.components import AYLabel
 from ayon_core.ui.style_types import get_ayon_style
@@ -30,6 +34,8 @@ if typing.TYPE_CHECKING:
 
 ATTR_LABEL_COLUMN_WIDTH = 96
 ATTR_ROW_HEIGHT = 24
+OPTIONAL_PLUGINS_TITLE = "Optional plug-ins"
+SECTION_TITLE_HEIGHT = 30
 
 
 def setup_attr_grid_layout(layout: QtWidgets.QGridLayout) -> None:
@@ -73,6 +79,47 @@ def _delete_widgets(widgets: List[QtWidgets.QWidget]) -> None:
     for widget in widgets:
         widget.hide()
         widget.deleteLater()
+
+
+def _get_plugin_section(
+    plugin_attr_defs: PublishAttrDefsInfo,
+) -> tuple[str | None, set[str]]:
+    """Section title of plugin options and definitions the title replaces.
+
+    Leading and trailing separators are replaced by the section spacing and
+    a leading label becomes the title. Plugins with only the optional toggle
+    have no title, they are listed together under one section.
+
+    Returns:
+        tuple[str | None, set[str]]: Title and ids of hidden definitions.
+
+    """
+    visible_defs = [
+        attr_def
+        for attr_def in plugin_attr_defs.attr_defs
+        if attr_def.visible and not isinstance(attr_def, UnknownDef)
+    ]
+    if (
+        len(visible_defs) == 1
+        and isinstance(visible_defs[0], BoolDef)
+        and visible_defs[0].key == "active"
+    ):
+        return None, set()
+
+    skip_ids = set()
+    while visible_defs and isinstance(visible_defs[0], UISeparatorDef):
+        skip_ids.add(visible_defs.pop(0).id)
+    while visible_defs and isinstance(visible_defs[-1], UISeparatorDef):
+        skip_ids.add(visible_defs.pop(-1).id)
+
+    title = plugin_attr_defs.plugin_label or plugin_attr_defs.plugin_name
+    if visible_defs and isinstance(visible_defs[0], UILabelDef):
+        label_def = visible_defs.pop(0)
+        skip_ids.add(label_def.id)
+        title = label_def.label
+    if not visible_defs:
+        title = ""
+    return title, skip_ids
 
 
 def align_attr_label(label_widget: QtWidgets.QLabel) -> None:
@@ -157,6 +204,8 @@ class _BaseAttrsWidget(QtWidgets.QWidget):
             str, list[QtWidgets.QWidget], QtWidgets.QLabel | None, str
         ]] = []
         self._filter_decorations: list[QtWidgets.QWidget] = []
+        # Section header with range of its rows in '_filter_rows'
+        self._filter_headers: list[tuple[QtWidgets.QWidget, int, int]] = []
 
         self._content_widget = content_widget
         self._empty_label = empty_label
@@ -212,6 +261,7 @@ class _BaseAttrsWidget(QtWidgets.QWidget):
         self._label_widgets = []
         self._filter_rows = []
         self._filter_decorations = []
+        self._filter_headers = []
         prev_widgets = self._attr_def_widgets
         self._attr_def_widgets = []
         return prev_widgets
@@ -297,6 +347,12 @@ class _BaseAttrsWidget(QtWidgets.QWidget):
 
         for widget in self._filter_decorations:
             widget.setVisible(not filter_text)
+
+        for header, start, end in self._filter_headers:
+            header.setVisible(not filter_text or any(
+                filter_text in search_text
+                for search_text, *_ in self._filter_rows[start:end]
+            ))
 
         if not filter_text and self._filter_decorations:
             any_visible = True
@@ -547,6 +603,7 @@ class PublishPluginAttrsWidget(_BaseAttrsWidget):
         self._controller: AbstractPublisherFrontend = controller
 
         self._attr_def_info_by_id: Dict[str, _PublishAttrDefInfo] = {}
+        self._sections: list[tuple[str, QtWidgets.QWidget]] = []
 
     def set_current_instances(self, instance_ids, context_selected):
         """Set current instances for which are attribute definitions shown."""
@@ -555,106 +612,158 @@ class PublishPluginAttrsWidget(_BaseAttrsWidget):
         self._context_selected = context_selected
         self._refresh_content()
 
+    def get_sections(self) -> list[tuple[str, QtWidgets.QWidget]]:
+        """Titles and header widgets of sections not hidden by filter."""
+        return [
+            (title, header)
+            for title, header in self._sections
+            if not header.isHidden()
+        ]
+
     def _refresh_content(self):
         prev_widgets = self._clear_content()
         self._attr_def_info_by_id = {}
+        self._sections = []
 
         result = self._controller.get_publish_attribute_definitions(
             self._current_instance_ids, self._context_selected
         )
 
-        attr_def_layout = self._attr_def_layout
+        sections = []
+        optional_plugins = []
+        for plugin_attr_defs in result:
+            title, skip_ids = _get_plugin_section(plugin_attr_defs)
+            if title is None:
+                optional_plugins.append(plugin_attr_defs)
+            else:
+                sections.append((title, [plugin_attr_defs], skip_ids))
+        if optional_plugins:
+            sections.append((OPTIONAL_PLUGINS_TITLE, optional_plugins, set()))
 
         row = 0
-        for plugin_attr_defs in result:
-            for attr_def in plugin_attr_defs.attr_defs:
-                values = []
-                default_values = []
-                is_overriden = False
-                for (instance_id, value, default_value) in (
-                    plugin_attr_defs.values.get(attr_def.key, [])
-                ):
-                    values.append(value)
-                    if not is_overriden and value != default_value:
-                        is_overriden = True
-                    # 'set' cannot be used for default values because they can
-                    #    be unhashable types, e.g. 'list'.
-                    if default_value not in default_values:
-                        default_values.append(default_value)
-
-                if isinstance(attr_def, ButtonDef):
-                    inner_callback = PublishButtonCallback(
-                        self._controller,
-                        attr_def.key,
-                        plugin_attr_defs.plugin_name,
-                        list(plugin_attr_defs.instance_ids),
-                    )
-                    attr_def = attr_def.clone()
-                    attr_def.set_callback(inner_callback)
-
-                widget = self._get_attr_def_widget(attr_def, prev_widgets)
-                visible_widget = attr_def.visible
-                # Hide unknown values of publish plugins
-                # - The keys in most of the cases does not represent what
-                #    would label represent
-                if isinstance(attr_def, UnknownDef):
-                    widget.setVisible(False)
-                    visible_widget = False
-
-                label_widget = None
-                if visible_widget:
-                    col_num = 0
-                    if attr_def.is_label_horizontal and (
-                        attr_def.is_value_def
-                        or isinstance(attr_def, ButtonDef)
-                    ):
-                        col_num = 1
-
-                    expand_cols = 2 - col_num
-
-                    label = attr_def.label
-                    if isinstance(attr_def, UILabelDef):
-                        label = None
-
-                    row_widgets = [widget]
-                    if label:
-                        label_widget = self._create_label_widget(
-                            attr_def, label
-                        )
-                        row_widgets.append(label_widget)
-                        attr_def_layout.addWidget(
-                            label_widget, row, 0, 1, expand_cols
-                        )
-                        if not attr_def.is_label_horizontal:
-                            row += 1
-                    attr_def_layout.addWidget(
-                        widget, row, col_num, 1, expand_cols
-                    )
-                    self._add_filter_row(attr_def, row_widgets, label_widget)
-                    row += 1
-
-                if not attr_def.is_value_def:
-                    continue
-
-                multivalue = len(values) > 1
-
-                self._attr_def_info_by_id[attr_def.id] = _PublishAttrDefInfo(
-                    attr_def,
-                    plugin_attr_defs.plugin_name,
-                    plugin_attr_defs.instance_ids,
-                    default_values,
-                    label_widget,
+        for title, plugins, skip_ids in sections:
+            header = None
+            if title:
+                header = self._create_section_header(title)
+                self._attr_def_layout.addWidget(header, row, 0, 1, 2)
+                self._sections.append((title, header))
+                row += 1
+            first_row = len(self._filter_rows)
+            for plugin_attr_defs in plugins:
+                row = self._add_plugin_rows(
+                    plugin_attr_defs, skip_ids, row, prev_widgets
+                )
+            if header is not None:
+                self._filter_headers.append(
+                    (header, first_row, len(self._filter_rows))
                 )
 
-                if multivalue:
-                    widget.set_value(values, multivalue)
-                else:
-                    widget.set_value(values[0])
-
-                if label_widget is not None:
-                    label_widget.set_overridden(is_overriden)
-
         self._finish_content(prev_widgets)
+
+    def _create_section_header(self, title: str) -> QtWidgets.QLabel:
+        header = AYLabel(title, parent=self._attr_def_widget, bold=True)
+        # Same height and spacing as titles of sections around
+        top_space = 16 if self._sections else 0
+        header.setContentsMargins(0, top_space, 0, 0)
+        header.setMinimumHeight(SECTION_TITLE_HEIGHT + top_space)
+        self._label_widgets.append(header)
+        return header
+
+    def _add_plugin_rows(
+        self,
+        plugin_attr_defs: PublishAttrDefsInfo,
+        skip_ids: set[str],
+        row: int,
+        prev_widgets: list[BaseAttrDefWidget],
+    ) -> int:
+        attr_def_layout = self._attr_def_layout
+        for attr_def in plugin_attr_defs.attr_defs:
+            values = []
+            default_values = []
+            is_overriden = False
+            for (instance_id, value, default_value) in (
+                plugin_attr_defs.values.get(attr_def.key, [])
+            ):
+                values.append(value)
+                if not is_overriden and value != default_value:
+                    is_overriden = True
+                # 'set' cannot be used for default values because they can
+                #    be unhashable types, e.g. 'list'.
+                if default_value not in default_values:
+                    default_values.append(default_value)
+
+            if isinstance(attr_def, ButtonDef):
+                inner_callback = PublishButtonCallback(
+                    self._controller,
+                    attr_def.key,
+                    plugin_attr_defs.plugin_name,
+                    list(plugin_attr_defs.instance_ids),
+                )
+                attr_def = attr_def.clone()
+                attr_def.set_callback(inner_callback)
+
+            widget = self._get_attr_def_widget(attr_def, prev_widgets)
+            visible_widget = attr_def.visible
+            # Hide unknown values of publish plugins
+            # - The keys in most of the cases does not represent what
+            #    would label represent
+            if isinstance(attr_def, UnknownDef) or attr_def.id in skip_ids:
+                widget.setVisible(False)
+                visible_widget = False
+
+            label_widget = None
+            if visible_widget:
+                col_num = 0
+                if attr_def.is_label_horizontal and (
+                    attr_def.is_value_def
+                    or isinstance(attr_def, ButtonDef)
+                ):
+                    col_num = 1
+
+                expand_cols = 2 - col_num
+
+                label = attr_def.label
+                if isinstance(attr_def, UILabelDef):
+                    label = None
+
+                row_widgets = [widget]
+                if label:
+                    label_widget = self._create_label_widget(
+                        attr_def, label
+                    )
+                    row_widgets.append(label_widget)
+                    attr_def_layout.addWidget(
+                        label_widget, row, 0, 1, expand_cols
+                    )
+                    if not attr_def.is_label_horizontal:
+                        row += 1
+                attr_def_layout.addWidget(
+                    widget, row, col_num, 1, expand_cols
+                )
+                self._add_filter_row(attr_def, row_widgets, label_widget)
+                row += 1
+
+            if not attr_def.is_value_def:
+                continue
+
+            multivalue = len(values) > 1
+
+            self._attr_def_info_by_id[attr_def.id] = _PublishAttrDefInfo(
+                attr_def,
+                plugin_attr_defs.plugin_name,
+                plugin_attr_defs.instance_ids,
+                default_values,
+                label_widget,
+            )
+
+            if multivalue:
+                widget.set_value(values, multivalue)
+            else:
+                widget.set_value(values[0])
+
+            if label_widget is not None:
+                label_widget.set_overridden(is_overriden)
+        return row
 
     def _input_value_changed(self, value, attr_id):
         attr_def_info = self._attr_def_info_by_id.get(attr_id)

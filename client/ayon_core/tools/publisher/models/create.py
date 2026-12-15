@@ -1075,6 +1075,7 @@ class CreateModel:
                     attr_defs_by_plugin_name[plugin_name],
                     all_plugin_values[plugin_name],
                     instance_ids,
+                    getattr(plugin, "label", None) or plugin_name,
                 )
             )
         return output
