@@ -38,7 +38,7 @@ class PreCreateWidget(QtWidgets.QWidget):
         attributes_widget = AttributesWidget(controller, contet_widget)
         contet_layout = QtWidgets.QVBoxLayout(contet_widget)
         contet_layout.setSpacing(6)
-        contet_layout.setContentsMargins(0, 0, 4, 0)
+        contet_layout.setContentsMargins(0, 0, 0, 0)
         contet_layout.addWidget(attributes_widget, 0)
         contet_layout.addStretch(1)
 
