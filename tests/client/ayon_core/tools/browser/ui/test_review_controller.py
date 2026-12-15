@@ -43,6 +43,16 @@ def _mock_contains_operator(monkeypatch):
     )
 
 
+@pytest.fixture(autouse=True)
+def _mock_version_statistics(monkeypatch):
+    # Servers since 1.15.5 calculate the filtered group counts.
+    monkeypatch.setattr(
+        "ayon_core.tools.browser.ui.browser_controller"
+        ".server_supports_version_statistics",
+        lambda: True,
+    )
+
+
 def _make_request(
     parent_id: str | None,
     page: int,
@@ -317,9 +327,9 @@ def test_fetch_product_group_headers_fetches_all_pages_and_deduplicates(
 
     assert calls == [None, "cursor_1"]
     assert [row["id"] for row in rows] == [
-        "grp:product:prod_1",
-        "grp:product:prod_2",
-        "grp:product:prod_3",
+        "grp:product:Product 1",
+        "grp:product:Product 2",
+        "grp:product:Product 3",
     ]
     assert [row["product/version"] for row in rows] == [
         "Product 1",
