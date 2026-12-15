@@ -46,13 +46,20 @@ if typing.TYPE_CHECKING:
     from ayon_core.host import AbstractHost
 
 
-def _operation(method):
-    """Run a public 'LoadContext' method as one load operation."""
-    @functools.wraps(method)
-    def wrapper(self, *args, **kwargs):
-        with self._operation_scope():
-            return method(self, *args, **kwargs)
-    return wrapper
+def _operation(operation: str):
+    """Run a public 'LoadContext' method as one load operation.
+
+    Args:
+        operation (str): Name of the operation passed to the host's
+            'load_operation', "load", "update", "remove" or "switch".
+    """
+    def decorator(method):
+        @functools.wraps(method)
+        def wrapper(self, *args, **kwargs):
+            with self._operation_scope(operation):
+                return method(self, *args, **kwargs)
+        return wrapper
+    return decorator
 
 
 class LoadContext:
@@ -204,11 +211,11 @@ class LoadContext:
         return self._operation_shared_data
 
     @contextlib.contextmanager
-    def _operation_scope(self):
+    def _operation_scope(self, operation: str):
         """Scope of one operation, entered once also for nested calls.
 
         The host's 'load_operation' wraps the operation, e.g. to make it
-            one undo step.
+            one undo step. Nested calls run in the outermost operation.
         """
         if self._operation_shared_data is not None:
             yield
@@ -220,7 +227,7 @@ class LoadContext:
             if load_operation is None:
                 yield
             else:
-                with load_operation():
+                with load_operation(operation):
                     yield
         finally:
             self._operation_shared_data = None
@@ -255,7 +262,7 @@ class LoadContext:
             if context["representation"] is not None
         }
 
-    @_operation
+    @_operation("load")
     def load_representations(
         self,
         identifier: str,
@@ -333,7 +340,7 @@ class LoadContext:
         self.add_containers(result.containers)
         return result
 
-    @_operation
+    @_operation("update")
     def change_representations(
         self,
         items: Iterable[tuple[ContainerItem, RepresentationContext]],
@@ -384,7 +391,7 @@ class LoadContext:
             record, record.get("loader") or "", self.get_project_name()
         )
 
-    @_operation
+    @_operation("update")
     def update_containers(
         self,
         containers: Iterable[ContainerItem],
@@ -622,7 +629,7 @@ class LoadContext:
             output[index] = context
         return output
 
-    @_operation
+    @_operation("remove")
     def remove_containers(
         self,
         containers: Iterable[ContainerItem],
@@ -730,7 +737,7 @@ class LoadContext:
             return True
         return plugin.can_switch_container(container)
 
-    @_operation
+    @_operation("switch")
     def switch_containers(
         self,
         identifier: str,

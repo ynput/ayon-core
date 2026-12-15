@@ -840,12 +840,12 @@ class OperationHost(FakeHost):
         super().__init__(records)
         self.operations = []
 
-    def load_operation(self):
+    def load_operation(self, operation):
         import contextlib
 
         @contextlib.contextmanager
         def scope():
-            self.operations.append("enter")
+            self.operations.append(operation)
             yield
             self.operations.append("exit")
 
@@ -872,14 +872,14 @@ def test_operation_scope_wraps_nested_calls(load_context_factory):
     old = load_context.load_representations(
         "OtherScenePlugin", [make_context()]
     ).containers[0]
-    assert host.operations == ["enter", "exit"]
+    assert host.operations == ["load", "exit"]
 
     # Switch loads, then removes through another plugin in the same scope
     result = load_context.switch_containers(
         "SharedDataPlugin", [(old, make_context())]
     )
     assert result.success, result.errors
-    assert host.operations == ["enter", "exit"] * 2
+    assert host.operations == ["load", "exit", "switch", "exit"]
     with pytest.raises(UnavailableSharedData):
         load_context.operation_shared_data
 

@@ -40,12 +40,18 @@ class ILoadHost(AbstractHost):
         return []
 
     @contextlib.contextmanager
-    def load_operation(self):
+    def load_operation(self, operation: str):
         """Scope of one load operation, e.g. loading a selection.
 
         'LoadContext' enters it once per operation, around the batch calls
             of all load plugins involved, e.g. to make the operation one
             undo step or to pause viewport updates.
+
+        Args:
+            operation (str): "load", "update", "remove" or "switch", e.g.
+                to name the undo step. Calls load plugins make during the
+                operation run in it, e.g. a switch that removes the old
+                container is one "switch" operation.
         """
         yield
 
