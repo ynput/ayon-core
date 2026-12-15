@@ -48,6 +48,7 @@ def _task_item(task_id, name, task_type="generic", task_type_order=0):
         name=name,
         task_type=task_type,
         task_type_order=task_type_order,
+        status="Not ready",
     )
 
 

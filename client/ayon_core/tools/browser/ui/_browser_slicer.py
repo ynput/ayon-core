@@ -11,6 +11,7 @@ from ayon_core.ui.components import AYLineEdit
 from ayon_core.ui.components.buttons import AYButton
 from ayon_core.ui.components.combo_box import AYComboBox
 from ayon_core.ui.components.container import AYContainer
+from ayon_core.ui.components.frame import AYFrame
 from ayon_core.ui.components.task_queue import get_task_queue
 from ayon_core.ui.components.task_queue_monitor import AsyncTaskQueueMonitor
 from ayon_core.ui.components.tree_model import BulkTreeModel
@@ -304,12 +305,22 @@ class BrowserSlicer(AYContainer):
         )
         self.add_widget(self._selector, stretch=0)
 
+        panel = AYContainer(
+            layout=AYContainer.Layout.VBox,
+            variant=AYContainer.Variants.Low,
+            parent=self,
+        )
+        self.add_widget(panel, stretch=1)
+
         self._categories = SlicerCategories(
             initial_category,
             ui_controller,
             be_controller,
         )
-        self.add_widget(self._categories, stretch=0)
+        panel.add_widget(self._categories, stretch=0)
+        header_separator = AYFrame(variant=AYFrame.Variants.Separator)
+        header_separator.setFixedHeight(1)
+        panel.add_widget(header_separator, stretch=0)
 
         self._folders_view = BrowserFolderTreeView(self)
 
@@ -360,8 +371,8 @@ class BrowserSlicer(AYContainer):
         self._lists_proxy.setSourceModel(self._lists_model)
         self._lists_view.setModel(self._lists_proxy)
 
-        self.add_widget(self._folders_view, stretch=1)
-        self.add_widget(self._lists_view, stretch=1)
+        panel.add_widget(self._folders_view, stretch=1)
+        panel.add_widget(self._lists_view, stretch=1)
 
         self._set_view(initial_category)
 
@@ -369,7 +380,7 @@ class BrowserSlicer(AYContainer):
             be_controller,
             self,
         )
-        self.add_widget(self._tasks, stretch=0)
+        panel.add_widget(self._tasks, stretch=0)
 
         self._progress = AsyncTaskQueueMonitor(get_task_queue(), parent=self)
         self.add_widget(self._progress, stretch=0)
