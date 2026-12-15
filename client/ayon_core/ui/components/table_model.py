@@ -130,13 +130,18 @@ class ValueOption:
         value: Value stored on the criterion when this row is picked.
         label: Row text, before icon spacing is applied.
         icon: Row icon, if any.
-        color: Icon color, if any.
+        color: Colour of the value, shown as a pill, if any.
+        filled: Fill the pill with ``color`` (a status) instead of
+            tinting it (a tag).
+        short_label: Label of the pill when ``label`` does not fit.
     """
 
     value: str
     label: str
     icon: str | None = None
     color: str | None = None
+    filled: bool = False
+    short_label: str | None = None
 
     @classmethod
     def from_value(
@@ -168,6 +173,9 @@ class FilterEntry:
         show_has_value_filters: When true, also show "No {label}" and
             "Has {label}" filter options. Usually, enabled for fields where
             values may be optional or can be empty, e.g. None or empty string.
+        allows_custom_values: Whether text typed into the search of the
+            value list can be picked too, matching every value that
+            contains it, next to the listed values.
     """
     key: str
     label: str
@@ -177,6 +185,7 @@ class FilterEntry:
     text_search: bool = False
     single_select: bool = False
     show_has_value_filters: bool = False
+    allows_custom_values: bool = False
 
 
 @dataclass
@@ -634,14 +643,19 @@ class PaginatedTableModel(QAbstractItemModel):
             role: Qt item data role.
 
         Returns:
-            Column label for horizontal DisplayRole, otherwise ``None``.
+            Column label for horizontal DisplayRole and ToolTipRole, its
+            icon name for DecorationRole, otherwise ``None``.
         """
         if (
-            orientation == Qt.Orientation.Horizontal
-            and role == Qt.ItemDataRole.DisplayRole
+            orientation != Qt.Orientation.Horizontal
+            or not 0 <= section < len(self._columns)
         ):
-            if 0 <= section < len(self._columns):
-                return self._columns[section].label
+            return None
+        column = self._columns[section]
+        if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
+            return column.label
+        if role == Qt.ItemDataRole.DecorationRole:
+            return column.icon
         return None
 
     def sort(

@@ -6,7 +6,6 @@ from qtpy import QtWidgets, QtGui, QtCore
 
 from ayon_core.lib import Logger
 from ayon_core.lib.icon_definitions import (
-    AwesomeFontIcon,
     MaterialSymbolsIcon,
 )
 from ayon_core.style import (
@@ -132,8 +131,8 @@ class TasksQtModel(QtGui.QStandardItemModel):
         if self._invalid_selection_item is None:
             item = QtGui.QStandardItem("Select a folder")
             item.setFlags(QtCore.Qt.NoItemFlags)
-            icon = get_qt_icon(AwesomeFontIcon(
-                "fa.times",
+            icon = get_qt_icon(MaterialSymbolsIcon(
+                "folder_open",
                 color=get_disabled_entity_icon_color(),
             ))
             item.setData(icon, QtCore.Qt.DecorationRole)
@@ -143,8 +142,8 @@ class TasksQtModel(QtGui.QStandardItemModel):
     def _get_empty_task_item(self):
         if self._empty_tasks_item is None:
             item = QtGui.QStandardItem("No task")
-            icon = get_qt_icon(AwesomeFontIcon(
-                "fa.exclamation-circle",
+            icon = get_qt_icon(MaterialSymbolsIcon(
+                "indeterminate_check_box",
                 color=get_disabled_entity_icon_color(),
             ))
             item.setData(icon, QtCore.Qt.DecorationRole)
@@ -235,8 +234,8 @@ class TasksQtModel(QtGui.QStandardItemModel):
     @classmethod
     def _get_default_task_icon(cls):
         if cls._default_task_icon is None:
-            cls._default_task_icon = get_qt_icon(AwesomeFontIcon(
-                "fa.male",
+            cls._default_task_icon = get_qt_icon(MaterialSymbolsIcon(
+                "check_circle",
                 color=get_default_entity_icon_color()
             ))
         return cls._default_task_icon
@@ -391,8 +390,7 @@ class TasksQtModel(QtGui.QStandardItemModel):
 
         self._fill_data_from_thread(thread)
 
-        root_item = self.invisibleRootItem()
-        self._has_content = root_item.rowCount() > 0
+        self._has_content = bool(self._items_by_name)
         self._current_refresh_thread = None
         self._is_refreshing = False
         self.refreshed.emit()
@@ -498,7 +496,8 @@ class TasksWidget(QtWidgets.QWidget):
         header.setSectionResizeMode(
             1, QtWidgets.QHeaderView.ResizeMode.Fixed
         )
-        header.resizeSection(1, 30)
+        header.setMinimumSectionSize(28)
+        header.resizeSection(1, 28)
         tasks_view.setColumnHidden(1, True)
         tasks_view.setItemDelegateForColumn(
             1,
@@ -523,6 +522,7 @@ class TasksWidget(QtWidgets.QWidget):
         )
 
         main_layout = QtWidgets.QHBoxLayout(self)
+        main_layout.setSpacing(6)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.addWidget(tasks_view, 1)
 
@@ -563,6 +563,15 @@ class TasksWidget(QtWidgets.QWidget):
         trigger query from server, that's based on controller's cache.
         """
         self._tasks_model.refresh()
+
+    @property
+    def has_content(self):
+        """Has at least one task.
+
+        Returns:
+            bool: True if model has at least one task.
+        """
+        return self._tasks_model.has_content
 
     def get_selected_task_info(self):
         """Get selected task info.

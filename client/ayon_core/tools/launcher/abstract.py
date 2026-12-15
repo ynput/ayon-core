@@ -3,7 +3,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 import typing
-from typing import Optional, Any
+from typing import Optional, Any, Iterable
 
 from ayon_core.addon import AddonsManager
 from ayon_core.tools.common_models import (
@@ -13,6 +13,8 @@ from ayon_core.tools.common_models import (
     TaskItem,
     TaskTypeItem,
     UserItem,
+    PublishedVersionItem,
+    ProductTypeIconMapping,
 )
 
 if typing.TYPE_CHECKING:
@@ -50,6 +52,7 @@ class ActionItem:
         addon_name (Optional[str]): Addon name.
         addon_version (Optional[str]): Addon version.
         config_fields (list[dict]): Config fields for webaction.
+        description (Optional[str]): Short description of the action.
 
     """
     action_type: str
@@ -63,12 +66,14 @@ class ActionItem:
     config_fields: list[dict]
     addon_name: Optional[str] = None
     addon_version: Optional[str] = None
+    description: Optional[str] = None
 
 
 @dataclass
 class WorkfileItem:
     workfile_id: str
     filename: str
+    rootless_path: str
     exists: bool
     host_name: str | None
     icon: str | None
@@ -113,11 +118,44 @@ class AbstractLauncherBackend(AbstractLauncherCommon):
         pass
 
     @abstractmethod
+    def get_app_executables_validity(
+        self, project_name: str, app_names: Iterable[str]
+    ) -> dict[str, bool | None]:
+        """Get validity of application executables on this machine.
+
+        Args:
+            project_name (str): Project name.
+            app_names (Iterable[str]): Full names of applications.
+
+        Returns:
+            dict[str, bool | None]: Validity by full application name.
+                'None' means unknown validity. Applications without known
+                validity may be missing.
+
+        """
+        pass
+
+    @abstractmethod
+    def get_app_host_icons(
+        self, project_name: str | None
+    ) -> dict[str, str]:
+        """Get icon urls of application hosts.
+
+        Args:
+            project_name (str | None): Project name.
+
+        Returns:
+            dict[str, str]: Icon url by host name.
+
+        """
+        pass
+
+    @abstractmethod
     def get_project_settings(self, project_name):
         """Project settings for current project.
 
         Args:
-            project_name (Optional[str]): Project name.
+            project_name (str | None): Project name.
 
         Returns:
             dict[str, Any]: Project settings.
@@ -136,6 +174,21 @@ class AbstractLauncherBackend(AbstractLauncherCommon):
             dict[str, Any]: Project entity data.
         """
 
+        pass
+
+    @abstractmethod
+    def get_product_type_icons_mapping(
+        self, project_name: Optional[str]
+    ) -> ProductTypeIconMapping:
+        """Product type icons mapping.
+
+        Args:
+            project_name (Optional[str]): Project name.
+
+        Returns:
+            ProductTypeIconMapping: Product type icons mapping.
+
+        """
         pass
 
     @abstractmethod
@@ -563,11 +616,16 @@ class AbstractLauncherFrontEnd(AbstractLauncherCommon):
         pass
 
     @abstractmethod
-    def refresh(self):
+    def refresh(self, force=False):
         """Refresh everything, models, ui etc.
 
         Triggers 'controller.refresh.started' event at the beginning and
         'controller.refresh.finished' at the end.
+
+        Args:
+            force (bool): Reset also data shared with other tools, e.g.
+                folders hierarchy. Should be used when user explicitly
+                asks for a refresh.
         """
 
         pass
@@ -610,6 +668,31 @@ class AbstractLauncherFrontEnd(AbstractLauncherCommon):
 
         Returns:
             list[WorkfileItem]: List of workfile items.
+
+        """
+        pass
+
+    @abstractmethod
+    def get_published_version_items(
+        self,
+        project_name: str,
+        folder_id: str,
+        rootless_paths: list[str],
+    ) -> dict[str, list[PublishedVersionItem]]:
+        """Versions published from workfiles.
+
+        Versions are cached per folder until the launcher is refreshed
+        with 'force'. Versions that are not cached are queried from the
+        server, the method should not be called from the main thread.
+
+        Args:
+            project_name (str): Project name.
+            folder_id (str): Id of folder the workfiles belong to.
+            rootless_paths (list[str]): Rootless paths of workfiles.
+
+        Returns:
+            dict[str, list[PublishedVersionItem]]: Published versions by
+                rootless path of the workfile.
 
         """
         pass

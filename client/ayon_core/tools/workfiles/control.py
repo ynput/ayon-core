@@ -19,6 +19,7 @@ from ayon_core.tools.common_models import (
     UsersModel,
     WSEventsModel,
     ThumbnailsModel,
+    PublishedVersionsModel,
 )
 
 from .abstract import (
@@ -42,6 +43,8 @@ if typing.TYPE_CHECKING:
         TaskTypeItem,
         StatusItem,
         UserItem,
+        PublishedVersionItem,
+        ProductTypeIconMapping,
     )
 
     from .abstract import (
@@ -186,6 +189,7 @@ class BaseWorkfileController(
         self._projects_model = self._create_projects_model()
         self._hierarchy_model = self._create_hierarchy_model()
         self._thumbnails_model = ThumbnailsModel()
+        self._published_versions_model = PublishedVersionsModel(self)
         self._workfiles_model = self._create_workfiles_model()
         self._actions_model = self._create_actions_model()
         self._ws_events_model = WSEventsModel(self)
@@ -252,6 +256,13 @@ class BaseWorkfileController(
 
     def get_project_entity(self, project_name: str) -> dict[str, Any] | None:
         return self._projects_model.get_project_entity(
+            project_name
+        )
+
+    def get_product_type_icons_mapping(
+        self, project_name: str | None
+    ) -> ProductTypeIconMapping:
+        return self._projects_model.get_product_type_icons_mapping(
             project_name
         )
 
@@ -334,13 +345,19 @@ class BaseWorkfileController(
             {"enabled": enabled}
         )
 
-    def get_user_items_by_name(self) -> dict[str, UserItem]:
-        project_name = self.get_current_project_name()
+    def get_user_items_by_name(
+        self, project_name: str | None = None
+    ) -> dict[str, UserItem]:
+        if project_name is None:
+            project_name = self.get_current_project_name()
         return self._users_model.get_user_items_by_name(project_name)
 
     # Host information
     def get_workfile_extensions(self) -> list[str]:
         return list(self._host.get_workfile_extensions())
+
+    def get_workfile_save_extensions(self) -> list[str]:
+        return list(self._host.get_workfile_save_extensions())
 
     def has_unsaved_changes(self) -> bool | None:
         return self._host.workfile_has_unsaved_changes()
@@ -355,11 +372,18 @@ class BaseWorkfileController(
     def get_current_project_name(self) -> str | None:
         return self._current_project_name
 
+    def get_current_context(self) -> dict[str, str | None]:
+        self._update_current_context()
+        return {
+            "folder_id": self._current_folder_id,
+            "task_name": self._current_task_name,
+        }
+
     def get_current_folder_id(self) -> str | None:
-        return self._current_folder_id
+        return self.get_current_context()["folder_id"]
 
     def get_current_task_name(self) -> str | None:
-        return self._current_task_name
+        return self.get_current_context()["task_name"]
 
     def get_current_workfile(self) -> str | None:
         return self._workfiles_model.get_current_workfile()
@@ -453,8 +477,9 @@ class BaseWorkfileController(
         return self._expected_selection.get_expected_selection_data()
 
     def go_to_current_context(self) -> None:
+        context = self.get_current_context()
         self.set_expected_selection(
-            self._current_folder_id, self._current_task_name
+            context["folder_id"], context["task_name"]
         )
 
     # Model functions
@@ -500,6 +525,13 @@ class BaseWorkfileController(
         task_id = self._get_task_id(folder_id, task_name)
         return self._workfiles_model.get_workarea_file_items(
             folder_id, task_id
+        )
+
+    def get_published_version_items(
+        self, folder_id: str, rootless_paths: list[str]
+    ) -> dict[str, list[PublishedVersionItem]]:
+        return self._published_versions_model.get_version_items(
+            self.get_current_project_name(), folder_id, rootless_paths
         )
 
     def get_workarea_save_as_data(
@@ -576,7 +608,7 @@ class BaseWorkfileController(
             folder_id, representation_id
         )
 
-    def reset(self) -> None:
+    def reset(self, force: bool = False) -> None:
         if not self._host_is_valid:
             self._emit_event("controller.reset.started")
             self._emit_event("controller.reset.finished")
@@ -613,10 +645,12 @@ class BaseWorkfileController(
         self._settings_model.reset()
         self._users_model.reset()
         self._projects_model.reset()
-        self._hierarchy_model.reset()
+        self._hierarchy_model.reset(force)
         self._thumbnails_model.reset()
         self._workfiles_model.reset()
         self._actions_model.reset()
+        if force:
+            self._published_versions_model.reset()
 
         if not expected_folder_id:
             expected_folder_id = folder_id
@@ -775,6 +809,25 @@ class BaseWorkfileController(
         if hasattr(self._host, "get_current_context"):
             return self._host.get_current_context()
         return get_global_context()
+
+    def _update_current_context(self) -> None:
+        if not self._host_is_valid:
+            return
+        context = self._get_host_current_context()
+        folder_path = context["folder_path"]
+        self._current_task_name = context["task_name"]
+        if folder_path == self._current_folder_path:
+            return
+
+        folder_id = None
+        if folder_path:
+            folder_item = self._hierarchy_model.get_folder_item_by_path(
+                self._current_project_name, folder_path
+            )
+            if folder_item is not None:
+                folder_id = folder_item.entity_id
+        self._current_folder_path = folder_path
+        self._current_folder_id = folder_id
 
     # Expected selection
     # - expected selection is used to restore selection after refresh

@@ -79,7 +79,7 @@ class PublisherController(
         "controller.reset.started" - Controller reset started.
         "controller.reset.finished" - Controller reset finished.
         "publish.process.started" - Publishing started. Can be started from
-            paused state.
+            paused state. Data contain 'stop_after_validation'.
         "publish.process.stopped" - Publishing stopped/paused process.
         "publish.process.plugin.changed" - Plugin state has changed.
         "publish.process.instance.changed" - Instance state has changed.
@@ -396,13 +396,18 @@ class PublisherController(
             for product_entity in product_entities
         }
 
-    def reset(self):
-        """Reset everything related to creation and publishing."""
+    def reset(self, force: bool = False):
+        """Reset everything related to creation and publishing.
+
+        Args:
+            force (bool): Reset also data shared with other tools.
+
+        """
         self.stop_publish()
 
         self._emit_event("controller.reset.started")
 
-        self._hierarchy_model.reset()
+        self._hierarchy_model.reset(force)
         self._thumbnails_model.reset()
         self._users_model.reset()
 
@@ -640,6 +645,9 @@ class PublisherController(
 
     def get_publish_report(self):
         return self._publish_model.get_publish_report()
+
+    def get_publish_instance_icons(self):
+        return self._publish_model.get_publish_instance_icons()
 
     def get_publish_report_data(self) -> dict[str, Any]:
         return self._publish_model.get_publish_report_data()

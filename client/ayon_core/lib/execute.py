@@ -5,6 +5,7 @@ import subprocess
 import platform
 import json
 import tempfile
+import shlex
 
 from .log import Logger
 from .vendor_bin_utils import find_executable
@@ -70,6 +71,23 @@ def execute(args, silent=False, cwd=None, env=None, shell=None):
     return popen.returncode
 
 
+def _escape_cmd_ampersands(command: str) -> str:
+    """Escape '&' with '^&' for cmd.exe, outside double quotes only.
+
+    Inside double quotes cmd.exe treats '&' as text and keeps '^' as a
+    literal character, so escaping there breaks paths like "a & b".
+    cmd.exe toggles quoting on every '"', so do the same.
+    """
+    parts = command.split('"')
+    # Even indexes are outside quotes
+    for idx in range(0, len(parts), 2):
+        part = parts[idx].replace("^", "^^")
+        for char in "&|<>":
+            part = part.replace(char, f"^{char}")
+        parts[idx] = part
+    return '"'.join(parts)
+
+
 def run_subprocess(*args, **kwargs):
     """Convenience method for getting output errors for subprocess.
 
@@ -79,6 +97,13 @@ def run_subprocess(*args, **kwargs):
 
     On windows are 'creationflags' filled with flags that should cause ignore
     creation of new window.
+
+    With `shell=True` and a single string command on Linux and macOS, the
+    string is split into arguments with `shlex.split` (quotes already in the
+    string are honoured) and run without a shell. Special characters in paths
+    are safe, but shell syntax like `~`, globs, pipes or redirections is not
+    interpreted. A string that cannot be split (e.g. unbalanced quotes)
+    raises `ValueError` instead of being run.
 
     Args:
         *args: Variable length argument list passed to Popen.
@@ -92,6 +117,8 @@ def run_subprocess(*args, **kwargs):
     Raises:
         RuntimeError: Exception is raised if process finished with nonzero
             return code.
+        ValueError: Single string command with `shell=True` on Linux and
+            macOS that cannot be split into arguments.
 
     """
     # Modify creation flags on windows to hide console window if in UI mode
@@ -115,27 +142,17 @@ def run_subprocess(*args, **kwargs):
         and len(args) == 1
         and isinstance(args[0], str)
     ):
-        # Escape parentheses for bash
+        # Split the command and run it without a shell on POSIX, so special
+        # characters in paths are not interpreted
         if platform.system().lower() != "windows":
-            new_arg = (
-                args[0]
-                .replace("&", "\\&")
-                .replace(";", "\\;")
-                .replace("|", "\\|")
-                .replace("$", "\\$")
-                .replace(">", "\\>")
-                .replace("<", "\\<")
-                .replace("(", "\\(")
-                .replace(")", "\\)")
-            )
-            args = (new_arg,)
+            args = (shlex.split(args[0]), )
+            kwargs["shell"] = False
         # Escape & on Windows in shell with `cmd.exe` using ^&
         elif (
             platform.system().lower() == "windows"
             and os.getenv("COMSPEC").endswith("cmd.exe")
         ):
-            new_arg = args[0].replace("&", "^&")
-            args = (new_arg, )
+            args = (_escape_cmd_ampersands(args[0]), )
 
     # Get environments from kwarg or use current process environments if were
     # not passed.

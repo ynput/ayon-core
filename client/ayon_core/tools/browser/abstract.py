@@ -33,6 +33,10 @@ class RepreItem:
         representation_icon (IconBase): Representation icon definition.
         product_name (str): Product name.
         folder_label (str): Folder label.
+        colorspace (str | None): Colorspace stored on publish, or
+            'display / view' for outputs baked to a display.
+        ocio_config (str | None): OCIO config template (or path) stored
+            with the colorspace on publish.
     """
 
     representation_id: str
@@ -40,6 +44,8 @@ class RepreItem:
     representation_icon: IconBase
     product_name: str
     folder_label: str
+    colorspace: str | None
+    ocio_config: str | None
 
     def to_data(self) -> dict[str, Any]:
         return dict(
@@ -48,6 +54,8 @@ class RepreItem:
             representation_icon=self.representation_icon.to_data(),
             product_name=self.product_name,
             folder_label=self.folder_label,
+            colorspace=self.colorspace,
+            ocio_config=self.ocio_config,
         )
 
     @classmethod
@@ -101,6 +109,33 @@ class LoadersGrouping(Enum):
 
 
 @dataclass
+class ActionAlternativeItem:
+    """Alternative way how to launch an action.
+
+    Args:
+        identifier (str): Alternative launch identifier.
+        icon (IconBase | dict[str, Any] | None): Icon definition. Default
+            option box icon is used if not set.
+        tooltip (str | None): Tooltip.
+
+    """
+    identifier: str
+    icon: IconBase | dict[str, Any] | None = None
+    tooltip: str | None = None
+
+    def to_data(self) -> dict[str, Any]:
+        return dict(
+            identifier=self.identifier,
+            icon=self.icon,
+            tooltip=self.tooltip,
+        )
+
+    @classmethod
+    def from_data(cls, data: dict[str, Any]) -> "ActionAlternativeItem":
+        return cls(**data)
+
+
+@dataclass
 class ActionItem:
     """Action item that can be triggered.
 
@@ -117,6 +152,9 @@ class ActionItem:
         data (dict[str, Any] | None): Additional action data.
         options (list[AbstractAttrDef] | None):
             Action options. Note: 'qargparse' is considered as deprecated.
+        alternative_launch_items (list[ActionAlternativeItem]): Alternative
+            ways how to launch the action. A button is shown next to
+            the action for each of them.
 
     """
     identifier: str
@@ -127,6 +165,7 @@ class ActionItem:
     order: int
     data: dict[str, Any] | None
     options: list[AbstractAttrDef] | None
+    alternative_launch_items: list[ActionAlternativeItem]
 
     def _options_to_data(self):
         options = self.options
@@ -154,6 +193,10 @@ class ActionItem:
             order=self.order,
             data=self.data,
             options=options,
+            alternative_launch_items=[
+                item.to_data()
+                for item in self.alternative_launch_items
+            ],
         )
 
     @classmethod
@@ -162,6 +205,10 @@ class ActionItem:
         if options:
             options = deserialize_attr_defs(options)
         data["options"] = options
+        data["alternative_launch_items"] = [
+            ActionAlternativeItem.from_data(item)
+            for item in data["alternative_launch_items"]
+        ]
         return cls(**data)
 
 
@@ -578,7 +625,7 @@ class AbstractBrowserController(ABC):
     def get_action_items(
         self,
         project_name: str,
-        entity_ids: set[str],
+        entity_ids: list[str],
         entity_type: str,
         loaders_grouping: LoadersGrouping,
     ) -> list[ActionItem]:
@@ -586,7 +633,8 @@ class AbstractBrowserController(ABC):
 
         Args:
             project_name (str): Project name.
-            entity_ids (set[str]): Entity ids.
+            entity_ids (list[str]): Entity ids, in the order the tool
+                lists them.
             entity_type (str): Entity type.
             loaders_grouping (LoadersGrouping): Whether the items of a
                 loader that loads per representation are grouped under
@@ -633,11 +681,12 @@ class AbstractBrowserController(ABC):
         self,
         identifier: str,
         project_name: str,
-        selected_ids: set[str],
+        selected_ids: list[str],
         selected_entity_type: str,
         data: dict[str, Any] | None,
         options: dict[str, Any],
         form_values: dict[str, Any],
+        alternative_identifier: str | None,
     ):
         """Trigger action item.
 
@@ -657,11 +706,14 @@ class AbstractBrowserController(ABC):
         Args:
             identifier (sttr): Plugin identifier.
             project_name (str): Project name.
-            selected_ids (set[str]): Selected entity ids.
+            selected_ids (list[str]): Selected entity ids, in the order
+                the tool lists them. Loaders run in this order.
             selected_entity_type (str): Selected entity type.
             data (dict[str, Any] | None): Additional action item data.
             options (dict[str, Any]): Action option values from UI.
             form_values (dict[str, Any]): Action form values from UI.
+            alternative_identifier (str | None): Identifier of alternative
+                launch used to launch the action.
 
         """
         pass
