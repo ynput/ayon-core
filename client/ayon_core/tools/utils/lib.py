@@ -101,6 +101,20 @@ def set_style_property(widget, property_name, property_value):
     style.polish(widget)
 
 
+def fit_combobox_popup_to_items(combobox: QtWidgets.QComboBox) -> None:
+    """Make combobox popup wide enough to show its items without eliding.
+
+    Some styles (e.g. on Windows) make the popup only as wide as the
+    combobox itself.
+    """
+    view = combobox.view()
+    view.setMinimumWidth(
+        view.sizeHintForColumn(0)
+        + view.verticalScrollBar().sizeHint().width()
+        + (2 * view.frameWidth())
+    )
+
+
 def paint_image_with_color(image, color):
     """Redraw image with single color using it's alpha.
 

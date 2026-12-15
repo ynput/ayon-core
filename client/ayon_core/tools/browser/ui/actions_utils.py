@@ -3,10 +3,10 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from qtpy import QtWidgets, QtGui, QtCore
-import qtawesome
+from qtpy import QtWidgets, QtCore
 
 from ayon_core.lib.attribute_definitions import AbstractAttrDef
+from ayon_core.lib.icon_definitions import MaterialSymbolsIcon
 from ayon_core.tools.attribute_defs import AttributeDefinitionsDialog
 from ayon_core.tools.utils.widgets import OptionDialog
 from ayon_core.tools.utils import get_qt_icon
@@ -212,8 +212,5 @@ def _get_no_loader_action(menu, one_item_selected):
     else:
         submsg = "your selection."
     msg = "No compatible loaders for {}".format(submsg)
-    icon = qtawesome.icon(
-        "fa.exclamation",
-        color=QtGui.QColor(255, 51, 0),
-    )
+    icon = get_qt_icon(MaterialSymbolsIcon("error", color="#ff3300"))
     return QtWidgets.QAction(icon, ("*" + msg), menu)
