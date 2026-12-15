@@ -660,6 +660,26 @@ class LoadPlugin(ABC):
         """
         return []
 
+    def get_default_options(
+        self, contexts: list[RepresentationContext]
+    ) -> dict[str, Any]:
+        """Default values of the options from 'get_options'.
+
+        'LoadContext' fills missing option values with these before load.
+
+        Args:
+            contexts (list[RepresentationContext]): Representations to load.
+
+        Returns:
+            dict[str, Any]: Default value by option key.
+
+        """
+        return {
+            attr_def.key: attr_def.default
+            for attr_def in self.get_options(contexts)
+            if attr_def.is_value_def
+        }
+
     def get_representation_name_aliases(
         self, representation_name: str
     ) -> list[str]:

@@ -314,6 +314,13 @@ class LoadContext:
             load_items.append(item)
             results.append(None)
 
+        if load_items:
+            defaults = plugin.get_default_options(
+                [item.context for item in load_items]
+            )
+            for item in load_items:
+                item.options = {**defaults, **item.options}
+
         batch_results = self._call_batch(
             plugin, plugin.load_batch, load_items
         )

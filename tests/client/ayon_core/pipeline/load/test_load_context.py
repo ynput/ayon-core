@@ -881,3 +881,15 @@ def test_operation_scope_wraps_nested_calls(load_context_factory):
     assert host.operations == ["enter", "exit"] * 2
     with pytest.raises(UnavailableSharedData):
         load_context.operation_shared_data
+
+
+def test_default_options_are_filled(load_context_factory):
+    load_context = load_context_factory([OptionsPlugin])
+    plugin = load_context.get_plugin("OptionsPlugin")
+
+    load_context.load_representations(
+        "OptionsPlugin",
+        [make_context(), LoadItem(make_context(), options={"count": 3})],
+    )
+
+    assert plugin.options == [{"count": 1}, {"count": 3}]
