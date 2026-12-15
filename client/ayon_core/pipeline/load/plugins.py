@@ -1042,7 +1042,7 @@ class LegacyLoadPlugin(LoadPlugin):
         return self._plugin_cls().load(
             context.to_legacy_dict(),
             context.product_name,
-            None,
+            item.namespace,
             dict(item.options),
         )
 
