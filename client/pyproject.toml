@@ -6,7 +6,6 @@ dynamic = ["version"]
 [tool.poetry.dependencies]
 markdown = "^3.4.1"
 clique = "1.6.*"
-jsonschema = "^2.6.0"
 pyblish-base = "^1.8.11"
 pygments = "^2.15.0"
 speedcopy = "^2.2"
