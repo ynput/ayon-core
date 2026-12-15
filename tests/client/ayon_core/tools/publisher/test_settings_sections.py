@@ -8,7 +8,7 @@ from unittest import mock
 import pytest
 from qtpy import QtCore, QtWidgets
 
-from ayon_core.lib import BoolDef
+from ayon_core.lib import BoolDef, UILabelDef, UISeparatorDef
 from ayon_core.tools.publisher.widgets.product_info import ProductInfoWidget
 
 INSTANCE_ID = "instance"
@@ -127,3 +127,68 @@ def test_no_settings_label_hidden_without_selection(qtbot, tmp_path):
 
     assert not widget._no_settings_label.isVisibleTo(widget)
     assert not widget._filter_widget.isVisibleTo(widget)
+
+
+@pytest.mark.parametrize(
+    "extra_defs",
+    [
+        [UISeparatorDef("sep")],
+        [UISeparatorDef("sep"), UILabelDef("Options"), UISeparatorDef("sep2")],
+    ],
+)
+def test_optional_plugin_with_only_ui_defs_is_pooled(
+    qtbot, tmp_path, extra_defs
+):
+    active_def = BoolDef("active", label="Validate mesh", default=True)
+    publish_defs = [SimpleNamespace(
+        plugin_name="ValidateMesh",
+        plugin_label="Validate Mesh",
+        attr_defs=[active_def, *extra_defs],
+        instance_ids=[INSTANCE_ID],
+        values={"active": [(INSTANCE_ID, True, True)]},
+    )]
+    widget = _make_widget(qtbot, tmp_path, [], publish_defs)
+
+    widget.set_current_instances([SimpleNamespace(id=INSTANCE_ID)], False, [])
+
+    attrs_widget = widget.publish_attrs_widget
+    assert [
+        section.title for section in attrs_widget.get_sections()
+    ] == ["Optional plug-ins"]
+    visible_defs = [
+        attr_widget.attr_def.key
+        for attr_widget in attrs_widget._attr_def_widgets
+        if attr_widget.isVisibleTo(attrs_widget)
+    ]
+    assert visible_defs == ["active"]
+
+
+def test_section_titles_from_labels(qtbot, tmp_path):
+    """Labels after a separator title sections, without html tags."""
+    creator_attr_defs = [
+        BoolDef("use_cache", label="Use cache", default=False),
+        UISeparatorDef("sep"),
+        UILabelDef("<b>Export</b>"),
+        BoolDef("shaders", label="Shaders", default=False),
+    ]
+    creator_defs = [
+        (attr_def, {INSTANCE_ID: {"value": False, "default": False}})
+        for attr_def in creator_attr_defs
+    ]
+    publish_defs = [SimpleNamespace(
+        plugin_name="ExtractUSD",
+        plugin_label="Extract USD",
+        attr_defs=[
+            UISeparatorDef("sep"),
+            UILabelDef("<b>USD &amp; Options</b>"),
+            BoolDef("strip", label="Strip namespaces", default=False),
+        ],
+        instance_ids=[INSTANCE_ID],
+        values={"strip": [(INSTANCE_ID, False, False)]},
+    )]
+    widget = _make_widget(qtbot, tmp_path, creator_defs, publish_defs)
+
+    widget.set_current_instances([SimpleNamespace(id=INSTANCE_ID)], False, [])
+
+    titles = [entry.title for entry in widget._outline_widget._entries]
+    assert titles == ["Product settings", "Export", "USD & Options"]

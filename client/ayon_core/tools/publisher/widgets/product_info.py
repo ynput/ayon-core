@@ -95,36 +95,11 @@ class SettingsOutlineWidget(QtWidgets.QWidget):
     def _get_tooltip(self, idx: int) -> str:
         entry = self._entries[idx]
         lines = [f"<b>{entry.title}</b>"]
-        if entry.toggles:
-            lines.append(
-                f"{entry.toggles_on} of {entry.toggles} optional"
-                " plug-ins are on"
-            )
         if entry.enabled is False:
             lines.append("Plug-in is off")
         elif entry.enabled is None:
             lines.append("Plug-in is off for some of the selected items")
-        if entry.changed:
-            noun = "setting" if entry.changed == 1 else "settings"
-            lines.append(f"{entry.changed} {noun} changed from default")
-        if entry.differs:
-            noun = "settings differ"
-            if entry.differs == 1:
-                noun = "setting differs"
-            lines.append(
-                f"{entry.differs} {noun} between the selected items"
-            )
         return "<br>".join(lines)
-
-    @staticmethod
-    def _get_badge(entry: AttrsSectionInfo) -> str:
-        if entry.toggles:
-            return f"{entry.toggles_on}/{entry.toggles}"
-        if entry.enabled is False:
-            return "off"
-        if entry.enabled is None:
-            return "mixed"
-        return ""
 
     def _index_at(self, pos: QtCore.QPoint) -> int:
         idx = pos.y() // self.entry_height
@@ -175,27 +150,12 @@ class SettingsOutlineWidget(QtWidgets.QWidget):
             elif idx == self._hover_idx:
                 color = self._hover_color
 
-            right = rect.right() - 4
-            badge = self._get_badge(entry)
-            if badge:
-                badge_width = metrics.horizontalAdvance(badge)
-                painter.setPen(self._text_color)
-                painter.drawText(
-                    QtCore.QRect(
-                        right - badge_width, rect.top(),
-                        badge_width, rect.height()
-                    ),
-                    QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter,
-                    badge,
-                )
-                right -= badge_width + 8
-
             if entry.enabled is False:
                 color = QtGui.QColor(color)
                 color.setAlphaF(0.55)
             text_rect = QtCore.QRect(
                 self.text_offset, rect.top(),
-                max(0, right - self.text_offset), rect.height()
+                max(0, rect.right() - 4 - self.text_offset), rect.height()
             )
             painter.setPen(color)
             painter.drawText(
@@ -319,7 +279,7 @@ class ProductInfoWidget(QtWidgets.QWidget):
         attrs_layout.addStretch(1)
         attrs_scroll.setWidget(attrs_widget)
 
-        # Outline of sections with a summary of their values
+        # Outline of sections, clicking scrolls to the section
         outline_wrap = QtWidgets.QWidget(settings_widget)
         outline_wrap.setFixedWidth(200)
         outline_wrap.setVisible(False)
@@ -376,10 +336,10 @@ class ProductInfoWidget(QtWidgets.QWidget):
         thumbnail_widget.thumbnail_created.connect(self._on_thumbnail_create)
         thumbnail_widget.thumbnail_cleared.connect(self._on_thumbnail_clear)
         outline_widget.entry_clicked.connect(self._on_outline_click)
-        creator_attrs_widget.sections_changed.connect(outline_widget.update)
         publish_attrs_widget.sections_changed.connect(outline_widget.update)
         scroll_bar = attrs_scroll.verticalScrollBar()
         scroll_bar.valueChanged.connect(self._on_attrs_scroll)
+        scroll_bar.rangeChanged.connect(self._on_attrs_range_change)
 
         controller.register_event_callback(
             "create.model.instances.context.changed",
@@ -512,13 +472,25 @@ class ProductInfoWidget(QtWidgets.QWidget):
         entries = []
         if not self._creator_widget.isHidden():
             for section in self.creator_attrs_widget.get_sections():
-                section.anchor = self._creator_widget
+                if section.anchor is None:
+                    section.anchor = self._creator_widget
                 entries.append(section)
         if not self._publish_widget.isHidden():
             entries.extend(self.publish_attrs_widget.get_sections())
         self._outline_anchors = [section.anchor for section in entries]
         self._outline_widget.set_entries(entries)
-        self._outline_wrap.setVisible(len(entries) > 1)
+        # Positions of new section headers are known after layout
+        QtWidgets.QApplication.sendPostedEvents(
+            None, QtCore.QEvent.LayoutRequest
+        )
+        self._on_attrs_range_change()
+
+    def _on_attrs_range_change(self, *args) -> None:
+        # Outline helps only when not all settings fit in the view
+        self._outline_wrap.setVisible(
+            len(self._outline_anchors) > 1
+            and self._attrs_scroll.verticalScrollBar().maximum() > 0
+        )
         self._on_attrs_scroll()
 
     def _get_anchor_y(self, anchor: QtWidgets.QWidget) -> int:
