@@ -784,14 +784,6 @@ HintedLineEditButton {
     padding-right: 3px;
 }
 
-#InfoText {
-    padding-left: 0px;
-    padding-top: 0px;
-    padding-right: 20px;
-    background: transparent;
-    border: none;
-}
-
 #TypeEditor, #ToolEditor, #NameEditor, #NumberEditor {
     background: transparent;
     border-radius: 0.2em;
@@ -955,21 +947,7 @@ SearchItemDisplayWidget #ValueWidget {
     background: {color:bg-view-hover};
 }
 
-/* Publisher UI (Create/Publish) */
-#PublishWindow QAbstractSpinBox, QLineEdit, QPlainTextEdit, QTextEdit {
-    padding: 1px;
-}
-#PublishWindow QComboBox {
-    padding: 1px 1px 1px 0.2em;
-}
-#PublisherPanel QAbstractSpinBox, #PublisherPanel QLineEdit, #PublisherPanel QPlainTextEdit, #PublisherPanel QTextEdit,
-#PublisherPanel QComboBox, #PublisherPanel #FolderPathInputWidget, #PublisherPanel FilesView {
-    background: {color:publisher:bg-inputs};
-}
-#PublisherPanel QAbstractSpinBox:disabled, #PublisherPanel QLineEdit:disabled, #PublisherPanel QPlainTextEdit:disabled,
-#PublisherPanel QTextEdit:disabled, #PublisherPanel QComboBox:disabled, #PublisherPanel #FolderPathInputWidget:disabled {
-    background: {color:bg-inputs-disabled};
-}
+/* Pixmap button and folder path input */
 PixmapButton{
     border: 0px solid transparent;
     border-radius: 0.2em;
@@ -980,148 +958,6 @@ PixmapButton:hover {
 }
 PixmapButton:disabled {
     background: {color:bg-buttons-disabled};
-}
-
-#ThumbnailPixmapHoverButton {
-    font-size: 11pt;
-    background: {color:bg-view};
-}
-#ThumbnailPixmapHoverButton:hover {
-    background: {color:bg-buttons-hover};
-}
-
-#CreatorDetailedDescription {
-    padding-left: 5px;
-    padding-right: 5px;
-    padding-top: 5px;
-    background: transparent;
-    border: 1px solid {color:border};
-}
-
-#PublishLogConsole {
-    font-family: "Noto Sans Mono";
-    border: none;
-    background: transparent;
-}
-#PublishLogMatches {
-    font-family: "Noto Sans Mono";
-    background: {color:publisher:tab-bg};
-}
-#VariantInput[state="new"], #VariantInput[state="new"]:focus, #VariantInput[state="new"]:hover {
-    border-color: {color:publisher:success};
-}
-#VariantInput[state="invalid"], #VariantInput[state="invalid"]:focus, #VariantInput[state="invalid"]:hover {
-    border-color: {color:publisher:error};
-}
-
-#VariantInput[state="empty"], #VariantInput[state="empty"]:focus, #VariantInput[state="empty"]:hover {
-    border-color: {color:bg-inputs};
-}
-
-#VariantInput[state="exists"], #VariantInput[state="exists"]:focus, #VariantInput[state="exists"]:hover {
-    border-color: #4E76BB;
-}
-
-#MultipleItemView {
-    background: transparent;
-    border: none;
-}
-
-#MultipleItemView:item {
-    background: {color:bg-view-selection};
-    border-radius: 0.4em;
-}
-
-#InstanceListView {
-    border: none;
-    background: transparent;
-}
-
-#InstanceListView::branch,
-#InstanceListView::branch:hover,
-#InstanceListView::branch:selected {
-    background: transparent;
-}
-
-#InstanceListView::item,
-#InstanceListView::item:hover,
-#InstanceListView::item:selected,
-#InstanceListView::item:selected:hover {
-    background: transparent;
-}
-#InstanceListGroupWidget {
-    border: none;
-    background: transparent;
-}
-
-#ListViewProductName[state="invalid"] {
-    color: {color:publisher:error};
-}
-
-#ListViewProductName[state="disabled"] {
-    color: {color:publisher:disabled};
-}
-
-#PublisherVerticalScrollArea QScrollBar {
-    background: transparent;
-    margin: 0;
-    border: none;
-}
-
-#PublisherVerticalScrollArea QScrollBar:horizontal {
-    height: 10px;
-    margin: 0;
-}
-
-#PublisherVerticalScrollArea QScrollBar:vertical {
-    width: 10px;
-    margin: 0;
-}
-
-#PublisherVerticalScrollArea QScrollBar::handle {
-    background: {color:bg-scroll-handle};
-    border-radius: 4px;
-    margin: 1px;
-}
-
-#PublisherVerticalScrollArea QScrollBar::handle:horizontal {
-    min-width: 20px;
-    min-height: 8px;
-}
-
-#PublisherVerticalScrollArea QScrollBar::handle:vertical {
-    min-height: 20px;
-    min-width: 8px;
-}
-
-ValidationArtistMessage QLabel {
-    font-size: 20pt;
-    font-weight: bold;
-}
-
-#PublishErrorInstanceList {
-    border: none;
-    background: transparent;
-}
-
-#PublishErrorInstanceList::item {
-    border: none;
-    border-radius: 4px;
-    padding: 4px 6px;
-}
-
-#InstancesLogsView {
-    border: none;
-    background: transparent;
-}
-
-#PublishLogMessage {
-    border: none;
-    padding: 0;
-}
-
-#PublishInstanceLogsLabel {
-    font-weight: bold;
 }
 
 #FolderPathInputWidget {
@@ -1161,53 +997,8 @@ ValidationArtistMessage QLabel {
     background: {color:bg-inputs-disabled};
 }
 
-#TasksCombobox[state="invalid"], #FolderPathInputWidget[state="invalid"], #FolderPathInputButton[state="invalid"] {
+#FolderPathInputWidget[state="invalid"], #FolderPathInputButton[state="invalid"] {
     border-color: {color:publisher:error};
-}
-
-/* Bar on the filled status frame: lighter chunk on darker track */
-#PublishProgressBar[state="0"], #PublishProgressBar[state="1"], #PublishProgressBar[state="2"], #PublishProgressBar[state="3"] {
-    background: rgba(0, 0, 0, 0.18);
-    border-color: rgba(0, 0, 0, 0.3);
-    color: rgba(0, 0, 0, 0.8);
-}
-
-#PublishProgressBar[state="0"]::chunk, #PublishProgressBar[state="1"]::chunk, #PublishProgressBar[state="2"]::chunk {
-    background: rgba(255, 255, 255, 0.5);
-}
-
-#PublishProgressBar[state="4"]::chunk, #PublishProgressBar[state="5"]::chunk, #PublishProgressBar[state="6"]::chunk {
-    background: {color:bg-buttons};
-}
-
-#PublishProgressBar[state="4"], #PublishProgressBar[state="5"], #PublishProgressBar[state="6"] {
-    background: {color:bg-inputs};
-}
-
-#PublishDetailViews {
-    background: transparent;
-}
-#PublishDetailViews::item {
-    margin: 1px 0px 1px 0px;
-}
-#ProductTypeIconLabel {
-    font-size: 10pt;
-}
-#ArrowBtn, #ArrowBtn:disabled, #ArrowBtn:hover {
-    background: transparent;
-}
-
-#PluginDetailsContent {
-    background: {color:bg-inputs};
-    border-radius: 0.2em;
-}
-#PluginDetailsContent #PluginLabel {
-    font-size: 14pt;
-    font-weight: bold;
-}
-
-CreateNextPageOverlay {
-    font-size: 32pt;
 }
 
 #ProjectListWidget QLabel {
@@ -1420,13 +1211,4 @@ WarningLabel {
 }
 SupportLabel {
     color: {color:font-disabled};
-}
-
-/* Publish options */
-#PublishOptionsWidget QAbstractSpinBox {
-    max-height: 20px;
-}
-#PublishOptionsWidget #FolderPathInputButton {
-    qproperty-iconSize: 14px 14px;
-    padding: 0px 4px;
 }

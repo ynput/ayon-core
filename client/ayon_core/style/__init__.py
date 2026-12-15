@@ -115,7 +115,7 @@ def get_objected_colors(*keys):
     return copy.deepcopy(output)
 
 
-def _load_stylesheet():
+def _load_stylesheet(style_path=None):
     """Load strylesheet and trigger all related callbacks.
 
     Style require more than a stylesheet string. Stylesheet string
@@ -123,12 +123,17 @@ def _load_stylesheet():
     and load fonts used in stylesheets.
 
     Also replace values from stylesheet data into stylesheet text.
+
+    Args:
+        style_path (Optional[str]): Stylesheet file, the global AYON
+            stylesheet is used when not passed.
     """
     from . import qrc_resources
 
     qrc_resources.qInitResources()
 
-    style_path = os.path.join(current_dir, "style.css")
+    if style_path is None:
+        style_path = os.path.join(current_dir, "style.css")
     with open(style_path, "r") as style_file:
         stylesheet = style_file.read()
 
@@ -199,6 +204,23 @@ def load_stylesheet():
         _Cache.stylesheet = _load_stylesheet()
     _load_font()
     return _Cache.stylesheet
+
+
+def load_tool_stylesheet(style_path):
+    """Load stylesheet of a tool that does not use the AYON stylesheet.
+
+    Values from stylesheet data are filled in the same way as in the AYON
+    stylesheet.
+
+    Args:
+        style_path (str): Path to the stylesheet file of the tool.
+
+    Returns:
+        str: Stylesheet of the tool.
+    """
+    stylesheet = _load_stylesheet(style_path)
+    _load_font()
+    return stylesheet
 
 
 def get_app_icon_path():

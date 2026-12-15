@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import re
 import json
 import time
 import collections
@@ -31,7 +30,7 @@ from ayon_core.ui.components import (
 )
 from ayon_core.ui.style_types import get_ayon_style
 
-from .constants import ResetKeySequence
+from .constants import ResetKeySequence, PUBLISHER_STYLE_PATH
 from .publish_report_viewer import PublishReportViewerWidget
 from .abstract import CardMessageTypes, AbstractPublisherFrontend
 from .control_qt import QtPublisherController
@@ -58,27 +57,6 @@ if typing.TYPE_CHECKING:
     from ayon_core.tools.common_models import TaskTypeItem
 
     from .widgets.typing import TabIdentifier
-
-
-def _get_stylesheet() -> str:
-    """AYON stylesheet without background of plain widgets.
-
-    AY containers paint backgrounds of the window and its panels. Plain
-    wrapper widgets would cover them with the stylesheet background.
-    Dialogs opened from the publisher still need it.
-    """
-    stylesheet = style.load_stylesheet()
-    bg_color = style.get_colors_data()["bg"]
-    stylesheet, count = re.subn(
-        r"^(QWidget \{[^}]*?background:)[^;]+;",
-        r"\1 transparent;",
-        stylesheet,
-        count=1,
-        flags=re.MULTILINE,
-    )
-    if not count:
-        return stylesheet
-    return stylesheet + f"\nQDialog {{background: {bg_color};}}\n"
 
 
 class _LoadingOverlay(QtWidgets.QWidget):
@@ -693,7 +671,7 @@ class PublisherWindow(QtWidgets.QDialog):
 
     def _on_first_show(self):
         self.resize(self.default_width, self.default_height)
-        self.setStyleSheet(_get_stylesheet())
+        self.setStyleSheet(style.load_tool_stylesheet(PUBLISHER_STYLE_PATH))
         center_window(self)
         self._reset_on_show = self._reset_on_first_show
         if self._reset_on_show:
