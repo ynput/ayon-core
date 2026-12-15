@@ -692,23 +692,14 @@ HintedLineEditInput:disabled {
     background: {color:bg-inputs-disabled};
 }
 HintedLineEditButton {
-    border: 1px solid {color:border};
-    border-left: none;
+    border: none;
     border-radius: 0.2em;
     border-bottom-left-radius: 0px;
     border-top-left-radius: 0px;
     padding: 0px;
     qproperty-iconSize: 11px 11px;
-    min-width: 26px;
-    max-width: 26px;
-    background: {color:bg-inputs};
-    qproperty-icon: url(:/openpype/images/combobox_arrow.png);
-}
-HintedLineEditButton:hover {
-    border-color: {color:border-hover};
-}
-HintedLineEditButton[inputFocus="1"] {
-    border-color: {color:border-focus};
+    min-width: 27px;
+    max-width: 27px;
 }
 
 #InfoText {
@@ -728,13 +719,11 @@ HintedLineEditButton[inputFocus="1"] {
     padding: 1px 1px 1px 0.2em;
 }
 #PublisherPanel QAbstractSpinBox, #PublisherPanel QLineEdit, #PublisherPanel QPlainTextEdit, #PublisherPanel QTextEdit,
-#PublisherPanel QComboBox, #PublisherPanel #FolderPathInputWidget, #PublisherPanel FilesView,
-#PublisherPanel HintedLineEditButton {
+#PublisherPanel QComboBox, #PublisherPanel #FolderPathInputWidget, #PublisherPanel FilesView {
     background: {color:publisher:bg-inputs};
 }
 #PublisherPanel QAbstractSpinBox:disabled, #PublisherPanel QLineEdit:disabled, #PublisherPanel QPlainTextEdit:disabled,
-#PublisherPanel QTextEdit:disabled, #PublisherPanel QComboBox:disabled, #PublisherPanel #FolderPathInputWidget:disabled,
-#PublisherPanel HintedLineEditButton:disabled {
+#PublisherPanel QTextEdit:disabled, #PublisherPanel QComboBox:disabled, #PublisherPanel #FolderPathInputWidget:disabled {
     background: {color:bg-inputs-disabled};
 }
 PixmapButton{
@@ -774,22 +763,18 @@ PixmapButton:disabled {
     font-family: "Noto Sans Mono";
     background: {color:publisher:tab-bg};
 }
-#VariantInput[state="new"], #VariantInput[state="new"]:focus, #VariantInput[state="new"]:hover,
-HintedLineEditButton[state="new"] {
+#VariantInput[state="new"], #VariantInput[state="new"]:focus, #VariantInput[state="new"]:hover {
     border-color: {color:publisher:success};
 }
-#VariantInput[state="invalid"], #VariantInput[state="invalid"]:focus, #VariantInput[state="invalid"]:hover,
-HintedLineEditButton[state="invalid"] {
+#VariantInput[state="invalid"], #VariantInput[state="invalid"]:focus, #VariantInput[state="invalid"]:hover {
     border-color: {color:publisher:error};
 }
 
-#VariantInput[state="empty"], #VariantInput[state="empty"]:focus, #VariantInput[state="empty"]:hover,
-HintedLineEditButton[state="empty"] {
+#VariantInput[state="empty"], #VariantInput[state="empty"]:focus, #VariantInput[state="empty"]:hover {
     border-color: {color:bg-inputs};
 }
 
-#VariantInput[state="exists"], #VariantInput[state="exists"]:focus, #VariantInput[state="exists"]:hover,
-HintedLineEditButton[state="exists"] {
+#VariantInput[state="exists"], #VariantInput[state="exists"]:focus, #VariantInput[state="exists"]:hover {
     border-color: #4E76BB;
 }
 
