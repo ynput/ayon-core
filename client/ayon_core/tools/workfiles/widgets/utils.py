@@ -4,12 +4,14 @@ import re
 
 from qtpy import QtWidgets, QtCore
 
+from ayon_core.lib import MaterialSymbolsIcon
 from ayon_core.ui.components.tree_view import TreeViewItemDelegate
 from ayon_core.ui.components.user_avatars import (
     ITEM_AVATAR_SIZE,
     UserAvatarCache,
     set_avatar_decoration,
 )
+from ayon_core.tools.utils import get_qt_icon
 from ayon_core.tools.utils.delegates import pretty_timestamp
 
 
@@ -51,6 +53,10 @@ def save_changes_prompt(parent: QtWidgets.QWidget) -> bool | None:
 
 # Login name of the user shown in the 'Author' column
 USERNAME_ROLE = QtCore.Qt.UserRole + 50
+# Versions published from the workfile, list of 'PublishedVersionItem'
+PUBLISHED_VERSIONS_ROLE = QtCore.Qt.UserRole + 51
+
+PUBLISHED_ICON_SIZE = 16
 
 _NUMBERS_RE = re.compile(r"(\d+)")
 
@@ -112,7 +118,9 @@ class NaturalSortProxyModel(QtCore.QSortFilterProxyModel):
 class WorkfilesDelegate(TreeViewItemDelegate):
     """Unified delegate for the workfiles tree view.
 
-    Column 0: workfile name with middle-elide.
+    Column 0: workfile name with middle-elide, and a publish icon on the
+        right when versions were published from the workfile. Hovering
+        the icon shows the versions in a popup, a click pins it.
     Column 1: author name with the avatar of the user.
     Column 2: pretty-printed timestamp (falls back to ``"N/A"``).
 
@@ -121,11 +129,76 @@ class WorkfilesDelegate(TreeViewItemDelegate):
             view should be repainted when an avatar is updated.
         parent (QtWidgets.QWidget): The parent widget.
         style_model (StyleData): Style data of the tree view.
+        published_versions_popup (PublishedVersionsPopup | None): Popup
+            showing versions published from a workfile.
     """
 
-    def __init__(self, avatar_cache, parent=None, style_model=None):
+    def __init__(
+        self,
+        avatar_cache,
+        parent=None,
+        style_model=None,
+        published_versions_popup=None,
+    ):
         super().__init__(parent=parent, style_model=style_model)
         self._avatar_cache = avatar_cache
+        self._published_versions_popup = published_versions_popup
+        self._published_icon = get_qt_icon(
+            MaterialSymbolsIcon(name="chip_extraction")
+        )
+
+    def paint(self, painter, option, index):
+        super().paint(painter, option, index)
+        icon_rect = self._get_published_icon_rect(option, index)
+        if icon_rect is not None:
+            self._published_icon.paint(painter, icon_rect)
+
+    def helpEvent(self, event, view, option, index):
+        icon_rect = self._get_published_icon_rect(option, index)
+        if (
+            event.type() == QtCore.QEvent.ToolTip
+            and icon_rect is not None
+            and icon_rect.contains(event.pos())
+            and self._published_versions_popup is not None
+        ):
+            self._published_versions_popup.show_versions(
+                index.data(PUBLISHED_VERSIONS_ROLE), icon_rect
+            )
+            return True
+        return super().helpEvent(event, view, option, index)
+
+    def editorEvent(self, event, model, option, index):
+        # Click on the icon pins the popup with the versions
+        if (
+            event.type() == QtCore.QEvent.MouseButtonPress
+            and event.button() == QtCore.Qt.LeftButton
+            and self._published_versions_popup is not None
+        ):
+            icon_rect = self._get_published_icon_rect(option, index)
+            if icon_rect is not None and icon_rect.contains(event.pos()):
+                self._published_versions_popup.show_versions(
+                    index.data(PUBLISHED_VERSIONS_ROLE),
+                    icon_rect,
+                    pinned=True,
+                )
+                return True
+        return super().editorEvent(event, model, option, index)
+
+    def _get_reserved_right_width(self, option, index):
+        if self._get_published_icon_rect(option, index) is None:
+            return 0
+        return PUBLISHED_ICON_SIZE + 6  # padding
+
+    @staticmethod
+    def _get_published_icon_rect(option, index):
+        if index.column() != 0 or not index.data(PUBLISHED_VERSIONS_ROLE):
+            return None
+        icon_rect = QtCore.QRect(
+            0, 0, PUBLISHED_ICON_SIZE, PUBLISHED_ICON_SIZE
+        )
+        icon_rect.moveCenter(option.rect.center())
+        icon_rect.moveRight(option.rect.right() - 4)
+        return icon_rect
 
     def initStyleOption(self, option, index):
         super().initStyleOption(option, index)
