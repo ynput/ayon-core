@@ -13,6 +13,7 @@ from ayon_core.pipeline.create import (
     TaskNotSetError,
 )
 from ayon_core.tools.utils import (
+    ComboBox,
     PlaceholderLineEdit,
     BaseClickableFrame,
     set_style_property,
@@ -221,7 +222,7 @@ class TasksComboboxProxy(QtCore.QSortFilterProxyModel):
         return True
 
 
-class TasksCombobox(QtWidgets.QComboBox):
+class TasksCombobox(ComboBox):
     """Combobox to show tasks for selected instances.
 
     Combobox gives ability to select only from intersection of task names for
@@ -238,10 +239,6 @@ class TasksCombobox(QtWidgets.QComboBox):
         super().__init__(parent)
         self.setObjectName("TasksCombobox")
 
-        # Set empty delegate to propagate stylesheet to a combobox
-        delegate = QtWidgets.QStyledItemDelegate()
-        self.setItemDelegate(delegate)
-
         model = TasksModel(controller, True)
         proxy_model = TasksComboboxProxy()
         proxy_model.setSourceModel(model)
@@ -249,7 +246,6 @@ class TasksCombobox(QtWidgets.QComboBox):
 
         self.currentIndexChanged.connect(self._on_index_change)
 
-        self._delegate = delegate
         self._model = model
         self._proxy_model = proxy_model
         self._origin_value = []
