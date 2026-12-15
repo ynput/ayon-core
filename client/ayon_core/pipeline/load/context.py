@@ -817,6 +817,12 @@ class LoadContext:
         for plugin in result[LoaderPlugin].plugins:
             if issubclass(plugin, ProductLoaderPlugin):
                 continue
+            if plugin.__name__ in plugins_by_id:
+                self.log.warning(
+                    f"Legacy loader '{plugin.__name__}' is skipped, a load"
+                    " plugin has the same identifier."
+                )
+                continue
             compatible_hooks = [
                 hook_cls
                 for hook_cls in sorted_hooks

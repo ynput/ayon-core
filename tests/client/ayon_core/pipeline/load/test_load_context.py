@@ -915,3 +915,18 @@ def test_switch_loads_before_removing(load_context_factory):
     assert result.items[0].error == "load failed"
     assert source.removed == []
     assert load_context.get_container_by_id(old.id) is old
+
+
+def test_load_plugin_wins_over_legacy_loader_of_same_name(
+    load_context_factory
+):
+    class SceneLoadPluginLegacy(LegacyAbcLoader):
+        pass
+
+    SceneLoadPluginLegacy.__name__ = "SceneLoadPlugin"
+    load_context = load_context_factory(
+        [SceneLoadPlugin], legacy_classes=[SceneLoadPluginLegacy]
+    )
+
+    plugin = load_context.get_plugin("SceneLoadPlugin")
+    assert type(plugin) is SceneLoadPlugin
