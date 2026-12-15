@@ -673,35 +673,41 @@ def test_switch_to_incompatible_representation_fails(load_context_factory):
 
 
 class SwitchHookPlugin(SceneLoadPlugin):
-    """Plugin with own behavior when switching its own containers."""
+    """Plugin that sees all switched containers at once."""
 
     def initialize(self):
         super().initialize()
+        self.update_batches = []
         self.switched = []
+
+    def update_batch(self, items):
+        self.update_batches.append(len(items))
+        return super().update_batch(items)
 
     def switch(self, container, context):
         self.switched.append(container.id)
         return super().switch(container, context)
 
 
-def test_switch_within_plugin_goes_through_switch(load_context_factory):
+def test_switch_within_plugin_is_one_update_batch(load_context_factory):
     load_context = load_context_factory([SwitchHookPlugin])
     plugin = load_context.get_plugin("SwitchHookPlugin")
-    container = load_context.load_representations(
-        "SwitchHookPlugin", [make_context()]
-    ).containers[0]
+    containers = load_context.load_representations(
+        "SwitchHookPlugin", [make_context(), make_context()]
+    ).containers
     load_context.get_containers()
     new_context = make_context()
 
     result = load_context.switch_containers(
-        "SwitchHookPlugin", [(container, new_context)]
+        "SwitchHookPlugin",
+        [(container, new_context) for container in containers],
     )
 
     assert result.success
-    assert plugin.switched == [container.id]
-    assert plugin.updated == [(container.id, new_context.representation_id)]
-    assert container.representation_id == new_context.representation_id
-    assert load_context.get_container_by_id(container.id) is container
+    assert plugin.update_batches == [2]
+    assert plugin.switched == []
+    assert containers[0].representation_id == new_context.representation_id
+    assert load_context.get_container_by_id(containers[0].id) is containers[0]
 
 
 class LegacySwitchLoader(LegacyAbcLoader):
@@ -747,6 +753,21 @@ def test_legacy_switch_rules(load_context_factory):
     )
     assert result.success
     assert LegacyNoSwitchLoader.updated == ["legacy_CON"]
+
+    own_container = ContainerItem(
+        load_plugin_identifier="LegacySwitchLoader",
+        scene_identifier="own_CON",
+        project_name=context.project_name,
+        representation_id=context.representation_id,
+        label="own",
+        namespace="ns",
+        scene_data={"objectName": "own_CON"},
+    )
+    result = load_context.switch_containers(
+        "LegacySwitchLoader", [(own_container, make_context())]
+    )
+    assert result.success
+    assert LegacySwitchLoader.switched == ["own_CON"]
 
     legacy_icon = load_context.get_plugin("LegacySwitchLoader").icon
     assert legacy_icon == {

@@ -824,31 +824,24 @@ class LoadPlugin(ABC):
         container: ContainerItem,
         context: RepresentationContext,
     ) -> list[ContainerItem]:
-        """Switch a container to another representation with this plugin.
+        """Take over a container of another plugin.
 
-        The plugin decides what happens with the old container. By
-            default, a container of this plugin is updated. For a container
-            of another plugin 'context' is loaded, then the old container
-            is removed through its own plugin, so a failed load keeps it.
-            Override to convert the old container instead, e.g. to keep
-            edits made in the scene, and call 'super().switch' for the
-            default.
+        Called by 'switch_batch' for containers of other plugins, the
+            plugin's own containers are updated. By default 'context' is
+            loaded, then the old container is removed through its own
+            plugin, so a failed load keeps it. Override to convert the old
+            container instead, e.g. to keep edits made in the scene, and
+            call 'super().switch' for the default.
 
         Args:
-            container (ContainerItem): Container to switch.
+            container (ContainerItem): Container of another plugin.
             context (RepresentationContext): Representation to switch to.
 
         Returns:
             list[ContainerItem]: Containers replacing the old one, or the
-                old container when it was switched in place.
+                old container when it was converted in place.
 
         """
-        if container.load_plugin_identifier == self.identifier:
-            result = self.update_batch([(container, context)])[0]
-            if not result.success:
-                raise RuntimeError(result.error)
-            return [container]
-
         containers = self.load(LoadItem(
             context,
             options=self.get_default_options([context]),
@@ -868,6 +861,9 @@ class LoadPlugin(ABC):
     ) -> list[LoadItemResult]:
         """Switch containers to other representations with this plugin.
 
+        The plugin's own containers are updated in one 'update_batch',
+            containers of other plugins are taken over with 'switch'.
+
         Args:
             items (list[tuple[ContainerItem, RepresentationContext]]):
                 Containers with the representation to switch to.
@@ -876,15 +872,29 @@ class LoadPlugin(ABC):
             list[LoadItemResult]: Result per item, in order of items.
 
         """
-        results = []
-        for item in items:
+        results: list[LoadItemResult | None] = [None] * len(items)
+        own_indexes = [
+            index
+            for index, (container, _) in enumerate(items)
+            if container.load_plugin_identifier == self.identifier
+        ]
+        if own_indexes:
+            update_results = self.update_batch(
+                [items[index] for index in own_indexes]
+            )
+            for index, result in zip(own_indexes, update_results):
+                results[index] = result
+
+        for index, item in enumerate(items):
+            if results[index] is not None:
+                continue
             container, context = item
             try:
                 containers = self.switch(container, context)
-                results.append(LoadItemResult(item, list(containers or [])))
+                results[index] = LoadItemResult(item, list(containers or []))
             except Exception as exc:
                 self.log.warning("Switch failed", exc_info=True)
-                results.append(LoadItemResult.from_exception(item, exc))
+                results[index] = LoadItemResult.from_exception(item, exc)
         return results
 
 
@@ -999,6 +1009,23 @@ class LegacyLoadPlugin(LoadPlugin):
             container.scene_data, context.to_legacy_dict()
         )
         return [container]
+
+    def switch_batch(
+        self,
+        items: list[tuple[ContainerItem, RepresentationContext]],
+    ) -> list[LoadItemResult]:
+        if not hasattr(self._plugin_cls, "switch"):
+            return super().switch_batch(items)
+
+        # A legacy 'switch' gets all containers, also its own, as before
+        results = []
+        for item in items:
+            try:
+                results.append(LoadItemResult(item, self.switch(*item)))
+            except Exception as exc:
+                self.log.warning("Switch failed", exc_info=True)
+                results.append(LoadItemResult.from_exception(item, exc))
+        return results
 
     def _load_legacy(self, item: LoadItem) -> Any:
         context = item.context
