@@ -117,7 +117,7 @@ class ReviewInspector(AYContainer):
         # Version info
         self.add_widget(
             AYLabel(
-                "Version Info",
+                "Version info",
                 variant=AYLabel.Variants.Default,
                 rel_text_size=1,
             )

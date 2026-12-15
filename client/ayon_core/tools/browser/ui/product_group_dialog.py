@@ -34,7 +34,7 @@ class ProductGroupDialog(QtWidgets.QDialog):
         self.setMinimumWidth(250)
         self.setModal(True)
 
-        main_label = QtWidgets.QLabel("Group Name", self)
+        main_label = QtWidgets.QLabel("Group name", self)
 
         name_line_edit = HintedLineEdit(parent=self)
         name_line_edit.setPlaceholderText("Remain blank to ungroup..")
