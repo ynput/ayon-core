@@ -873,8 +873,8 @@ PixmapButton:disabled {
     border-bottom-left-radius: 0px;
     border-top-left-radius: 0px;
     padding: 0px;
-    min-width: 26px;
-    max-width: 26px;
+    min-width: 18px;
+    max-width: 18px;
     qproperty-iconSize: 11px 11px;
     border-left: 1px solid {color:border};
     border-right: none;
@@ -1024,5 +1024,5 @@ SupportLabel {
 }
 /* Same width as the folder picker button above it */
 #PublishOptionsWidget TasksCombobox::drop-down {
-    width: 26px;
+    width: 18px;
 }
