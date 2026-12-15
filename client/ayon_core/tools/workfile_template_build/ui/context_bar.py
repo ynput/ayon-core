@@ -128,7 +128,7 @@ class ContextBarWidget(AYContainer):
     Signals:
         context_change_requested: User wants to choose a different context.
         context_reset_requested: User wants to use the context of the scene.
-        test_build_requested: User wants to test build all placeholders.
+        execute_build_requested: User wants to populate all placeholders.
         open_template_requested: User wants to open the template file.
         build_from_template_requested: User wants to import the template
             into the current scene and populate it.
@@ -136,7 +136,7 @@ class ContextBarWidget(AYContainer):
     """
     context_change_requested = QtCore.Signal()
     context_reset_requested = QtCore.Signal()
-    test_build_requested = QtCore.Signal()
+    execute_build_requested = QtCore.Signal()
     open_template_requested = QtCore.Signal()
     build_from_template_requested = QtCore.Signal()
 
@@ -165,7 +165,7 @@ class ContextBarWidget(AYContainer):
             variant=AYButton.Variants.Surface,
             icon="folder",
             tooltip=(
-                "Test context: previews and test builds use this folder and"
+                "Test context: previews and executions use this folder and"
                 " task.\n"
                 "Click to choose a different context."
             ),
@@ -180,19 +180,17 @@ class ContextBarWidget(AYContainer):
             ),
         )
         reset_btn.setVisible(False)
-        test_build_btn = AYButton(
-            "Test build",
+        execute_build_btn = AYButton(
+            "Execute",
             parent=self,
             variant=AYButton.Variants.Surface,
             icon=RUN_ICON,
             tooltip=(
-                "Test build: run every placeholder already in the open"
+                "Execute: run every placeholder already in the open"
                 " scene for the test context.\n"
-                "No template is imported or opened, and it can be repeated"
-                " after changes."
             ),
         )
-        test_build_btn.setEnabled(False)
+        execute_build_btn.setEnabled(False)
         open_template_btn = AYButton(
             "Open Template",
             parent=self,
@@ -215,7 +213,8 @@ class ContextBarWidget(AYContainer):
         )
 
         # Actions are grouped and ordered as the workflow: choose or build a
-        #   template, pick the context to preview it in, then test build.
+        #   template, pick the context to preview it in, then execute to
+        # populate the placeholders.
         controls_widget = AYContainer(
             self,
             layout=AYContainer.Layout.HBox,
@@ -228,7 +227,7 @@ class ContextBarWidget(AYContainer):
         controls_widget.add_widget(context_btn)
         controls_widget.add_widget(reset_btn)
         controls_widget.layout().addSpacing(6)
-        controls_widget.add_widget(test_build_btn)
+        controls_widget.add_widget(execute_build_btn)
 
         self.add_widget(icon_label)
         self.add_widget(workfile_label)
@@ -238,7 +237,7 @@ class ContextBarWidget(AYContainer):
 
         context_btn.clicked.connect(self.context_change_requested)
         reset_btn.clicked.connect(self.context_reset_requested)
-        test_build_btn.clicked.connect(self.test_build_requested)
+        execute_build_btn.clicked.connect(self.execute_build_requested)
         open_template_btn.clicked.connect(self.open_template_requested)
         build_template_btn.clicked.connect(
             self.build_from_template_requested
@@ -250,8 +249,8 @@ class ContextBarWidget(AYContainer):
         self._context_btn = context_btn
         self._reset_btn = reset_btn
         self._controls_widget = controls_widget
-        self._test_build_btn = test_build_btn
-        self._test_build_tooltip = test_build_btn.toolTip()
+        self._execute_build_btn = execute_build_btn
+        self._test_build_tooltip = execute_build_btn.toolTip()
         self._open_template_btn = open_template_btn
         self._build_template_btn = build_template_btn
         self._template_actions = (open_template_btn, build_template_btn)
@@ -314,7 +313,7 @@ class ContextBarWidget(AYContainer):
     def set_test_build_enabled(
         self, enabled: bool, reason: Optional[str] = None
     ) -> None:
-        """Allow test building all placeholders.
+        """Allow populating all placeholders.
 
         Args:
             enabled (bool): All placeholders can be run.
@@ -322,8 +321,8 @@ class ContextBarWidget(AYContainer):
                 possible.
 
         """
-        self._test_build_btn.setEnabled(enabled)
-        self._test_build_btn.setToolTip(
+        self._execute_build_btn.setEnabled(enabled)
+        self._execute_build_btn.setToolTip(
             reason or self._test_build_tooltip
         )
 

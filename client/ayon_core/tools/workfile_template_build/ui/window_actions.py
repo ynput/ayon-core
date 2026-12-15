@@ -42,13 +42,13 @@ class WindowActionsMixin:
         self._editor_widget.revert_to_original()
         self._refresh_guarded()
 
-    def _on_run_template_build_request(self):
+    def _on_execute_build_request(self):
         if (
             self._pages_widget.currentIndex() == EDITOR_PAGE
             and self._editor_widget.has_unsaved_changes()
         ):
-            # A test build should be quick: apply the current editor values
-            #   first instead of forcing a separate Save + Test build round
+            # An execute build should be quick: apply the current editor values
+            #   first instead of forcing a separate Save + Execute build round
             #   trip.
             if not self._editor_widget.save_changes():
                 QtWidgets.QMessageBox.information(
@@ -61,14 +61,14 @@ class WindowActionsMixin:
                 )
                 return
 
-        self._set_busy(True, "Test building placeholders...")
+        self._set_busy(True, "Executing placeholders...")
         try:
             result = self._controller.run_template_build(
                 progress_callback=self._on_build_progress
             )
         except Exception:
             result = None
-            self._show_unexpected_error("Failed to test build the scene")
+            self._show_unexpected_error("Failed to execute the placeholders")
         finally:
             self._set_busy(False)
 
@@ -79,7 +79,7 @@ class WindowActionsMixin:
         self._update_placeholders()
         self._update_build_status(result)
 
-        # A test build keeps the report available from the status button
+        # An execute build keeps the report available from the status button
         #   instead of opening a modal dialog on every iteration.
         has_results = bool(self._controller.get_last_build_results())
         if not result.success and not has_results:

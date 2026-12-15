@@ -666,20 +666,20 @@ class TestEditorActions:
 
 class TestBuild:
     def test_build_button_is_disabled_without_placeholders(self, window):
-        assert not window._context_bar._test_build_btn.isEnabled()
+        assert not window._context_bar._execute_build_btn.isEnabled()
 
     def test_build_button_is_enabled_with_placeholders(self, window):
         window._on_create_request()
         window._on_create_confirmed("fake", {"name": "one"})
 
-        assert window._context_bar._test_build_btn.isEnabled()
+        assert window._context_bar._execute_build_btn.isEnabled()
 
     def test_test_build_runs_without_confirmation(self, window, builder):
         window._on_create_request()
         window._on_create_confirmed("fake", {"name": "one"})
         builder.runs.clear()
 
-        window._on_run_template_build_request()
+        window._on_execute_build_request()
 
         assert builder.runs == ["node_1"]
         assert getattr(window, "_build_report_dialog", None) is None
@@ -694,7 +694,7 @@ class TestBuild:
         _name_input(window).setText("changed")
         assert window._editor_widget.has_unsaved_changes()
 
-        window._on_run_template_build_request()
+        window._on_execute_build_request()
 
         assert builder.nodes["node_1"]["name"] == "changed"
         assert builder.runs == ["node_1"]
@@ -703,13 +703,13 @@ class TestBuild:
         window._on_create_request()
         window._on_create_confirmed("fake", {"name": "one"})
 
-        window._on_run_template_build_request()
+        window._on_execute_build_request()
 
         status_btn = window._build_status_btn
         assert status_btn.isVisible()
         assert status_btn.text() == "1 populated"
         assert "[OK]" in status_btn.toolTip()
-        # A test build does not open the report automatically; it stays
+        # An execute build does not open the report automatically; it stays
         #   available from the status button.
         assert getattr(window, "_build_report_dialog", None) is None
 
@@ -724,7 +724,7 @@ class TestBuild:
 
         _Plugin.fail_on = "run"
         try:
-            window._on_run_template_build_request()
+            window._on_execute_build_request()
         finally:
             _Plugin.fail_on = None
 
@@ -905,7 +905,7 @@ class TestContextBar:
             layout.indexOf(context_bar._open_template_btn)
             < layout.indexOf(context_bar._build_template_btn)
             < layout.indexOf(context_bar._context_btn)
-            < layout.indexOf(context_bar._test_build_btn)
+            < layout.indexOf(context_bar._execute_build_btn)
         )
 
     def test_unsaved_scene_is_shown(self, window):
@@ -1128,7 +1128,7 @@ class TestRunSupport:
         window._on_create_request("fake")
         window._on_create_confirmed("fake", {"name": "one"})
 
-        test_build_btn = window._context_bar._test_build_btn
+        test_build_btn = window._context_bar._execute_build_btn
         assert test_build_btn.isEnabled()
 
         result = window._controller.run_template_build()
@@ -1278,7 +1278,7 @@ class TestUnsavedChangeGuards:
         assert button.text() != label
         window._context_bar.layout().activate()
         assert (
-            window._context_bar._test_build_btn.geometry().right()
+            window._context_bar._execute_build_btn.geometry().right()
             <= window._context_bar.width()
         )
 
@@ -1509,7 +1509,7 @@ class TestBusyState:
             window._controller, "run_template_build", fake_run
         )
 
-        window._on_run_template_build_request()
+        window._on_execute_build_request()
 
         assert seen == [(True, False, True)]
         assert not window._busy

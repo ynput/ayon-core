@@ -197,7 +197,7 @@ class WorkfileTemplateBuilderController(BuildResultsMixin):
         folder_path: Optional[str] = None,
         task_name: Optional[str] = None,
     ) -> ActionResult:
-        """Use a different context for previews and test builds.
+        """Use a different context for previews and executions.
 
         The folder and task are validated against the project before the
         override is applied, so a deleted/invalid context is rejected instead

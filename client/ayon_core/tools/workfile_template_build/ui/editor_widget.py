@@ -376,7 +376,8 @@ class PlaceholderEditorWidget(AYContainer):
             self._on_confirm_click()
 
     def save_changes(self) -> bool:
-        """Apply pending editor changes before an action such as a test build.
+        """Apply pending editor changes before an action such as a
+        executing to populate the placeholder.
 
         Returns:
             bool: True when there are no unsaved changes left.
@@ -454,7 +455,7 @@ class PlaceholderEditorWidget(AYContainer):
         self._run_btn.setToolTip(
             (
                 "Run only this placeholder in the open scene for the"
-                " test context. Use \"Test build\" to run all of them."
+                " test context. Use \"Execute\" to run all of them."
             )
             if placeholder_item.run_supported
             else (

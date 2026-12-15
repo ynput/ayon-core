@@ -225,8 +225,8 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         context_bar.context_reset_requested.connect(
             self._on_context_reset_request
         )
-        context_bar.test_build_requested.connect(
-            self._on_run_template_build_request
+        context_bar.execute_build_requested.connect(
+            self._on_execute_build_request
         )
         context_bar.open_template_requested.connect(
             self._on_open_template_request
@@ -763,7 +763,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
     def _on_build_progress(self, count: int, event_data: dict) -> None:
         """Show progress between populated placeholders."""
         self._build_status_btn.setText(
-            "Test building... {} placeholder(s)".format(count)
+            "Executing to populate... {} placeholder(s)".format(count)
         )
         # Let the status paint while the host operation keeps running.
         QtWidgets.QApplication.processEvents(
