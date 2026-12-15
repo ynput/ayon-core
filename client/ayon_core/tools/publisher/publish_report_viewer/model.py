@@ -59,6 +59,7 @@ class InstancesModel(QtGui.QStandardItemModel):
 
         context_label = html_escape(report.context.label)
         context_item = QtGui.QStandardItem(context_label)
+        context_item.setToolTip(report.context.label)
         context_item.setData(context_label, ITEM_LABEL_ROLE)
         context_item.setData(
             CONTEXT_ID in errored_instance_ids, ITEM_ERRORED_ROLE
@@ -83,6 +84,7 @@ class InstancesModel(QtGui.QStandardItemModel):
                 instance_label = html_escape(src_instance_label)
 
                 item = QtGui.QStandardItem(src_instance_label)
+                item.setToolTip(src_instance_label)
                 item.setData(instance_label, ITEM_LABEL_ROLE)
                 item.setData(errored, ITEM_ERRORED_ROLE)
                 item.setData(instance_id, ITEM_ID_ROLE)
@@ -206,6 +208,7 @@ class PluginsModel(QtGui.QStandardItemModel):
                 errored = plugin_item.id in errored_plugin_ids
                 label = plugin_item.label or plugin_item.name
                 item = QtGui.QStandardItem(label)
+                item.setToolTip(label)
                 item.setData(False, ITEM_IS_GROUP_ROLE)
                 item.setData(plugin_item.label, ITEM_LABEL_ROLE)
                 item.setData(plugin_item.id, ITEM_ID_ROLE)
