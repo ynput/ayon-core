@@ -96,7 +96,8 @@ class ContainerItem:
         parent_scene_identifier (str | None): Parent container id. For visual
             purposes.
         scene_data (dict[str, Any] | None): Additional data stored to the
-            scene.
+            scene, e.g. the host record. 'scene_data' returns a copy, change
+            values with 'container[key] = value'.
         transient_data (dict[str, Any] | None): Internal load plugin data
             related to the container. Could be any object e.g. node.
 

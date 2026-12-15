@@ -475,14 +475,23 @@ class LoadPlugin(ABC):
         others.
 
     Plugin instances live as long as their 'LoadContext'. Keep state of
-        a call in local variables, not on the plugin.
+        a call in local variables, not on the plugin, and data shared
+        during one operation in 'LoadContext.operation_shared_data'.
+
+    Hosts register plugin directories with 'register_load_plugin_path',
+        which finds load plugins and legacy loaders.
+        'register_loader_plugin_path' finds legacy loaders only.
+
+    Discovery skips classes that set 'skip_discovery = True' in their own
+        class body, it is not inherited. Set it on intermediate base
+        classes, e.g. a host's base plugin.
 
     Attributes:
         label (str | None): Label shown in UI. Class name is used if not set.
         order (int): Order in UI.
         icon (dict[str, Any] | None): Icon definition.
-        enabled (bool): Disabled plugins can't load, but still manage their
-            containers.
+        enabled (bool): Disabled plugins are not offered in the loader, but
+            still manage their containers.
         product_base_types (set[str]): Compatible product base types,
             '*' for any.
         representations (set[str]): Compatible representation names,
@@ -1089,7 +1098,7 @@ def deregister_loader_hook_plugin_path(path):
 
 
 def register_load_plugin_path(path: str) -> None:
-    """Register load plugin path."""
+    """Register a directory with load plugins and legacy loaders."""
     register_plugin_path(LoadPlugin, path)
     register_plugin_path(LoaderPlugin, path)
 
