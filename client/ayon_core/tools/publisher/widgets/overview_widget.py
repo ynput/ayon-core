@@ -578,6 +578,7 @@ class OverviewWidget(QtWidgets.QFrame):
         if new_view is old_view:
             return
 
+        self._refreshing_instances = True
         new_view.set_filter_text(self._product_filter_widget.text())
         if not new_view.refreshed:
             new_view.refresh()
@@ -588,6 +589,7 @@ class OverviewWidget(QtWidgets.QFrame):
         new_view.set_selected_items(old_view.get_selected_items())
 
         self._product_views_layout.setCurrentWidget(new_view)
+        self._refreshing_instances = False
 
         self._on_product_change()
 
