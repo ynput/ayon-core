@@ -13,6 +13,7 @@ from ayon_core.ui.components.table_model import FilterEntry
 def _filter_bar(qtbot) -> AYTableFilter:
     model = QStandardItemModel()
     model.columns = []
+    model.get_distinct_values = lambda _key: []
     bar = AYTableFilter(
         model=model,
         filters=[

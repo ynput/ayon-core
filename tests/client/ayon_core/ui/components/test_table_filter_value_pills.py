@@ -14,7 +14,9 @@ def _dropdown(qtbot, entries: list[FilterEntry]) -> _FilterDropdown:
     model.get_distinct_values.return_value = []
     table_filter = Mock()
     table_filter.width.return_value = 300
-    dropdown = _FilterDropdown(model, table_filter, entries)
+    dropdown = _FilterDropdown(
+        model.get_distinct_values, table_filter, entries
+    )
     qtbot.addWidget(dropdown)
     return dropdown
 

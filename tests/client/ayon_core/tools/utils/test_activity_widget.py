@@ -500,7 +500,7 @@ def test_browser_inspector_uses_its_controller(qtbot, monkeypatch):
     addon_manager = Mock()
     addon_manager.get.return_value = None
     monkeypatch.setattr(
-        "ayon_core.tools.browser.sitesync_columns.AddonsManager",
+        "ayon_core.tools.browser.sitesync_columns.get_addons_manager",
         lambda: addon_manager,
     )
     controller = BrowserWidgetController(BrowserController())
@@ -527,7 +527,7 @@ def test_browser_inspector_shows_activity_of_the_selection(
     addon_manager = Mock()
     addon_manager.get.return_value = None
     monkeypatch.setattr(
-        "ayon_core.tools.browser.sitesync_columns.AddonsManager",
+        "ayon_core.tools.browser.sitesync_columns.get_addons_manager",
         lambda: addon_manager,
     )
     # Representations of the selection are not relevant
