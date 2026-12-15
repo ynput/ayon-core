@@ -930,3 +930,18 @@ def test_load_plugin_wins_over_legacy_loader_of_same_name(
 
     plugin = load_context.get_plugin("SceneLoadPlugin")
     assert type(plugin) is SceneLoadPlugin
+
+
+def test_update_keeps_scene_data_in_sync(load_context_factory):
+    record = make_record("SceneLoadPlugin")
+    load_context = load_context_factory(
+        [SceneLoadPlugin], host=FakeHost([record])
+    )
+    container = load_context.get_container_by_id(record["objectName"])
+    context = make_context()
+
+    load_context.change_representations([(container, context)])
+
+    assert container.scene_data["representation"] == (
+        context.representation_id
+    )

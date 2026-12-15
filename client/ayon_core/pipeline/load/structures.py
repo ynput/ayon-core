@@ -187,9 +187,15 @@ class ContainerItem:
         """Point the container to another representation.
 
         Called by 'LoadContext' after the plugin updated the container.
+            The host record in 'scene_data' is updated too, legacy loaders
+            receive it.
         """
         self._project_name = project_name
         self._representation_id = repre_id
+        if "representation" in self._scene_data:
+            self._scene_data["representation"] = repre_id
+        if "project_name" in self._scene_data:
+            self._scene_data["project_name"] = project_name
 
     def get_label(self) -> str:
         return self._label
