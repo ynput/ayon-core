@@ -14,7 +14,7 @@ import string
 import struct
 import tempfile
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, BinaryIO
 
 from ayon_core.lib import (
     Logger,
@@ -241,39 +241,137 @@ def _get_source_timecode(
     return None
 
 
+def _read_sfnt_metrics(
+    stream: BinaryIO, start: int, base: int
+) -> tuple[int, int, int]:
+    """Units per em, ascender and descender of the sfnt font at 'start'.
+
+    FreeType reads them from the 'hhea' table, or from 'OS/2' when both
+    are 0.
+
+    Args:
+        stream (BinaryIO): Font file.
+        start (int): Offset of the font's table directory.
+        base (int): Offset the table offsets count from, the start of the
+            file in a font collection, of the resource in a '.dfont'.
+
+    """
+    stream.seek(start + 4)
+    (tables_count,) = struct.unpack(">H", stream.read(2))
+    stream.seek(start + 12)
+    table_offsets = {}
+    for _ in range(tables_count):
+        tag, _, offset, _ = struct.unpack(">4sIII", stream.read(16))
+        table_offsets[tag] = base + offset
+    stream.seek(table_offsets[b"head"] + 18)
+    (units_per_em,) = struct.unpack(">H", stream.read(2))
+    stream.seek(table_offsets[b"hhea"] + 4)
+    ascender, descender = struct.unpack(">hh", stream.read(4))
+    if not (ascender or descender) and b"OS/2" in table_offsets:
+        stream.seek(table_offsets[b"OS/2"] + 68)
+        typo_ascender, typo_descender, _, win_ascent, win_descent = (
+            struct.unpack(">hhhHH", stream.read(10))
+        )
+        if typo_ascender or typo_descender:
+            ascender, descender = typo_ascender, typo_descender
+        else:
+            ascender, descender = win_ascent, -win_descent
+    return units_per_em, ascender, descender
+
+
+def _read_type1_metrics(header: bytes) -> tuple[int, int, int]:
+    """Units per em, ascender and descender of a Type 1 font.
+
+    FreeType uses the vertical bounds of '/FontBBox', rounded to whole
+    units, and the units per em of '/FontMatrix'.
+
+    Args:
+        header (bytes): Clear text part of the font, before 'eexec'.
+
+    """
+    numbers = rb"\s*[\[{]\s*([-+\d.eE\s]+?)\s*[\]}]"
+    bbox = re.search(rb"/FontBBox" + numbers, header)
+    if bbox is None:
+        raise ValueError("Type 1 font has no '/FontBBox'.")
+    units_per_em = 1000
+    matrix = re.search(rb"/FontMatrix" + numbers, header)
+    if matrix:
+        # 16.16 fixed point, scaled by 1000 like FreeType parses it
+        scale = abs(round(float(matrix.group(1).split()[3]) * 65536000))
+        if scale and scale != 0x10000:
+            units_per_em = (65536000 + scale // 2) // scale
+    descender, ascender = (
+        # FT_RoundFix
+        (fixed + 0x8000 - (fixed < 0)) >> 16
+        for fixed in (
+            round(float(value) * 65536)
+            for value in bbox.group(1).split()[1::2]
+        )
+    )
+    return units_per_em, ascender, descender
+
+
+def _read_dfont_metrics(stream: BinaryIO) -> tuple[int, int, int]:
+    """Metrics of the first 'sfnt' resource of a '.dfont' file."""
+    stream.seek(0)
+    data_offset, map_offset = struct.unpack(">II", stream.read(8))
+    stream.seek(map_offset + 24)
+    (type_list_offset,) = struct.unpack(">H", stream.read(2))
+    type_list = map_offset + type_list_offset
+    stream.seek(type_list)
+    (types_count,) = struct.unpack(">H", stream.read(2))
+    for _ in range(types_count + 1):
+        resource_type, _, refs_offset = struct.unpack(
+            ">4sHH", stream.read(8)
+        )
+        if resource_type != b"sfnt":
+            continue
+        stream.seek(type_list + refs_offset + 4)
+        (resource_offset,) = struct.unpack(">I", stream.read(4))
+        # Skip the resource's length
+        start = data_offset + (resource_offset & 0xFFFFFF) + 4
+        return _read_sfnt_metrics(stream, start, start)
+    raise ValueError("Font file has no TrueType or OpenType font.")
+
+
 def _get_font_metrics(font_path: str, font_size: int) -> tuple[int, int]:
     """Ascent and descent of the font's line in pixels, as FreeType has them.
 
-    FreeType reads them from the 'hhea' table, or from 'OS/2' when both are
-    0, scales them in 16.16 fixed point and rounds the ascent up and the
-    descent down to whole pixels.
+    Reads TrueType and OpenType fonts and collections, Type 1 fonts
+    ('.pfb', '.pfa', '.t1') and '.dfont' files. FreeType scales the
+    metrics in 16.16 fixed point and rounds the ascent up and the descent
+    down to whole pixels.
+
+    Args:
+        font_path (str): Path to the font file.
+        font_size (int): Font size in pixels.
+
+    Returns:
+        tuple[int, int]: Ascent and descent in pixels.
+
     """
     with open(font_path, "rb") as stream:
-        font_offset = 0
-        if stream.read(4) == b"ttcf":
+        signature = stream.read(4)
+        if signature == b"ttcf":
             # Font collection, ffmpeg uses the first font
             stream.seek(12)
             (font_offset,) = struct.unpack(">I", stream.read(4))
-        stream.seek(font_offset + 4)
-        (tables_count,) = struct.unpack(">H", stream.read(2))
-        stream.seek(font_offset + 12)
-        table_offsets = {}
-        for _ in range(tables_count):
-            tag, _, offset, _ = struct.unpack(">4sIII", stream.read(16))
-            table_offsets[tag] = offset
-        stream.seek(table_offsets[b"head"] + 18)
-        units_per_em: int = struct.unpack(">H", stream.read(2))[0]
-        stream.seek(table_offsets[b"hhea"] + 4)
-        ascender, descender = struct.unpack(">hh", stream.read(4))
-        if not (ascender or descender) and b"OS/2" in table_offsets:
-            stream.seek(table_offsets[b"OS/2"] + 68)
-            typo_ascender, typo_descender, _, win_ascent, win_descent = (
-                struct.unpack(">hhhHH", stream.read(10))
+            metrics = _read_sfnt_metrics(stream, font_offset, 0)
+        elif signature in (b"\0\1\0\0", b"OTTO", b"true", b"typ1"):
+            metrics = _read_sfnt_metrics(stream, 0, 0)
+        elif signature[:2] == b"\x80\x01":
+            # '.pfb', the clear text is the first segment
+            stream.seek(2)
+            (length,) = struct.unpack("<I", stream.read(4))
+            metrics = _read_type1_metrics(stream.read(length))
+        elif signature[:2] == b"%!":
+            stream.seek(0)
+            metrics = _read_type1_metrics(
+                stream.read(65536).split(b"eexec")[0]
             )
-            if typo_ascender or typo_descender:
-                ascender, descender = typo_ascender, typo_descender
-            else:
-                ascender, descender = win_ascent, -win_descent
+        else:
+            metrics = _read_dfont_metrics(stream)
+    units_per_em, ascender, descender = metrics
     # FT_DivFix and FT_MulFix
     y_scale = (font_size * 64 * 65536 + units_per_em // 2) // units_per_em
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import struct
 import subprocess
 from pathlib import Path
 
@@ -395,6 +396,101 @@ def test_font_metrics_like_freetype(font_size, expected):
     assert _get_font_metrics(
         get_liberation_font_path(), font_size
     ) == expected
+
+
+TYPE1_HEADER = (
+    b"%!PS-AdobeFont-1.0: Test 001\n"
+    b"/FontMatrix [0.001 0 0 0.001 0 0] readonly def\n"
+    b"/FontBBox {-210 -299 1032 1075} readonly def\n"
+    b"currentfile eexec\n"
+)
+
+
+def _make_pfb(header: bytes) -> bytes:
+    """'.pfb' with the clear text segment only."""
+    return b"\x80\x01" + struct.pack("<I", len(header)) + header + b"\x80\x03"
+
+
+def _make_dfont(font_paths: list[str], path: Path) -> None:
+    """'.dfont' with an 'sfnt' resource per font."""
+    data = b""
+    references = b""
+    for idx, font_path in enumerate(font_paths):
+        font = Path(font_path).read_bytes()
+        references += struct.pack(">hHII", 128 + idx, 0xFFFF, len(data), 0)
+        data += struct.pack(">I", len(font)) + font
+    type_list = struct.pack(">H4sHH", 0, b"sfnt", len(font_paths) - 1, 10)
+    map_length = 28 + len(type_list) + len(references)
+    header = struct.pack(">IIII", 256, 256 + len(data), len(data), map_length)
+    path.write_bytes(
+        header + bytes(240) + data
+        + header + bytes(8) + struct.pack(">HH", 28, map_length)
+        + type_list + references
+    )
+
+
+@pytest.mark.parametrize(
+    "header, expected",
+    [
+        # Values ffmpeg 7.1 gives for URW's Nimbus Sans with this header
+        (TYPE1_HEADER, [(46, 13), (103, 29)]),
+        # Box rounded to whole units, 2000 units per em
+        (
+            TYPE1_HEADER.replace(
+                b"{-210 -299 1032 1075}", b"[-210 -299.5 1032 1074.5]"
+            ).replace(b"0.001 0 0 0.001", b"0.0005 0 0 0.0005"),
+            [(23, 7), (52, 15)],
+        ),
+    ],
+    ids=["nimbus_sans", "rounded_box"],
+)
+def test_font_metrics_type1(tmp_path, header, expected):
+    """Type 1 fonts are measured from their '/FontBBox'."""
+    for name, content in (
+        ("font.pfa", header),
+        ("font.pfb", _make_pfb(header)),
+    ):
+        path = tmp_path / name
+        path.write_bytes(content)
+        assert [
+            _get_font_metrics(str(path), font_size)
+            for font_size in (42, 95)
+        ] == expected, name
+
+
+def test_font_metrics_dfont(tmp_path):
+    """A '.dfont' is measured like the font it contains."""
+    font_path = get_liberation_font_path()
+    dfont_path = tmp_path / "font.dfont"
+    _make_dfont([font_path], dfont_path)
+    for font_size in (20, 42, 95, 118):
+        assert _get_font_metrics(
+            str(dfont_path), font_size
+        ) == _get_font_metrics(font_path, font_size)
+
+
+@requires_ffmpeg
+def test_dfont_burnins(tmp_path):
+    """Burnins with a '.dfont' look the same as with its font file."""
+    input_path = tmp_path / "input.mkv"
+    _ffmpeg(
+        "-f", "lavfi", "-i", "color=c=gray:s=320x180:r=24",
+        "-frames:v", "1", "-codec:v", "ffv1", str(input_path),
+    )
+    dfont_path = tmp_path / "font.dfont"
+    _make_dfont([get_liberation_font_path()], dfont_path)
+    hashes = []
+    for font_path in (get_liberation_font_path(), str(dfont_path)):
+        output_path = tmp_path / f"{Path(font_path).suffix[1:]}.mkv"
+        burnins_from_data(
+            str(input_path),
+            str(output_path),
+            {},
+            burnin_values={"top_left": "Tg", "bottom_right": "Tg"},
+            options={**OPTIONS, "font": font_path, "bg_padding": 15},
+        )
+        hashes.append(_frame_hashes(output_path))
+    assert hashes[0] == hashes[1]
 
 
 @requires_ffmpeg
