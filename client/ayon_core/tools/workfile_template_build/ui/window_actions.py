@@ -273,18 +273,11 @@ class WindowActionsMixin:
 
     def _on_show_build_report(self, close_builder: bool = False):
         dialog = getattr(self, "_build_report_dialog", None)
-        if dialog is not None:
-            dialog.show()
-            dialog.raise_()
-            dialog.activateWindow()
-            if close_builder:
-                self._close_builder_with_report(dialog)
-            return
-
-        dialog = BuildReportDialog(self._controller, parent=self)
-        dialog.setAttribute(QtCore.Qt.WA_DeleteOnClose, True)
-        dialog.destroyed.connect(self._on_build_report_destroyed)
-        self._build_report_dialog = dialog
+        if dialog is None:
+            dialog = BuildReportDialog(self._controller, parent=self)
+            dialog.setAttribute(QtCore.Qt.WA_DeleteOnClose, True)
+            dialog.destroyed.connect(self._on_build_report_destroyed)
+            self._build_report_dialog = dialog
         if close_builder:
             self._close_builder_with_report(dialog)
         dialog.show()
@@ -323,36 +316,35 @@ class WindowActionsMixin:
         self._select_silently(None)
         self._show_hint_page()
 
+    def _select_updated_placeholder(
+        self, scene_identifier: Optional[str]
+    ) -> None:
+        self._current_identifier = scene_identifier
+        self._update_placeholders()
+        if (
+            scene_identifier is not None
+            and scene_identifier in self._placeholder_items_by_id
+        ):
+            self._select_silently(scene_identifier)
+            self._show_editor_page(scene_identifier)
+        else:
+            self._show_hint_page()
+
     def _on_create_confirmed(self, plugin_identifier, placeholder_data):
         result = self._controller.create_placeholder(
             plugin_identifier, placeholder_data
         )
-        if self._show_action_error(result):
-            return
-
-        self._current_identifier = result.scene_identifier
-        self._update_placeholders()
-        if result.scene_identifier is None:
-            self._show_hint_page()
-        else:
-            self._select_silently(result.scene_identifier)
-            self._show_editor_page(result.scene_identifier)
+        if not self._show_action_error(result):
+            self._select_updated_placeholder(result.scene_identifier)
 
     def _on_save_confirmed(self, scene_identifier, placeholder_data):
         result = self._controller.update_placeholder(
             scene_identifier, placeholder_data
         )
-        if self._show_action_error(result):
-            return
-
-        new_identifier = result.scene_identifier or scene_identifier
-        self._current_identifier = new_identifier
-        self._update_placeholders()
-        if new_identifier in self._placeholder_items_by_id:
-            self._select_silently(new_identifier)
-            self._show_editor_page(new_identifier)
-        else:
-            self._show_hint_page()
+        if not self._show_action_error(result):
+            self._select_updated_placeholder(
+                result.scene_identifier or scene_identifier
+            )
 
     def _on_run_request(self, scene_identifier=None):
         if scene_identifier is None:

@@ -159,15 +159,7 @@ class TemplatePreset:
 
 @dataclass
 class PlaceholderPreviewItem:
-    """Single entry of a placeholder preview.
-
-    Attributes:
-        label (str): Main label of the entry. E.g. product path that will
-            be loaded.
-        detail (Optional[str]): Additional information about the entry.
-            E.g. version and representation name.
-
-    """
+    """Single entry of a placeholder preview."""
     label: str
     detail: Optional[str] = None
 
@@ -181,24 +173,7 @@ class PlaceholderPreviewItem:
 
 @dataclass
 class PlaceholderPreview:
-    """Preview of what a placeholder would do when it is populated.
-
-    Preview is calculated from placeholder options that are currently filled
-    in UI, so an artist can see the outcome before the placeholder is even
-    created.
-
-    Attributes:
-        title (str): Short summary. E.g. "Will load 3 representations".
-        items (list[PlaceholderPreviewItem]): Entries that would be
-            processed.
-        hint (Optional[str]): Additional information shown under the title.
-            Used for explanation why nothing was found or what is missing.
-        is_error (bool): Preview could not be calculated, 'hint' contains
-            the reason.
-        hidden_items_count (int): How many entries were left out of 'items'
-            because of a limit.
-
-    """
+    """Preview of what a placeholder would do when populated."""
     title: str = ""
     items: list[PlaceholderPreviewItem] = field(default_factory=list)
     hint: Optional[str] = None
@@ -783,74 +758,33 @@ class AbstractTemplateBuilder(ABC):
         ))
 
     def get_placeholder_errors(self):
-        """Errors collected during the last placeholder collection.
-
-        Returns:
-            List[str]: Short error messages for plugins that failed to
-                collect placeholders. Empty when the last collection failed
-                without a specific plugin error.
-
-        """
+        """Return short error messages from last placeholder collection."""
 
         return list(getattr(self, "_placeholder_errors", []))
 
     def get_placeholder_by_scene_identifier(self, scene_identifier):
-        """Find collected placeholder by its scene identifier.
-
-        Args:
-            scene_identifier (str): Unique scene identifier of placeholder.
-
-        Returns:
-            Optional[PlaceholderItem]: Placeholder item if found.
-
-        """
+        """Find collected placeholder by its scene identifier."""
         for placeholder in self.get_placeholders():
             if placeholder.scene_identifier == scene_identifier:
                 return placeholder
         return None
 
     def update_placeholder(self, placeholder_item, placeholder_data):
-        """Update placeholder item with new data.
-
-        Args:
-            placeholder_item (PlaceholderItem): Placeholder item to update.
-            placeholder_data (dict[str, Any]): New placeholder data matching
-                plugin options.
-
-        """
+        """Update placeholder item with new data."""
         placeholder_item.plugin.update_placeholder(
             placeholder_item, placeholder_data
         )
 
     def delete_placeholder(self, placeholder_item):
-        """Remove placeholder from the scene.
-
-        Args:
-            placeholder_item (PlaceholderItem): Placeholder item to remove.
-
-        """
+        """Remove placeholder from the scene."""
         placeholder_item.plugin.delete_placeholder(placeholder_item)
 
     def select_placeholder(self, placeholder_item):
-        """Select placeholder in the host scene.
-
-        Args:
-            placeholder_item (PlaceholderItem): Placeholder item to select.
-
-        """
+        """Select placeholder in the host scene."""
         placeholder_item.plugin.select_placeholder(placeholder_item)
 
     def repopulate_placeholder(self, placeholder_item):
-        """Re-run placeholder in the host scene.
-
-        Prefers 'repopulate_placeholder' so integrations can avoid running
-        build callbacks again. Plugins that only implement
-        'populate_placeholder' use it as a compatibility fallback.
-
-        Args:
-            placeholder_item (PlaceholderItem): Placeholder item to re-run.
-
-        """
+        """Re-run placeholder, falling back to 'populate_placeholder'."""
         plugin = placeholder_item.plugin
         if plugin.is_method_implemented("repopulate_placeholder"):
             plugin.repopulate_placeholder(placeholder_item)
@@ -1862,19 +1796,7 @@ class PlaceholderPlugin(ABC):
         return option_keys
 
     def get_placeholder_label(self, placeholder_item):
-        """Human readable label of a single placeholder item.
-
-        Used by UIs to show the placeholder in a list. Custom-named scene
-        placeholders keep their short leaf name; auto-generated load/create
-        placeholders fall back to a concise summary from their options.
-
-        Args:
-            placeholder_item (PlaceholderItem): Placeholder item to label.
-
-        Returns:
-            str: Label of the placeholder item.
-
-        """
+        """Return human readable label of a single placeholder item."""
         leaf_name = _get_short_scene_identifier(
             placeholder_item.scene_identifier
         )
@@ -1890,24 +1812,7 @@ class PlaceholderPlugin(ABC):
         return leaf_name
 
     def get_placeholder_preview(self, placeholder_data):
-        """Preview of what the placeholder would do when populated.
-
-        Called with options that are currently filled in UI, so the
-        placeholder does not have to exist in the scene yet. Implementation
-        should be read-only and reasonably fast, it is re-calculated while
-        the user changes the options.
-
-        Default implementation uses the preview of load/create mixin when
-        the plugin is based on one of them.
-
-        Args:
-            placeholder_data (dict[str, Any]): Placeholder options.
-
-        Returns:
-            Optional[PlaceholderPreview]: Preview of the outcome, or None
-                when the plugin does not support previews.
-
-        """
+        """Preview what the placeholder would do with current UI options."""
         if isinstance(self, PlaceholderLoadMixin):
             return self.get_load_placeholder_preview(placeholder_data)
 
@@ -1917,22 +1822,7 @@ class PlaceholderPlugin(ABC):
         return None
 
     def get_placeholder_completions(self, placeholder_data):
-        """Completion suggestions for text options of the placeholder.
-
-        Called with options that are currently filled in UI. Returned values
-        are used as autocompletion of matching text inputs, they are only
-        hints and don't limit what the user can type.
-
-        Default implementation uses the suggestions of load/create mixin
-        when the plugin is based on one of them.
-
-        Args:
-            placeholder_data (dict[str, Any]): Placeholder options.
-
-        Returns:
-            dict[str, list[str]]: Suggestions by option key.
-
-        """
+        """Return completion suggestions by option key for text inputs."""
         if isinstance(self, PlaceholderLoadMixin):
             return self.get_load_placeholder_completions(placeholder_data)
 
@@ -1946,50 +1836,16 @@ class PlaceholderPlugin(ABC):
         return {}
 
     def delete_placeholder(self, placeholder_item):
-        """Remove placeholder from the scene.
-
-        Note:
-            Implement 'delete_placeholder' to enable placeholder removal
-                from workfile template builder UI.
-
-        Args:
-            placeholder_item (PlaceholderItem): Placeholder item to remove.
-
-        """
+        """Remove placeholder from the scene."""
         self.log.debug("Delete of placeholder is not implemented.")
 
     def select_placeholder(self, placeholder_item):
-        """Select placeholder in the host scene.
-
-        Called when user wants to find the placeholder in the host, e.g. to
-        select the node representing it in a node graph or outliner.
-
-        Note:
-            Implement 'select_placeholder' to enable "select in scene" in
-                workfile template builder UI.
-
-        Args:
-            placeholder_item (PlaceholderItem): Placeholder item to select.
-
-        """
+        """Select placeholder in the host scene."""
         self.log.debug("Select of placeholder is not implemented.")
 
     @classmethod
     def is_method_implemented(cls, method_name):
-        """Check whether the plugin overrides a method.
-
-        Both 'PlaceholderPlugin' and the load/create mixins define no-op
-        default implementations, so identity against all of them has to be
-        checked. Use this directly for capability checks, e.g.
-        ``plugin.is_method_implemented("delete_placeholder")``.
-
-        Args:
-            method_name (str): Name of the method to check.
-
-        Returns:
-            bool: Method is implemented by the plugin.
-
-        """
+        """Check whether the plugin overrides a method on the base class."""
         method = getattr(cls, method_name, None)
         if method is None:
             return False
@@ -2670,15 +2526,7 @@ class PlaceholderLoadMixin(object):
         return version_entities
 
     def _get_load_folder_entities(self, placeholder_data):
-        """Folder entities matching 'builder_type' of load options.
-
-        Args:
-            placeholder_data (dict[str, Any]): Placeholder options.
-
-        Returns:
-            list[dict[str, Any]]: Folder entities to look for products in.
-
-        """
+        """Return folder entities matching 'builder_type' of load options."""
         project_name = self.builder.project_name
         builder_type = placeholder_data.get("builder_type")
         folder_path_regex = placeholder_data.get("folder_path", "")
@@ -2709,15 +2557,7 @@ class PlaceholderLoadMixin(object):
         return []
 
     def _validate_load_option_regexes(self, placeholder_data):
-        """Validate regex filters before querying the server.
-
-        Args:
-            placeholder_data (dict[str, Any]): Placeholder options.
-
-        Raises:
-            ValueError: A filter is not a valid regular expression.
-
-        """
+        """Validate regex filters before querying the server."""
         errors = []
         for key, label in (
             ("folder_path", "Folder path"),
@@ -2742,31 +2582,7 @@ class PlaceholderLoadMixin(object):
         filter_product_name=True,
         placeholder=None,
     ):
-        """Query entities matching load options of a placeholder.
-
-        This function is directly connected to options defined in
-        'get_load_plugin_options'. It does not require an existing
-        placeholder item so it can also be used to preview options that are
-        not stored in the scene yet.
-
-        Note:
-            Versions are resolved by '_get_version_entities', based on the
-                'version' option.
-
-        Args:
-            placeholder_data (dict[str, Any]): Placeholder options.
-            filter_representation_name (bool): Filter representations by
-                'representation' option.
-            filter_product_name (bool): Filter products by 'product_name'
-                regex option.
-            placeholder (Optional[PlaceholderItem]): Placeholder item the
-                options belong to. A temporary item is used when the
-                options are not stored in the scene yet.
-
-        Returns:
-            _LoadQueryResult: Matching entities.
-
-        """
+        """Query folder/product/version/repre entities for load options."""
         self._validate_load_option_regexes(placeholder_data)
 
         project_name = self.builder.project_name
@@ -3020,19 +2836,7 @@ class PlaceholderLoadMixin(object):
         })
 
     def get_load_placeholder_completions(self, placeholder_data):
-        """Representation and product names available for load options.
-
-        Use it in 'get_placeholder_completions'. Default implementation of
-        'PlaceholderPlugin.get_placeholder_completions' calls it
-        automatically.
-
-        Args:
-            placeholder_data (dict[str, Any]): Placeholder options.
-
-        Returns:
-            dict[str, list[str]]: Suggestions by option key.
-
-        """
+        """Return completion suggestions by option key for load options."""
         output = {}
         folder_paths = self._get_folder_path_completions(placeholder_data)
         if folder_paths:
@@ -3436,15 +3240,7 @@ class PlaceholderCreateMixin(object):
         ]
 
     def get_create_placeholder_label(self, placeholder_item):
-        """Build a concise label from a create placeholder's options.
-
-        Args:
-            placeholder_item (PlaceholderItem): Placeholder item to label.
-
-        Returns:
-            str: Formatted label, or empty string when no fields are set.
-
-        """
+        """Build a concise label from a create placeholder's options."""
         data = placeholder_item.data
         creator_name = (data.get("creator") or "").strip()
         variant = (data.get("create_variant") or "").strip()
@@ -3459,18 +3255,7 @@ class PlaceholderCreateMixin(object):
         return " \u00b7 ".join(parts)
 
     def get_create_placeholder_preview(self, placeholder_data):
-        """Publish instance that would be created with current options.
-
-        Use it in 'get_placeholder_preview'. Default implementation of
-        'PlaceholderPlugin.get_placeholder_preview' calls it automatically.
-
-        Args:
-            placeholder_data (dict[str, Any]): Placeholder options.
-
-        Returns:
-            PlaceholderPreview: Instance matching the options.
-
-        """
+        """Preview publish instance created with current create options."""
         creator_name = placeholder_data.get("creator")
         if not creator_name:
             return PlaceholderPreview(

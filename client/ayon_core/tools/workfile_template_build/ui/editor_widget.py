@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import traceback
 from typing import Any, Optional
 
 from qtpy import QtCore, QtWidgets
@@ -11,6 +12,7 @@ from ayon_core.pipeline.workfile.workfile_template_builder import (
     PlaceholderPreview,
 )
 from ayon_core.tools.attribute_defs import AttributeDefinitionsWidget
+from ayon_core.tools.attribute_defs.widgets import LabelAttrWidget
 from ayon_core.ui.components import AYButton, AYContainer, AYLabel
 from ayon_core.ui.components.scroll_area import AYScrollArea
 
@@ -21,17 +23,18 @@ from ..abstract import (
     PlaceholderPluginItem,
 )
 from ..control import WorkfileTemplateBuilderController
-from .options_polish import _polish_options
 from .placeholder_header import PlaceholderHeaderWidget
-from .placeholder_icons import (
+from .preview_widget import PreviewWidget, _HintingFilter
+from .utils import (
     DELETE_ICON,
+    INPUT_COLOR,
+    PANEL_COLOR,
     RUN_ICON,
     SELECT_ICON,
+    get_palette_color,
     get_placeholder_icon,
+    get_warning_color,
 )
-from .preview_widget import PreviewWidget
-from .preview_worker import PreviewWorker, create_preview_worker
-from .utils import get_warning_color
 
 # Delay between last change of an option and re-calculation of preview and
 #   completions. Both may query the AYON server so they are not calculated
@@ -44,6 +47,80 @@ OPTIONS_CONTENT_OBJECT_NAME = "PlaceholderOptionsContent"
 
 CREATE_MODE = "create"
 EDIT_MODE = "edit"
+
+
+def _polish_options(attrs_widget: AttributeDefinitionsWidget) -> None:
+    """Use default hinting on option labels and input background on edits."""
+    for label_widget in attrs_widget.findChildren(LabelAttrWidget):
+        for label in label_widget.findChildren(QtWidgets.QLabel):
+            _HintingFilter.install(label)
+
+    viewport_stylesheet = (
+        "QWidget {{ background: {}; }}"
+        " QWidget:disabled {{ background: {}; }}"
+    ).format(
+        get_palette_color(INPUT_COLOR), get_palette_color(PANEL_COLOR)
+    )
+    multiline_inputs = (
+        attrs_widget.findChildren(QtWidgets.QPlainTextEdit)
+        + attrs_widget.findChildren(QtWidgets.QTextEdit)
+    )
+    for input_widget in multiline_inputs:
+        input_widget.viewport().setStyleSheet(viewport_stylesheet)
+
+
+class PreviewWorkerSignals(QtCore.QObject):
+    """Signals emitted from the worker thread."""
+
+    finished = QtCore.Signal(int, object)
+
+
+class PreviewWorker(QtCore.QRunnable):
+    """Collect preview and completions without blocking the GUI thread."""
+
+    def __init__(
+        self,
+        controller: WorkfileTemplateBuilderController,
+        plugin_identifier: str,
+        values: dict[str, Any],
+        generation: int,
+    ):
+        super().__init__()
+        self.signals = PreviewWorkerSignals()
+        self._controller = controller
+        self._plugin_identifier = plugin_identifier
+        self._values = values
+        self._generation = generation
+        self.setAutoDelete(True)
+
+    def run(self) -> None:
+        try:
+            data = self._controller.get_placeholder_dynamic_data(
+                self._plugin_identifier, self._values
+            )
+        except Exception:
+            data = PlaceholderDynamicData(
+                preview=PlaceholderPreview(
+                    title="Preview failed",
+                    hint=traceback.format_exc(limit=0).strip(),
+                    is_error=True,
+                )
+            )
+        try:
+            self.signals.finished.emit(self._generation, data)
+        except RuntimeError:
+            # The editor was deleted while the query was running.
+            pass
+
+
+def create_preview_worker(
+    controller: WorkfileTemplateBuilderController,
+    plugin_identifier: str,
+    values: dict[str, Any],
+    generation: int,
+) -> PreviewWorker:
+    """Create a preview worker."""
+    return PreviewWorker(controller, plugin_identifier, values, generation)
 
 
 class PlaceholderEditorWidget(AYContainer):
@@ -312,20 +389,11 @@ class PlaceholderEditorWidget(AYContainer):
         )
 
     def set_build_context_label(self, label: str) -> None:
-        """Show the context the preview is calculated for.
-
-        Args:
-            label (str): Label of the context.
-
-        """
+        """Show the context the preview is calculated for."""
         self._preview_widget.set_context_label(label)
 
     def refresh_preview(self) -> None:
-        """Calculate preview and completions again.
-
-        Used when something else than the options changed, e.g. the context
-        the preview is calculated for.
-        """
+        """Calculate preview and completions again."""
         self._last_dynamic_values = None
         self._request_dynamic_update()
 
@@ -347,28 +415,27 @@ class PlaceholderEditorWidget(AYContainer):
         """Restore the values the editor was opened with."""
         if self._attrs_widget is None:
             return
-        if self._mode == CREATE_MODE:
-            values = self._default_values
-        else:
-            values = self._original_values
+        values = (
+            self._default_values
+            if self._mode == CREATE_MODE
+            else self._original_values
+        )
         self._attrs_widget.set_value(copy.deepcopy(values))
         self._last_dynamic_values = None
         self._update_confirm_state()
         self._request_dynamic_update()
 
     def has_unsaved_changes(self) -> bool:
-        """Options were changed since they were last stored.
-
-        Returns:
-            bool: There are changes that would be lost.
-
-        """
+        """Return whether options were modified since opening."""
         if self._attrs_widget is None:
             return False
         values = self._attrs_widget.current_value()
-        if self._mode == CREATE_MODE:
-            return values != self._default_values
-        return values != self._original_values
+        baseline = (
+            self._default_values
+            if self._mode == CREATE_MODE
+            else self._original_values
+        )
+        return values != baseline
 
     def save(self) -> None:
         """Save or create the placeholder if that is possible now."""
@@ -407,12 +474,7 @@ class PlaceholderEditorWidget(AYContainer):
                 return
 
     def get_scene_identifier(self) -> Optional[str]:
-        """Scene identifier of the edited placeholder.
-
-        Returns:
-            Optional[str]: Scene identifier, None in create mode.
-
-        """
+        """Return scene identifier of the edited placeholder, or None."""
         return self._scene_identifier
 
     # --- Implementation -----------------------------------------------

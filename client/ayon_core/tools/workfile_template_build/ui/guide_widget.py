@@ -174,11 +174,7 @@ class _StepBadge(QtWidgets.QWidget):
 
 
 class _StepsWidget(QtWidgets.QWidget):
-    """Numbered steps of the guide with a short explanation each.
-
-    A single grid keeps badges, titles and word wrapped explanations
-    aligned and lets the explanations take the height they need.
-    """
+    """Numbered steps of the guide with a short explanation each."""
 
     def __init__(
         self,
@@ -224,12 +220,7 @@ class _StepsWidget(QtWidgets.QWidget):
 
 
 class PlaceholderGuideWidget(AYContainer):
-    """Guide through building a template, shown when nothing is edited.
-
-    Points to the "Add" button of the placeholders panel when there are no
-    placeholders yet and shows the steps of building a template. Shows only
-    a message when placeholders can't be created in the host.
-    """
+    """Guide through building a template, shown when nothing is edited."""
 
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None):
         super().__init__(
