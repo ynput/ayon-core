@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import copy
 import traceback
 import inspect
 import collections
@@ -530,7 +531,9 @@ class LoaderActionsModel:
                     project_name, entity_ids
                 )
             error_info = self._load_products_by_loader(
-                loader, list(version_context_by_id.values()), options
+                loader,
+                copy.deepcopy(list(version_context_by_id.values())),
+                options,
             )
         elif entity_type == "representation":
             with self._lock:
@@ -538,7 +541,9 @@ class LoaderActionsModel:
                     project_name, entity_ids
                 )
             error_info = self._load_representations_by_loader(
-                loader, list(repre_context_by_id.values()), options
+                loader,
+                copy.deepcopy(list(repre_context_by_id.values())),
+                options,
             )
         else:
             raise NotImplementedError(
