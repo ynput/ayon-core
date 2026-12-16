@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from qtpy import QtWidgets
+import pytest
+from qtpy import QtCore, QtWidgets
 
 from ayon_core.lib import BoolDef, NumberDef, TextDef
 from ayon_core.lib.events import Event
@@ -136,6 +137,44 @@ def test_creator_attrs_changed_definition_gets_new_widget(qtbot):
     assert after["comment"] is before["comment"]
     assert after["count"] is not before["count"]
     assert before["count"].isHidden()
+
+
+def _bool_result(values_by_id):
+    return [
+        (
+            BoolDef("flag", label="Flag"),
+            {
+                instance_id: {"value": value, "default": False}
+                for instance_id, value in values_by_id.items()
+            },
+        )
+    ]
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_creator_attrs_bool_mixed_then_single(qtbot, value):
+    """Bool toggle shows the instance value again after a mixed selection."""
+    controller = FakeController()
+    widget = CreatorAttrsWidget(controller, None)
+    qtbot.addWidget(widget)
+    widget.show()
+
+    controller.creator_result = _bool_result({"a": value})
+    widget.set_current_instances(["a"])
+    bool_widget = _widgets_by_key(widget)["flag"]
+    checkbox = bool_widget._input_widget
+
+    controller.creator_result = _bool_result({"a": value, "b": not value})
+    widget.set_current_instances(["a", "b"])
+    assert checkbox.checkState() == QtCore.Qt.PartiallyChecked
+
+    controller.creator_result = _bool_result({"a": value})
+    widget.set_current_instances(["a"])
+    assert _widgets_by_key(widget)["flag"] is bool_widget
+    expected = QtCore.Qt.Checked if value else QtCore.Qt.Unchecked
+    assert checkbox.checkState() == expected
+    assert bool_widget.current_value() is value
+    assert controller.create_values == []
 
 
 def _publish_result(attr_defs, values, instance_ids):

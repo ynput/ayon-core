@@ -64,6 +64,8 @@ class PublisherController(
         "create.context.added.instance" - Create instance added to context.
         "create.context.value.changed" - Create instance or context value
             changed.
+        "create.model.unsaved.changes.changed" - Values changed since last
+            reset or save, or changes were saved.
         "create.context.pre.create.attrs.changed" - Pre create attributes
             changed.
         "create.context.create.attrs.changed" - Create attributes changed.
@@ -81,6 +83,8 @@ class PublisherController(
         "publish.process.started" - Publishing started. Can be started from
             paused state. Data contain 'stop_after_validation'.
         "publish.process.stopped" - Publishing stopped/paused process.
+        "publish.action.finished" - Plugin action finished. Data contain
+            action label, success, duration and logs of the action.
         "publish.process.plugin.changed" - Plugin state has changed.
         "publish.process.instance.changed" - Instance state has changed.
         "publish.has_validated" - Publishing validated.
@@ -604,6 +608,9 @@ class PublisherController(
         """
         return self._create_model.save_changes(show_message)
 
+    def has_unsaved_changes(self):
+        return self._create_model.has_unsaved_changes()
+
     def remove_instances(self, instance_ids):
         """Remove instances based on instance ids.
 
@@ -645,6 +652,9 @@ class PublisherController(
 
     def get_publish_report(self):
         return self._publish_model.get_publish_report()
+
+    def get_publish_instance_icons(self):
+        return self._publish_model.get_publish_instance_icons()
 
     def get_publish_report_data(self) -> dict[str, Any]:
         return self._publish_model.get_publish_report_data()

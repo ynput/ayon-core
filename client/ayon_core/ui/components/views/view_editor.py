@@ -90,9 +90,9 @@ class AYViewEditor(QDialog):
         super().__init__(parent)
         self.setStyle(get_ayon_style())
         self.setWindowTitle(
-            "Edit View"
+            "Edit view"
             if self._dialog_mode == AYViewEditor.Mode.EDIT
-            else "Create New View"
+            else "Create new view"
         )
         self.setModal(True)
         self.setContentsMargins(0, 0, 0, 0)
@@ -147,7 +147,7 @@ class AYViewEditor(QDialog):
         ]
         if self._allow_studio_scope:
             scope_items.append(
-                {"text": "All Projects", "short_text": "All Projects"}
+                {"text": "All projects", "short_text": "All projects"}
             )
         self._scope_combo.update_items(scope_items)
         static_layout.add_widget(AYLabel("Scope"))
