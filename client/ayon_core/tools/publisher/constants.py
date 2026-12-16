@@ -1,3 +1,5 @@
+import os
+
 from qtpy import QtCore, QtGui
 
 # ID of context item in instance view
@@ -14,8 +16,11 @@ VARIANT_TOOLTIP = (
     "\nnumerical characters (0-9) dot (\".\") or underscore (\"_\")."
 )
 
-INPUTS_LAYOUT_HSPACING = 4
-INPUTS_LAYOUT_VSPACING = 2
+INPUTS_LAYOUT_VSPACING = 3
+
+PUBLISHER_STYLE_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "publisher_style.css"
+)
 
 # Roles for instance views
 INSTANCE_ID_ROLE = QtCore.Qt.UserRole + 1
@@ -41,7 +46,6 @@ __all__ = (
 
     "VARIANT_TOOLTIP",
 
-    "INPUTS_LAYOUT_HSPACING",
     "INPUTS_LAYOUT_VSPACING",
 
     "INSTANCE_ID_ROLE",

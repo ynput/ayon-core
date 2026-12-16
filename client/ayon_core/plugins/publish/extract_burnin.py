@@ -255,7 +255,7 @@ class ExtractBurnin(publish.Extractor):
                     src_filepaths,
                     new_staging_dir,
                     review_layers=review_layers,
-                    log=self.log,
+                    logger=self.log,
                 )
 
             # Add anatomy keys to burnin_data.
@@ -509,16 +509,6 @@ class ExtractBurnin(publish.Extractor):
         comment = instance.data["comment"]
         if comment:
             burnin_data["comment"] = comment
-
-        intent_label = context.data.get("intent") or ""
-        if intent_label and isinstance(intent_label, dict):
-            value = intent_label.get("value")
-            if value:
-                intent_label = intent_label["label"]
-            else:
-                intent_label = ""
-
-        burnin_data["intent"] = intent_label
 
         temp_data = {
             "frame_start": frame_start,

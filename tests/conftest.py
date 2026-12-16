@@ -1,4 +1,5 @@
 """conftest.py: pytest configuration file."""
+import gc
 import sys
 from pathlib import Path
 
@@ -17,3 +18,25 @@ def _reset_shared_addons_manager():
     from ayon_core.addon import set_addons_manager
 
     set_addons_manager(None)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item):
+    """Collect garbage right after the test body, at a safe point.
+
+    Widgets a test hands to ``qtbot.addWidget`` are only weakly
+    referenced by pytest-qt, so they become garbage as soon as the test
+    function returns. They usually sit in reference cycles (signal
+    connections, closures), which leaves their destruction to Python's
+    cyclic garbage collector - at whatever moment it happens to run.
+
+    pytest-qt processes Qt events right after the test body. If the
+    collector runs during that, it deletes widgets while Qt is in the
+    middle of delivering events to them (e.g. polishing them), which
+    crashes the interpreter. Collecting here destroys them before any
+    event is processed instead.
+    """
+    try:
+        return (yield)
+    finally:
+        gc.collect()
