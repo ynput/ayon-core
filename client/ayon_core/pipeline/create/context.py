@@ -869,7 +869,7 @@ class CreateContext:
             elif not plugin.__instanceEnabled__:
                 output = plugin.convert_attribute_values(publish_attributes)
                 if output:
-                    publish_attributes.update(output)
+                    self._publish_attributes.update(output)
 
         for plugin in self.plugins_with_defs:
             try:
