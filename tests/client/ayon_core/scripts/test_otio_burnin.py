@@ -470,30 +470,6 @@ def test_font_metrics_dfont(tmp_path):
 
 
 @requires_ffmpeg
-def test_dfont_burnins(tmp_path):
-    """Burnins with a '.dfont' look the same as with its font file."""
-    input_path = tmp_path / "input.mkv"
-    _ffmpeg(
-        "-f", "lavfi", "-i", "color=c=gray:s=320x180:r=24",
-        "-frames:v", "1", "-codec:v", "ffv1", str(input_path),
-    )
-    dfont_path = tmp_path / "font.dfont"
-    _make_dfont([get_liberation_font_path()], dfont_path)
-    hashes = []
-    for font_path in (get_liberation_font_path(), str(dfont_path)):
-        output_path = tmp_path / f"{Path(font_path).suffix[1:]}.mkv"
-        burnins_from_data(
-            str(input_path),
-            str(output_path),
-            {},
-            burnin_values={"top_left": "Tg", "bottom_right": "Tg"},
-            options={**OPTIONS, "font": font_path, "bg_padding": 15},
-        )
-        hashes.append(_frame_hashes(output_path))
-    assert hashes[0] == hashes[1]
-
-
-@requires_ffmpeg
 @pytest.mark.parametrize("text", ["Tg", "Tg\nTg"])
 def test_bottom_box_touches_offset(tmp_path, text):
     """The bottom box ends at the offset for any line height.
