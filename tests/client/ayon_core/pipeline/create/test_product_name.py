@@ -374,3 +374,29 @@ class TestGetProductNameEntityAttributes:
                 "{product[type]}_{folder[attrib][missing]}",
                 self.task_entity,
             )
+
+
+class TestDeprecatedTemplateFillError:
+    """Add-ons built for older cores still import 'TemplateFillError'."""
+
+    def test_import_warns_and_aliases_template_unsolved(self):
+        with pytest.warns(DeprecationWarning, match="TemplateFillError"):
+            from ayon_core.pipeline.create import TemplateFillError
+
+        assert TemplateFillError is TemplateUnsolved
+
+    @patch("ayon_core.pipeline.create.product_name.get_product_name_template")
+    def test_catches_unsolved_template(self, mock_get_tmpl):
+        with pytest.warns(DeprecationWarning):
+            from ayon_core.pipeline.create import TemplateFillError
+
+        mock_get_tmpl.return_value = "{missing_key}_{variant}"
+        with pytest.raises(TemplateFillError, match="missing_key"):
+            get_product_name(
+                project_name="proj",
+                task_name="modeling",
+                task_type="Modeling",
+                host_name="maya",
+                product_type="model",
+                variant="Main",
+            )
