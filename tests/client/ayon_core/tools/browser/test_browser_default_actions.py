@@ -138,8 +138,8 @@ class FakeController:
         return FOLDER_TASKS
 
     def get_project_settings(self, project_name: str) -> dict[str, Any]:
-        browser_settings = {"default_action_profiles": self.profiles}
-        return {"core": {"tools": {"browser": browser_settings}}}
+        loader_settings = {"default_action_profiles": self.profiles}
+        return {"core": {"tools": {"loader": loader_settings}}}
 
     def emit_event(
         self,

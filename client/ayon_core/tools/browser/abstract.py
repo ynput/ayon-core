@@ -719,8 +719,9 @@ class AbstractBrowserController(ABC):
     ) -> bool:
         """Trigger the default action of a version.
 
-        The action is defined by 'ayon+settings://core/tools/browser'
-        profiles, matched by the host and the version's task and product.
+        The action is defined by 'ayon+settings://core/tools/loader'
+        profiles, matched by the host and task the tool runs in and by
+        the version's product.
         The first available action of the matching profile is triggered
         the same way as with 'trigger_action_item'.
 

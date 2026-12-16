@@ -281,7 +281,7 @@ class LoaderActionsModel:
         """Find the action to run on a double click or space bar.
 
         The action is defined by profiles in
-        'ayon+settings://core/tools/browser/default_action_profiles'.
+        'ayon+settings://core/tools/loader/default_action_profiles'.
         Profiles match the host and task the tool runs in, and the
         product base type of the version.
 
@@ -295,11 +295,11 @@ class LoaderActionsModel:
                 the trigger.
 
         """
-        browser_settings = (
+        loader_settings = (
             self._controller.get_project_settings(project_name)
-            ["core"]["tools"]["browser"]
+            ["core"]["tools"]["loader"]
         )
-        profiles = browser_settings["default_action_profiles"]
+        profiles = loader_settings["default_action_profiles"]
         if not profiles:
             self._log.debug(
                 "Default action (%s): no profiles in settings of"

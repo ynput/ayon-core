@@ -330,21 +330,6 @@ class LoaderActionsModel(BaseSettingsModel):
     )
 
 
-class LoaderToolModel(BaseSettingsModel):
-    use_legacy_loader: bool = SettingsField(
-        False,
-        title="Use legacy loader",
-        description="Use legacy loader UI.",
-    )
-    actions: LoaderActionsModel = SettingsField(
-        default_factory=LoaderActionsModel,
-        title="Actions",
-    )
-    product_type_filter_profiles: list[LoaderProductTypeFilterProfile] = (
-        SettingsField(default_factory=list, title="Product type filtering")
-    )
-
-
 class BrowserDefaultActionProfile(BaseSettingsModel):
     _layout = "expanded"
     # TODO this should use hosts enum
@@ -398,15 +383,28 @@ class BrowserDefaultActionProfile(BaseSettingsModel):
     )
 
 
-class BrowserToolModel(BaseSettingsModel):
+class LoaderToolModel(BaseSettingsModel):
+    use_legacy_loader: bool = SettingsField(
+        False,
+        title="Use legacy loader",
+        description="Use legacy loader UI.",
+    )
+    actions: LoaderActionsModel = SettingsField(
+        default_factory=LoaderActionsModel,
+        title="Actions",
+    )
+    product_type_filter_profiles: list[LoaderProductTypeFilterProfile] = (
+        SettingsField(default_factory=list, title="Product type filtering")
+    )
     default_action_profiles: list[BrowserDefaultActionProfile] = (
         SettingsField(
             default_factory=list,
             title="Default action profiles",
             description=(
-                "Define which action runs on double click and on space bar"
-                " press. The profile is matched against the host and"
-                " the task and product of the version."
+                "Which action runs when a version is double clicked or the"
+                " space bar is pressed, in the Browser only, not in the"
+                " legacy loader. Profiles match the host and task you work"
+                " in and the product base type of the version."
             ),
         )
     )
@@ -650,10 +648,6 @@ class GlobalToolsModel(BaseSettingsModel):
         default_factory=LoaderToolModel,
         title="Loader"
     )
-    browser: BrowserToolModel = SettingsField(
-        default_factory=BrowserToolModel,
-        title="Browser"
-    )
     publish: PublishToolModel = SettingsField(
         default_factory=PublishToolModel,
         title="Publish"
@@ -844,9 +838,7 @@ DEFAULT_TOOLS_VALUES = {
             "calculate_versions_size": True,
             "create_hero_version": True
         },
-        "product_type_filter_profiles": []
-    },
-    "browser": {
+        "product_type_filter_profiles": [],
         "default_action_profiles": [
             {
                 "host_names": [],
