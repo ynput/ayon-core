@@ -8,7 +8,6 @@ length) with 'sendcmd' commands.
 from __future__ import annotations
 
 import logging
-import math
 import os
 import re
 import string
@@ -245,7 +244,9 @@ def _get_source_timecode(
 def _get_font_metrics(font_path: str, font_size: int) -> tuple[int, int]:
     """Ascent and descent of the font's line in pixels, as FreeType has them.
 
-    Read from the font's 'hhea' table.
+    FreeType reads them from the 'hhea' table, or from 'OS/2' when both are
+    0, scales them in 16.16 fixed point and rounds the ascent up and the
+    descent down to whole pixels.
     """
     with open(font_path, "rb") as stream:
         font_offset = 0
@@ -264,8 +265,23 @@ def _get_font_metrics(font_path: str, font_size: int) -> tuple[int, int]:
         units_per_em: int = struct.unpack(">H", stream.read(2))[0]
         stream.seek(table_offsets[b"hhea"] + 4)
         ascender, descender = struct.unpack(">hh", stream.read(4))
-    scale = font_size / units_per_em
-    return math.ceil(ascender * scale), math.ceil(-descender * scale)
+        if not (ascender or descender) and b"OS/2" in table_offsets:
+            stream.seek(table_offsets[b"OS/2"] + 68)
+            typo_ascender, typo_descender, _, win_ascent, win_descent = (
+                struct.unpack(">hhhHH", stream.read(10))
+            )
+            if typo_ascender or typo_descender:
+                ascender, descender = typo_ascender, typo_descender
+            else:
+                ascender, descender = win_ascent, -win_descent
+    # FT_DivFix and FT_MulFix
+    y_scale = (font_size * 64 * 65536 + units_per_em // 2) // units_per_em
+
+    def scale(value: int) -> int:
+        scaled = (abs(value) * y_scale + 0x8000) >> 16
+        return scaled if value >= 0 else -scaled
+
+    return -(-scale(ascender) // 64), -(scale(descender) // 64)
 
 
 def _get_metadata_args(source_ffmpeg_cmd: str | None) -> list[str]:
@@ -384,7 +400,6 @@ def burnins_from_data(
     padding_bottom = max(padding - descent, 0)
     x_margin = options["x_offset"] + padding
     top_y = options["y_offset"] + padding_top
-    bottom_y = options["y_offset"] + ascent + descent + padding_bottom
     drawtext_options = {
         "fontfile": font_path,
         "fontsize": str(font_size),
@@ -425,7 +440,11 @@ def burnins_from_data(
             )
         else:
             x = "(w-tw)/2"
-        y = str(top_y) if position.startswith("top") else f"h-{bottom_y}"
+        # 'th' is the height of the box, the font's line height
+        y = (
+            str(top_y) if position.startswith("top")
+            else f"h-th-{options['y_offset'] + padding_bottom}"
+        )
         label = f"drawtext@{position}"
         filters.append(_filter(
             label, {**drawtext_options, "x": x, "y": y, "text": texts[0]}
@@ -460,6 +479,7 @@ def burnins_from_data(
         with tempfile.NamedTemporaryFile(
             "w",
             encoding="utf-8",
+            newline="\n",
             prefix="ayon_burnin_",
             suffix=".txt",
             delete=False,
