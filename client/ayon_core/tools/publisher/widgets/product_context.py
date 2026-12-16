@@ -8,6 +8,7 @@ import typing
 from qtpy import QtWidgets, QtCore, QtGui
 from qtmaterialsymbols import get_icon
 
+from ayon_core.lib import TemplateUnsolved
 from ayon_core.pipeline.create import (
     PRODUCT_NAME_ALLOWED_SYMBOLS,
     TaskNotSetError,
@@ -18,7 +19,10 @@ from ayon_core.tools.utils import (
     BaseClickableFrame,
     set_style_property,
 )
-from ayon_core.tools.publisher.abstract import AbstractPublisherFrontend
+from ayon_core.tools.publisher.abstract import (
+    AbstractPublisherFrontend,
+    CardMessageTypes,
+)
 from ayon_core.tools.publisher.constants import VARIANT_TOOLTIP
 from ayon_core.ui.components import AYLabel
 from ayon_core.ui.style_types import get_ayon_style
@@ -812,6 +816,7 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
 
         product_names = set()
         invalid_tasks = False
+        template_errors = set()
         folder_paths = []
         changes_by_id = {}
         for item in self._current_instances_by_id.values():
@@ -853,6 +858,11 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
                 product_names.add(item.product_name)
                 continue
 
+            except TemplateUnsolved as exc:
+                template_errors.add(str(exc))
+                product_names.add(item.product_name)
+                continue
+
             product_names.add(new_product_name)
             if item.product_name != new_product_name:
                 instance_changes["productName"] = new_product_name
@@ -877,6 +887,13 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
         self._controller.set_instances_context_info(changes_by_id)
         self._refresh_items()
         self._update_context_labels()
+
+        if template_errors:
+            self._refresh_content()
+            for template_error in sorted(template_errors):
+                self._controller.emit_card_message(
+                    template_error, CardMessageTypes.error
+                )
 
     def _has_pending_changes(self) -> bool:
         return (

@@ -6,6 +6,7 @@ import typing
 
 from qtpy import QtWidgets, QtCore, QtGui
 
+from ayon_core.lib import TemplateUnsolved
 from ayon_core.pipeline.create import (
     PRODUCT_NAME_ALLOWED_SYMBOLS,
     PRE_CREATE_THUMBNAIL_KEY,
@@ -728,6 +729,7 @@ class CreateWidget(QtWidgets.QWidget):
             self._variant_widget.setText(variant_text)
 
     def _on_variant_change(self, variant_value: str | None = None) -> None:
+        self._product_name_hint.setToolTip("")
         if not self._prereq_available:
             return
 
@@ -766,6 +768,12 @@ class CreateWidget(QtWidgets.QWidget):
             self._create_btn.setEnabled(False)
             self._set_variant_state_property("invalid")
             self._set_product_name("", "< Missing task >")
+            return
+        except TemplateUnsolved as exc:
+            self._create_btn.setEnabled(False)
+            self._set_variant_state_property("invalid")
+            self._set_product_name("", "< Invalid product name template >")
+            self._product_name_hint.setToolTip(str(exc))
             return
 
         self._set_product_name(product_name)

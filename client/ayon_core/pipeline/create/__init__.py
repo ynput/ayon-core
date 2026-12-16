@@ -18,7 +18,6 @@ from .exceptions import (
     CreatorsRemoveFailed,
     CreatorsOperationFailed,
     TaskNotSetError,
-    TemplateFillError,
 )
 from .structures import (
     ParentFlags,
@@ -79,7 +78,6 @@ __all__ = (
     "CreatorsRemoveFailed",
     "CreatorsOperationFailed",
     "TaskNotSetError",
-    "TemplateFillError",
 
     "ParentFlags",
     "ProductTypeItem",
