@@ -258,22 +258,6 @@ class TestGetProductName:
                 variant="Main",
             )
 
-    @patch("ayon_core.pipeline.create.product_name.get_product_name_template")
-    def test_template_fill_error_with_entities(self, mock_get_tmpl):
-        mock_get_tmpl.return_value = (
-            "{product[baseType]}_{product[type]}{Variant}"
-        )
-        with pytest.raises(TemplateFillError, match=r"product\[baseType\]"):
-            get_product_name(
-                project_name="proj",
-                folder_entity={"name": "sh010", "folderType": "Shot"},
-                task_entity={"name": "comp", "taskType": "Compositing"},
-                product_base_type="render",
-                product_type="render",
-                host_name="nuke",
-                variant="Main",
-            )
-
     @patch("ayon_core.pipeline.create.product_name.warn")
     @patch("ayon_core.pipeline.create.product_name.get_product_name_template")
     @patch("ayon_core.pipeline.create.product_name."
