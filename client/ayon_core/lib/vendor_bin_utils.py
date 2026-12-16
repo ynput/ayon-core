@@ -2,6 +2,7 @@ import functools
 import os
 import platform
 import subprocess
+import tempfile
 
 from .log import Logger
 
@@ -218,24 +219,30 @@ def _check_args_returncode(args):
                 | getattr(subprocess, "CREATE_NO_WINDOW", 0)
             )
 
-        if hasattr(subprocess, "DEVNULL"):
+        with tempfile.TemporaryFile() as stderr_file:
             proc = subprocess.Popen(
                 args,
                 stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                stderr=stderr_file,
                 **kwargs
             )
             proc.wait()
-        else:
-            with open(os.devnull, "w") as devnull:
-                proc = subprocess.Popen(
-                    args, stdout=devnull, stderr=devnull, **kwargs
-                )
-                proc.wait()
+            stderr_file.seek(0)
+            stderr = stderr_file.read()
 
-    except Exception:
+    except Exception as exc:
+        log.warning(f"Failed to run {args}: {exc}")
         return False
-    return proc.returncode == 0
+
+    if proc.returncode == 0:
+        return True
+
+    output = stderr.decode(errors="replace")
+    output_tail = "\n".join(output.strip().splitlines()[-5:])
+    log.warning(
+        f"{args} failed with return code {proc.returncode}:\n{output_tail}"
+    )
+    return False
 
 
 def _oiio_executable_validation(args):
@@ -350,7 +357,8 @@ def get_oiio_tool_args(tool_name, *extra_args):
     if path:
         return [path] + extra_args
     raise ToolNotFoundError(
-        "OIIO '{}' tool not found.".format(tool_name)
+        "OIIO '{}' tool not found or failed to run."
+        " Check the log for details.".format(tool_name)
     )
 
 
@@ -467,7 +475,8 @@ def get_ffmpeg_tool_args(tool_name, *extra_args):
     if executable_path:
         return [executable_path] + extra_args
     raise ToolNotFoundError(
-        "FFmpeg '{}' tool not found.".format(tool_name)
+        "FFmpeg '{}' tool not found or failed to run."
+        " Check the log for details.".format(tool_name)
     )
 
 
