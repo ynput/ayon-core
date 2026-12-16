@@ -11,6 +11,7 @@ from ayon_core.pipeline.workfile.workfile_template_builder import (
     AbstractTemplateBuilder,
     PlaceholderItem,
     PlaceholderPlugin,
+    PlaceholderPreset,
     PlaceholderPreview,
     TemplatePreset,
 )
@@ -23,6 +24,7 @@ from ayon_core.tools.workfile_template_build.abstract import (
     PLACEHOLDER_UPDATED_TOPIC,
     PlaceholderCompletionsError,
     PlaceholderOptionsError,
+    PlaceholderPresetItem,
 )
 from ayon_core.tools.workfile_template_build.build_results import (
     MAX_BUILD_HISTORY,
@@ -1107,3 +1109,52 @@ class TestHostEvents:
         emit_event("taskChanged", {})
 
         assert controller._builder.get_context_override() is None
+
+
+class TestPlaceholderPresets:
+    def test_returns_sorted_preset_items(self, controller, monkeypatch):
+        monkeypatch.setattr(
+            controller._get_plugin("fake"),
+            "get_placeholder_presets",
+            lambda: [
+                PlaceholderPreset(
+                    label="rig (ma)",
+                    data={"product_base_type": "rig"},
+                    description="MaLoader",
+                ),
+                PlaceholderPreset(
+                    label="model (abc)",
+                    data={"product_base_type": "model"},
+                    description="AbcLoader",
+                ),
+            ],
+        )
+
+        items = controller.get_placeholder_preset_items()
+        assert items == [
+            PlaceholderPresetItem(
+                plugin_identifier="fake",
+                plugin_label="Fake",
+                label="model (abc)",
+                data={"product_base_type": "model"},
+                description="AbcLoader",
+                icon=_Plugin.icon,
+            ),
+            PlaceholderPresetItem(
+                plugin_identifier="fake",
+                plugin_label="Fake",
+                label="rig (ma)",
+                data={"product_base_type": "rig"},
+                description="MaLoader",
+                icon=_Plugin.icon,
+            ),
+        ]
+
+    def test_handles_preset_plugin_errors(self, controller, monkeypatch):
+        def boom():
+            raise RuntimeError("presets boom")
+
+        monkeypatch.setattr(
+            controller._get_plugin("fake"), "get_placeholder_presets", boom
+        )
+        assert controller.get_placeholder_preset_items() == []

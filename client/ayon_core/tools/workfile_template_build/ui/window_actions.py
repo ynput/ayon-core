@@ -6,9 +6,9 @@ from typing import Optional
 
 from qtpy import QtCore, QtWidgets
 
-from ..abstract import ActionResult
+from ..abstract import ActionResult, PlaceholderPresetItem
 from .build_report import BuildReportDialog, STATUS_LABELS
-from .constants import EDITOR_PAGE
+from .constants import EDITOR_PAGE, PLACEHOLDERS_VIEW_PAGE
 
 
 class WindowActionsMixin:
@@ -316,6 +316,23 @@ class WindowActionsMixin:
 
         self._select_silently(None)
         self._show_create_page(plugin_item)
+
+    def _on_preset_create_request(self, preset_item: PlaceholderPresetItem):
+        if not self._controller.is_builder_available():
+            return
+        plugin_item = self._get_plugin_item(preset_item.plugin_identifier)
+        if plugin_item is None:
+            return
+        if not self._confirm_discard_changes():
+            return
+
+        self.set_current_page(PLACEHOLDERS_VIEW_PAGE)
+        self._select_silently(None)
+        self._show_create_page(
+            plugin_item,
+            initial_data=preset_item.data,
+            preset_label=preset_item.label,
+        )
 
     def _on_create_cancelled(self):
         if not self._confirm_discard_changes():

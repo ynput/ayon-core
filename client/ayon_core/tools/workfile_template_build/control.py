@@ -39,6 +39,7 @@ from .abstract import (
     PlaceholderItemInfo,
     PlaceholderOptionsError,
     PlaceholderPluginItem,
+    PlaceholderPresetItem,
 )
 from .build_results import BuildResultsMixin, _can_run_placeholder
 
@@ -378,6 +379,34 @@ class WorkfileTemplateBuilderController(BuildResultsMixin):
                 exc_info=True
             )
             return {}
+
+    def get_placeholder_preset_items(self) -> list[PlaceholderPresetItem]:
+        """Collect default presets suggested for the current context."""
+        preset_items: list[PlaceholderPresetItem] = []
+        for identifier, plugin in self._get_plugins().items():
+            try:
+                presets = plugin.get_placeholder_presets() or []
+            except Exception:
+                self._log.warning(
+                    "Failed to collect presets of placeholder plugin"
+                    f" '{identifier}'.",
+                    exc_info=True,
+                )
+                continue
+            plugin_label = plugin.label or identifier
+            for preset in presets:
+                preset_items.append(PlaceholderPresetItem(
+                    plugin_identifier=identifier,
+                    plugin_label=plugin_label,
+                    label=preset.label,
+                    data=dict(preset.data),
+                    description=preset.description,
+                    icon=plugin.icon,
+                ))
+        preset_items.sort(
+            key=lambda item: (item.plugin_label.lower(), item.label.lower())
+        )
+        return preset_items
 
     def get_placeholder_dynamic_data(
         self, plugin_identifier: str, placeholder_data: dict[str, Any]

@@ -16,7 +16,11 @@ from ayon_core.ui.components import (
 )
 from ayon_core.ui.style_types import get_ayon_style
 
-from ..abstract import PlaceholderItemInfo, PlaceholderPluginItem
+from ..abstract import (
+    PlaceholderItemInfo,
+    PlaceholderPluginItem,
+    PlaceholderPresetItem,
+)
 from .placeholder_add_button import AddPlaceholderButton
 
 # Re-exported names stay importable from here for backward compatibility.
@@ -73,6 +77,7 @@ class PlaceholdersWidget(AYContainer):
     """
     selection_changed = QtCore.Signal()
     create_requested = QtCore.Signal(str)
+    preset_create_requested = QtCore.Signal(object)
     select_in_scene_requested = QtCore.Signal(str)
     run_requested = QtCore.Signal(str)
     delete_requested = QtCore.Signal(str)
@@ -270,6 +275,9 @@ class PlaceholdersWidget(AYContainer):
         view.doubleClicked.connect(self._on_double_click)
         view.customContextMenuRequested.connect(self._on_context_menu)
         create_btn.create_requested.connect(self.create_requested)
+        create_btn.preset_create_requested.connect(
+            self.preset_create_requested
+        )
         refresh_btn.clicked.connect(self.refresh_requested)
         error_retry_btn.clicked.connect(self.refresh_requested)
 
@@ -538,6 +546,12 @@ class PlaceholdersWidget(AYContainer):
             plugin_item.identifier: plugin_item.delete_supported
             for plugin_item in plugin_items
         }
+
+    def set_preset_items(
+        self, preset_items: list[PlaceholderPresetItem]
+    ) -> None:
+        """Pass current-folder presets to the Add button."""
+        self._create_btn.set_preset_items(preset_items)
 
     def get_selected_plugin_identifier(self) -> Optional[str]:
         """Plugin identifier of selected placeholder.

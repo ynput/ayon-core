@@ -8,7 +8,7 @@ from qtpy import QtCore, QtWidgets
 
 from ayon_core.ui.components import AYButton, AYMenu
 
-from ..abstract import PlaceholderPluginItem
+from ..abstract import PlaceholderPluginItem, PlaceholderPresetItem
 from .placeholder_icons import CREATE_ICON, get_placeholder_icon
 
 
@@ -23,6 +23,8 @@ class AddPlaceholderButton(AYButton):
 
     Signals:
         create_requested: Create placeholder of plugin identifier (str).
+        preset_create_requested: Create placeholder from a preset
+            (PlaceholderPresetItem).
 
     Args:
         text (str): Text of the button.
@@ -31,6 +33,7 @@ class AddPlaceholderButton(AYButton):
 
     """
     create_requested = QtCore.Signal(str)
+    preset_create_requested = QtCore.Signal(object)
 
     def __init__(
         self,
@@ -47,6 +50,7 @@ class AddPlaceholderButton(AYButton):
         )
         self._default_variant = variant
         self._plugin_items: list[PlaceholderPluginItem] = []
+        self._preset_items: list[PlaceholderPresetItem] = []
         self._highlighted = False
         self.setEnabled(False)
         self.clicked.connect(self._on_click)
@@ -63,6 +67,12 @@ class AddPlaceholderButton(AYButton):
         self._plugin_items = list(plugin_items)
         self.setEnabled(bool(self._plugin_items))
         self._update_variant()
+
+    def set_preset_items(
+        self, preset_items: list[PlaceholderPresetItem]
+    ) -> None:
+        """Set default placeholder presets available for current folder."""
+        self._preset_items = list(preset_items)
 
     def set_highlighted(self, highlighted: bool) -> None:
         """Show the button as the main action.
@@ -94,18 +104,37 @@ class AddPlaceholderButton(AYButton):
         if not self._plugin_items:
             return
 
-        if len(self._plugin_items) == 1:
+        if len(self._plugin_items) == 1 and not self._preset_items:
             self.create_requested.emit(self._plugin_items[0].identifier)
             return
 
         menu = AYMenu(self)
+        menu.setToolTipsVisible(True)
         for plugin_item in self._plugin_items:
             action = menu.addAction(plugin_item.label)
-            action.setData(plugin_item.identifier)
+            action.setData(("plugin", plugin_item.identifier))
             icon = get_placeholder_icon(plugin_item.icon)
             if icon is not None:
                 action.setIcon(icon)
 
+        if self._preset_items:
+            menu.addSeparator()
+            presets_menu = menu.addMenu("Current folder presets")
+            presets_menu.setToolTipsVisible(True)
+            for preset_item in self._preset_items:
+                action = presets_menu.addAction(preset_item.label)
+                action.setData(("preset", preset_item))
+                if preset_item.description:
+                    action.setToolTip(preset_item.description)
+                icon = get_placeholder_icon(preset_item.icon)
+                if icon is not None:
+                    action.setIcon(icon)
+
         action = menu.exec_(self.mapToGlobal(QtCore.QPoint(0, self.height())))
-        if action is not None:
-            self.create_requested.emit(action.data())
+        if action is None:
+            return
+        kind, payload = action.data()
+        if kind == "preset":
+            self.preset_create_requested.emit(payload)
+        else:
+            self.create_requested.emit(payload)

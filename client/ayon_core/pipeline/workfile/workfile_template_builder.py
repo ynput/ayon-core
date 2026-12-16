@@ -224,6 +224,15 @@ class PlaceholderPreview:
         return cls(**data)
 
 
+@dataclass
+class PlaceholderPreset:
+    """Pre-filled options for creating a placeholder."""
+
+    label: str
+    data: dict[str, Any] = field(default_factory=dict)
+    description: str = ""
+
+
 class AbstractTemplateBuilder(ABC):
     """Abstraction of Template Builder.
 
@@ -1945,6 +1954,13 @@ class PlaceholderPlugin(ABC):
 
         return {}
 
+    def get_placeholder_presets(self) -> list[PlaceholderPreset]:
+        """Default presets suggested for the current context folder."""
+        if isinstance(self, PlaceholderLoadMixin):
+            return self.get_load_placeholder_presets()
+
+        return []
+
     def delete_placeholder(self, placeholder_item):
         """Remove placeholder from the scene.
 
@@ -2297,6 +2313,30 @@ def _get_product_base_type(
     )
 
 
+def _get_representation_extension(
+    repre_entity: dict[str, Any],
+) -> Optional[str]:
+    """Return normalized extension for a representation entity."""
+    ext = repre_entity.get("context", {}).get("ext", "")
+    if not ext:
+        path = repre_entity.get("attrib", {}).get("path", "")
+        if path:
+            ext = os.path.splitext(path)[-1] or ""
+    return ext.lstrip(".").lower()
+
+
+def _is_loader_compatible_with_product_base_type(
+    loader: Any, product_base_type: str
+) -> bool:
+    """Return whether a loader accepts the given product base type."""
+    loader_types = getattr(loader, "product_base_types", None)
+    if loader_types is None:
+        loader_types = getattr(loader, "product_types", None)
+    if loader_types is None:
+        return True
+    return "*" in loader_types or product_base_type in loader_types
+
+
 def _is_loader_compatible_with_representation(
     loader: Any,
     representation_name: Optional[str],
@@ -2344,12 +2384,8 @@ class PlaceholderLoadMixin(object):
     - 'load_succeed' - called when loading of one representation succeeded
     """
 
-    def _build_loader_enum_items(
-        self,
-        representation_name: Optional[str] = None,
-        extensions: Optional[set[str]] = None,
-    ) -> list[dict[str, Any]]:
-        """Build sorted loader enum items filtered by representation."""
+    def _iter_sorted_loaders(self):
+        """Yield ``(loader_name, loader)`` prioritized for current host."""
         loaders_by_name = self.builder.get_loaders_by_name()
         host_name = self.builder.host_name
 
@@ -2364,14 +2400,20 @@ class PlaceholderLoadMixin(object):
             host_priority = 0 if host_name in hosts else 1
             return host_priority, label.casefold()
 
+        return sorted(loaders_by_name.items(), key=loader_sort_key)
+
+    def _build_loader_enum_items(
+        self,
+        representation_name: Optional[str] = None,
+        extensions: Optional[set[str]] = None,
+    ) -> list[dict[str, Any]]:
+        """Build sorted loader enum items filtered by representation."""
         loader_items = [
             {
                 "value": loader_name,
                 "label": loader.label or loader_name,
             }
-            for loader_name, loader in sorted(
-                loaders_by_name.items(), key=loader_sort_key
-            )
+            for loader_name, loader in self._iter_sorted_loaders()
             if _is_loader_compatible_with_representation(
                 loader, representation_name, extensions
             )
@@ -3096,16 +3138,120 @@ class PlaceholderLoadMixin(object):
             if not name:
                 continue
             exts = exts_by_repre.setdefault(name, set())
-            ext = repre_entity.get("context", {}).get("ext", "")
-            if not ext:
-                path = repre_entity.get("attrib", {}).get("path", "")
-                if path:
-                    ext = os.path.splitext(path)[-1] or ""
-
-            ext = ext.lstrip(".").lower()
+            ext = _get_representation_extension(repre_entity)
             if ext:
                 exts.add(ext)
         return exts_by_repre
+
+    def get_load_placeholder_presets(self) -> list[PlaceholderPreset]:
+        """Suggest load presets from products in the current folder."""
+        folder_entity = self.builder.current_folder_entity
+        if not folder_entity:
+            return []
+        project_name = self.builder.project_name
+
+        product_type_field = (
+            "productType"
+            if ayon_api.get_server_version_tuple() < (1, 14, 0)
+            else "productBaseType"
+        )
+        try:
+            products = list(get_products(
+                project_name,
+                folder_ids={folder_entity["id"]},
+                fields={"id", "name", product_type_field},
+            ))
+            if not products:
+                return []
+
+            product_by_id = {p["id"]: p for p in products}
+            versions_by_product = get_last_versions(
+                project_name,
+                set(product_by_id),
+                fields={"id", "productId"},
+            )
+            version_by_id = {
+                v["id"]: v
+                for v in versions_by_product.values()
+                if v is not None
+            }
+            if not version_by_id:
+                return []
+
+            repre_entities = list(get_representations(
+                project_name,
+                version_ids=set(version_by_id),
+            ))
+        except Exception:
+            self.log.debug(
+                "Failed to collect load placeholder presets.", exc_info=True
+            )
+            return []
+
+        grouped: dict[tuple[str, str], dict[str, set[str]]] = {}
+        for repre_entity in repre_entities:
+            repre_name = repre_entity.get("name")
+            version = version_by_id.get(repre_entity.get("versionId"))
+            product = (
+                product_by_id.get(version.get("productId"))
+                if version
+                else None
+            )
+            if not repre_name or not product:
+                continue
+            product_base_type = (
+                product.get(product_type_field)
+                or product.get("productBaseType")
+                or product.get("productType")
+            )
+            if not product_base_type:
+                continue
+            entry = grouped.setdefault(
+                (product_base_type, repre_name),
+                {"exts": set(), "product_ids": set()},
+            )
+            entry["product_ids"].add(product["id"])
+            ext = _get_representation_extension(repre_entity)
+            if ext:
+                entry["exts"].add(ext)
+
+        sorted_loaders = self._iter_sorted_loaders()
+        presets: list[PlaceholderPreset] = []
+        for product_base_type, repre_name in sorted(grouped):
+            entry = grouped[(product_base_type, repre_name)]
+            chosen = next(
+                (
+                    (name, loader)
+                    for name, loader in sorted_loaders
+                    if _is_loader_compatible_with_product_base_type(
+                        loader, product_base_type
+                    )
+                    and _is_loader_compatible_with_representation(
+                        loader, repre_name, entry["exts"]
+                    )
+                ),
+                None,
+            )
+            if chosen is None:
+                continue
+            loader_name, loader = chosen
+            loader_label = getattr(loader, "label", None) or loader_name
+            count = len(entry["product_ids"])
+            suffix = "" if count == 1 else "s"
+            presets.append(PlaceholderPreset(
+                label=f"{product_base_type} ({repre_name})",
+                description=f"{loader_label} \u00b7 {count} product{suffix}",
+                data={
+                    "builder_type": "context_folder",
+                    "product_base_type": product_base_type,
+                    "representation": repre_name,
+                    "version": "latest",
+                    "loader": loader_name,
+                    "folder_path": "",
+                    "product_name": "",
+                },
+            ))
+        return presets
 
     def get_load_placeholder_enum_items(
         self, placeholder_data: dict[str, Any]
@@ -3122,7 +3268,7 @@ class PlaceholderLoadMixin(object):
             )
             repre_items.append({"label": label, "value": name})
 
-        selected = placeholder_data.get("representation") or ""
+        selected = placeholder_data.get("representation")
         if selected and selected not in exts_by_repre:
             repre_items.append({"label": selected, "value": selected})
 

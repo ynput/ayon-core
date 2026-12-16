@@ -254,6 +254,12 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
             self._on_selection_change
         )
         placeholders_widget.create_requested.connect(self._on_create_request)
+        placeholders_widget.preset_create_requested.connect(
+            self._on_preset_create_request
+        )
+        hint_widget.preset_create_requested.connect(
+            self._on_preset_create_request
+        )
         placeholders_widget.select_in_scene_requested.connect(
             self._on_select_in_scene_request
         )
@@ -441,6 +447,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
     def _on_build_context_changed(self):
         try:
             self._update_build_context()
+            self._update_presets()
             if self._pages_widget.currentIndex() == EDITOR_PAGE:
                 self._editor_widget.refresh_preview()
         except Exception:
@@ -477,6 +484,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
 
         self._ignore_selection_change = True
         self._placeholders_widget.set_plugin_items(self._plugin_items)
+        self._update_presets()
         self._placeholders_widget.set_placeholder_items(placeholder_items)
         self._placeholders_widget.set_error(
             self._controller.get_placeholders_error()
@@ -677,11 +685,25 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         if restore_focus:
             self._editor_widget.focus_first_option()
 
-    def _show_create_page(self, plugin_item: PlaceholderPluginItem):
+    def _update_presets(self) -> None:
+        preset_items = self._controller.get_placeholder_preset_items()
+        self._placeholders_widget.set_preset_items(preset_items)
+        self._hint_widget.set_preset_items(preset_items)
+
+    def _show_create_page(
+        self,
+        plugin_item: PlaceholderPluginItem,
+        initial_data: Optional[dict] = None,
+        preset_label: Optional[str] = None,
+    ):
         self._hint_notice = None
         self._current_identifier = None
         self._set_pending_item(plugin_item)
-        self._editor_widget.set_create_mode(plugin_item)
+        self._editor_widget.set_create_mode(
+            plugin_item,
+            initial_data=initial_data,
+            preset_label=preset_label,
+        )
         self._pages_widget.setCurrentIndex(EDITOR_PAGE)
 
     def _set_pending_item(

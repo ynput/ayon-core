@@ -1233,3 +1233,74 @@ class TestRepresentationAndLoaderFiltering:
             {"label": "usd", "value": "usd"},
         ]
         assert [i["value"] for i in filtered["loader"]] == ["usd_loader"]
+
+
+class TestLoadPlaceholderPresets:
+    def test_discovers_presets_for_current_folder(
+        self, load_plugin, monkeypatch
+    ):
+        monkeypatch.setattr(
+            wtb,
+            "get_products",
+            lambda project_name, folder_ids=None, **kw: [
+                {
+                    "id": "p1",
+                    "name": "modelMain",
+                    "folderId": "f1",
+                    "productBaseType": "model",
+                },
+                {
+                    "id": "p2",
+                    "name": "modelProxy",
+                    "folderId": "f1",
+                    "productBaseType": "model",
+                },
+                {
+                    "id": "p3",
+                    "name": "rigMain",
+                    "folderId": "f1",
+                    "productBaseType": "rig",
+                },
+            ],
+        )
+        loaders = {
+            "AbcLoader": TestRepresentationAndLoaderFiltering._make_loader(
+                "AbcLoader", "Alembic Loader", {"abc"}, {"model"}
+            ),
+            "MaLoader": TestRepresentationAndLoaderFiltering._make_loader(
+                "MaLoader", "Maya Loader", {"ma"}, {"model", "rig"}
+            ),
+        }
+        monkeypatch.setattr(
+            load_plugin.builder, "get_loaders_by_name", lambda: loaders
+        )
+
+        presets = load_plugin.get_placeholder_presets()
+        assert [(p.label, p.data["loader"]) for p in presets] == [
+            ("model (abc)", "AbcLoader"),
+            ("model (ma)", "MaLoader"),
+        ]
+        assert presets[0].description == "Alembic Loader \u00b7 1 product"
+        assert presets[1].description == "Maya Loader \u00b7 2 products"
+        assert presets[0].data["builder_type"] == "context_folder"
+        assert presets[0].data["product_base_type"] == "model"
+        assert presets[0].data["representation"] == "abc"
+
+    def test_returns_empty_without_folder_or_products(
+        self, load_plugin, monkeypatch
+    ):
+        monkeypatch.setattr(
+            wtb, "get_products", lambda project_name, **kw: []
+        )
+        assert load_plugin.get_placeholder_presets() == []
+
+        monkeypatch.setattr(
+            type(load_plugin.builder),
+            "current_folder_entity",
+            property(lambda self: None),
+        )
+        assert load_plugin.get_placeholder_presets() == []
+
+    def test_create_plugin_has_no_presets(self):
+        plugin = _CreatePlugin(_Builder(None))
+        assert plugin.get_placeholder_presets() == []

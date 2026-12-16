@@ -14,6 +14,7 @@ from ayon_core.pipeline.workfile.workfile_template_builder import (
     AbstractTemplateBuilder,
     PlaceholderItem,
     PlaceholderPlugin,
+    PlaceholderPreset,
     PlaceholderPreview,
     PlaceholderPreviewItem,
 )
@@ -26,6 +27,7 @@ from ayon_core.tools.workfile_template_build.abstract import (
     BuildContextItem,
     BuildStep,
     PlaceholderDynamicData,
+    PlaceholderPresetItem,
 )
 from ayon_core.tools.workfile_template_build.ui.build_report import (
     BuildReportDialog,
@@ -1714,3 +1716,60 @@ class TestDynamicEnumItems:
             editor._attrs_widget._widgets_by_key["representation"]._input_widget
         )
         assert [combo.itemData(i) for i in range(combo.count())] == ["", "abc"]
+
+
+class TestCurrentFolderPresets:
+    def test_guide_shows_presets_and_opens_prefilled_create_mode(
+        self, window, monkeypatch
+    ):
+        preset = PlaceholderPreset(
+            label="model (abc)",
+            data={"name": "preset_model"},
+            description="AbcLoader · 1 product",
+        )
+        monkeypatch.setattr(
+            _Plugin, "get_placeholder_presets", lambda self: [preset]
+        )
+        window._update_presets()
+
+        guide = window._hint_widget
+        assert not guide._presets_section.isHidden()
+        assert [b.text() for b in guide._preset_buttons] == ["model (abc)"]
+        assert window._placeholders_widget._create_btn._preset_items == [
+            PlaceholderPresetItem(
+                plugin_identifier="fake",
+                plugin_label="Fake",
+                label="model (abc)",
+                data={"name": "preset_model"},
+                description="AbcLoader · 1 product",
+                icon=_Plugin.icon,
+            )
+        ]
+
+        guide._preset_buttons[0].click()
+
+        assert window._pages_widget.currentIndex() == EDITOR_PAGE
+        assert window._editor_widget.is_create_mode()
+        assert window._editor_widget._attrs_widget.current_value() == {
+            "name": "preset_model"
+        }
+
+    def test_guide_hides_presets_when_empty_and_refreshes_with_context(
+        self, window, monkeypatch
+    ):
+        presets = []
+        monkeypatch.setattr(
+            _Plugin, "get_placeholder_presets", lambda self: list(presets)
+        )
+        window._update_presets()
+        assert window._hint_widget._presets_section.isHidden()
+
+        presets.append(
+            PlaceholderPreset(label="rig (ma)", data={"name": "preset_rig"})
+        )
+        window._controller.set_build_context("/shots/sh010", "rigging")
+
+        assert not window._hint_widget._presets_section.isHidden()
+        assert [b.text() for b in window._hint_widget._preset_buttons] == [
+            "rig (ma)"
+        ]

@@ -89,6 +89,18 @@ class PlaceholderPluginItem:
 
 
 @dataclass
+class PlaceholderPresetItem:
+    """Default placeholder preset suggested for the current folder."""
+
+    plugin_identifier: str
+    plugin_label: str
+    label: str
+    data: dict[str, Any] = field(default_factory=dict)
+    description: str = ""
+    icon: Optional[dict[str, Any]] = None
+
+
+@dataclass
 class PlaceholderItemInfo:
     """Placeholder that exists in the current scene.
 
@@ -171,6 +183,7 @@ __all__ = (
     "BuildContextItem",
 
     "PlaceholderPluginItem",
+    "PlaceholderPresetItem",
     "PlaceholderItemInfo",
     "ActionResult",
 

@@ -6,8 +6,9 @@ from typing import Optional
 
 from qtpy import QtCore, QtGui, QtWidgets
 
-from ayon_core.ui.components import AYContainer, AYLabel
+from ayon_core.ui.components import AYButton, AYContainer, AYLabel
 
+from ..abstract import PlaceholderPresetItem
 from .utils import (
     HIGHEST_SURFACE_COLOR,
     ON_PRIMARY_COLOR,
@@ -231,6 +232,8 @@ class PlaceholderGuideWidget(AYContainer):
     a message when placeholders can't be created in the host.
     """
 
+    preset_create_requested = QtCore.Signal(object)
+
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None):
         super().__init__(
             parent,
@@ -290,8 +293,28 @@ class PlaceholderGuideWidget(AYContainer):
 
         steps_widget = _StepsWidget(GUIDE_STEPS, content_widget)
 
+        presets_section = AYContainer(
+            content_widget,
+            layout=AYContainer.Layout.VBox,
+            layout_spacing=8,
+        )
+        presets_caption = AYLabel(
+            "Quick presets for current folder",
+            parent=presets_section,
+            dim=True,
+        )
+        presets_flow = AYContainer(
+            presets_section,
+            layout=AYContainer.Layout.Flow,
+            layout_spacing=6,
+        )
+        presets_section.add_widget(presets_caption)
+        presets_section.add_widget(presets_flow)
+        presets_section.setVisible(False)
+
         content_widget.add_widget(header_widget)
         content_widget.add_widget(steps_widget)
+        content_widget.add_widget(presets_section)
 
         self.add_widget(pointer_widget)
         self.layout().addSpacing(24)
@@ -303,6 +326,50 @@ class PlaceholderGuideWidget(AYContainer):
         self._title_label = title_label
         self._message_label = message_label
         self._steps_widget = steps_widget
+        self._presets_section = presets_section
+        self._presets_flow = presets_flow
+        self._preset_items: list[PlaceholderPresetItem] = []
+        self._preset_buttons: list[AYButton] = []
+        self._guide_active = False
+
+    def set_preset_items(
+        self, preset_items: list[PlaceholderPresetItem]
+    ) -> None:
+        """Show quick-pick preset buttons for the current context folder."""
+        layout = self._presets_flow.layout()
+        while layout.count():
+            item = layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.setParent(None)
+                widget.deleteLater()
+
+        self._preset_items = list(preset_items[:12])
+        self._preset_buttons = []
+        for preset in self._preset_items:
+            icon_name = (
+                preset.icon.get("name")
+                if isinstance(preset.icon, dict)
+                else None
+            )
+            btn = AYButton(
+                preset.label,
+                parent=self._presets_flow,
+                variant=AYButton.Variants.Surface,
+                icon=icon_name,
+                tooltip=preset.description or preset.label,
+            )
+            btn.clicked.connect(
+                lambda _checked=False, p=preset: (
+                    self.preset_create_requested.emit(p)
+                )
+            )
+            self._presets_flow.add_widget(btn)
+            self._preset_buttons.append(btn)
+
+        self._presets_section.setVisible(
+            self._guide_active and bool(self._preset_items)
+        )
 
     def set_guide(self, has_placeholders: bool) -> None:
         """Show the steps of building a template.
@@ -327,11 +394,13 @@ class PlaceholderGuideWidget(AYContainer):
             )
             states = (STEP_ACTIVE, STEP_TODO, STEP_TODO)
 
+        self._guide_active = True
         self._title_label.setText(title)
         self._message_label.setText(message)
         self._steps_widget.set_states(states)
         self._pointer_widget.setVisible(not has_placeholders)
         self._steps_widget.setVisible(True)
+        self._presets_section.setVisible(bool(self._preset_items))
 
     def set_unavailable(self, title: str, message: str) -> None:
         """Explain why placeholders can't be created.
@@ -341,7 +410,9 @@ class PlaceholderGuideWidget(AYContainer):
             message (str): Explanation shown under the heading.
 
         """
+        self._guide_active = False
         self._title_label.setText(title)
         self._message_label.setText(message)
         self._pointer_widget.setVisible(False)
         self._steps_widget.setVisible(False)
+        self._presets_section.setVisible(False)
