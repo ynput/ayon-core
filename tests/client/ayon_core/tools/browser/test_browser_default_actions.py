@@ -9,7 +9,6 @@ import pytest
 from qtpy import QtCore, QtGui
 
 from ayon_core.tools.browser.abstract import ActionItem, LoadersGrouping
-from ayon_core.tools.browser.models import actions as actions_module
 from ayon_core.tools.browser.models.actions import (
     LOADER_PLUGIN_ID,
     LoaderActionsModel,
@@ -103,16 +102,40 @@ RENDER_PROFILE = {
 }
 
 
+FOLDER_TASKS = [
+    SimpleNamespace(name="lighting", task_type="Lighting"),
+    SimpleNamespace(name="comp", task_type="Compositing"),
+]
+
+
 class FakeController:
-    """Provide settings and host to the model and collect its events."""
+    """Provide settings and context to the model and collect its events."""
 
     def __init__(self) -> None:
         self.events: list[tuple[str, dict[str, Any]]] = []
         self.profiles: list[dict[str, Any]] = [DEFAULT_PROFILE]
         self.host_name = ""
+        # Task the tool runs in
+        self.task_name: str | None = None
 
     def get_host_name(self) -> str:
         return self.host_name
+
+    def get_current_context(self) -> dict[str, str | None]:
+        return {
+            "project_name": "demo",
+            "folder_id": "f1",
+            "task_name": self.task_name,
+        }
+
+    def get_task_items(
+        self,
+        project_name: str,
+        folder_ids: list[str],
+        sender: str | None = None,
+    ) -> list[SimpleNamespace]:
+        assert (project_name, folder_ids) == ("demo", ["f1"])
+        return FOLDER_TASKS
 
     def get_project_settings(self, project_name: str) -> dict[str, Any]:
         browser_settings = {"default_action_profiles": self.profiles}
@@ -151,14 +174,6 @@ def model(monkeypatch: pytest.MonkeyPatch) -> LoaderActionsModel:
             },
             {},
         ),
-    )
-    monkeypatch.setattr(
-        actions_module.ayon_api,
-        "get_tasks",
-        lambda _project_name, task_ids: [
-            {"id": task_id, "name": "lighting", "taskType": "Lighting"}
-            for task_id in task_ids
-        ],
     )
 
     def _get_action_items(
@@ -267,15 +282,32 @@ def test_actions_order_of_preference(
     assert label == expected_label
 
 
-def test_task_filters(model: LoaderActionsModel) -> None:
-    model._controller.profiles = [
-        dict(
-            DEFAULT_PROFILE, task_types=["Lighting"], task_names=["lighting"]
-        )
-    ]
-    assert model.get_default_action("demo", "v1", "spacebar") is not None
-    # Version without a task does not match a task specific profile
-    assert model.get_default_action("demo", "v2", "spacebar") is None
+@pytest.mark.parametrize(
+    "task_name, profile_filter, matches",
+    [
+        ("lighting", {"task_names": ["lighting"]}, True),
+        ("lighting", {"task_types": ["Lighting"]}, True),
+        ("comp", {"task_names": ["lighting"]}, False),
+        ("comp", {"task_types": ["Lighting"]}, False),
+        # No task, e.g. in tray
+        (None, {"task_names": ["lighting"]}, False),
+        (None, {"task_types": ["Lighting"]}, False),
+        (None, {}, True),
+    ],
+)
+def test_task_filters_match_current_task(
+    model: LoaderActionsModel,
+    task_name: str | None,
+    profile_filter: dict[str, list[str]],
+    matches: bool,
+) -> None:
+    """Task filters match the task the tool runs in, not the version's."""
+    model._controller.profiles = [dict(DEFAULT_PROFILE, **profile_filter)]
+    model._controller.task_name = task_name
+    # Version 'v1' has a task, 'v2' has none
+    for version_id in ("v1", "v2"):
+        action = model.get_default_action("demo", version_id, "spacebar")
+        assert (action is not None) is matches
 
 
 def test_unknown_version_has_no_default_action(

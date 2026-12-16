@@ -282,6 +282,8 @@ class LoaderActionsModel:
 
         The action is defined by profiles in
         'ayon+settings://core/tools/browser/default_action_profiles'.
+        Profiles match the host and task the tool runs in, and the
+        product base type of the version.
 
         Args:
             project_name (str): Project name.
@@ -306,6 +308,19 @@ class LoaderActionsModel:
             )
             return None
 
+        current_context = self._controller.get_current_context()
+        task_name = current_context["task_name"]
+        task_type = None
+        if task_name:
+            for task_item in self._controller.get_task_items(
+                current_context["project_name"],
+                [current_context["folder_id"]],
+                sender=ACTIONS_MODEL_SENDER,
+            ):
+                if task_item.name == task_name:
+                    task_type = task_item.task_type
+                    break
+
         with self._lock:
             version_contexts, _ = self._contexts_for_versions(
                 project_name, [version_id]
@@ -317,13 +332,6 @@ class LoaderActionsModel:
                     trigger, version_id,
                 )
                 return None
-
-            task_name = task_type = None
-            task_id = context["version"].get("taskId")
-            if task_id:
-                for task_entity in self._get_tasks(project_name, [task_id]):
-                    task_name = task_entity["name"]
-                    task_type = task_entity["taskType"]
 
             product_entity = context["product"]
             filter_data = {
@@ -939,18 +947,6 @@ class LoaderActionsModel:
             self._folders_cache,
             ayon_api.get_folders,
             "folder_ids",
-        )
-
-    def _get_tasks(
-        self, project_name: str, task_ids: Collection[str]
-    ) -> list[dict[str, Any]]:
-        """Get tasks by ids."""
-        return self._get_entities(
-            project_name,
-            task_ids,
-            self._tasks_cache,
-            ayon_api.get_tasks,
-            "task_ids",
         )
 
     def _get_products(

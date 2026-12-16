@@ -355,11 +355,19 @@ class BrowserDefaultActionProfile(BaseSettingsModel):
     task_types: list[str] = SettingsField(
         default_factory=list,
         title="Task types",
-        enum_resolver=task_types_enum
+        enum_resolver=task_types_enum,
+        description=(
+            "Type of the task you work in, e.g. of the open workfile."
+            " Not the task of the version."
+        ),
     )
     task_names: list[str] = SettingsField(
         default_factory=list,
-        title="Task names"
+        title="Task names",
+        description=(
+            "Name of the task you work in, e.g. of the open workfile."
+            " Not the task of the version."
+        ),
     )
     product_base_types: list[str] = SettingsField(
         default_factory=list,
