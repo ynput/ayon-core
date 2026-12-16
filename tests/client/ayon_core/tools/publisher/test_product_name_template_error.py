@@ -43,20 +43,23 @@ def test_create_widget_shows_template_error(qtbot):
         ERROR_MESSAGE
     )
     widget._on_variant_change("Other")
-    assert widget.product_name_input.text() != "modelMain"
-    assert widget.product_name_input.toolTip() == ERROR_MESSAGE
+    assert widget.product_name_input.text() == ""
+    assert widget._product_name_hint.text() == (
+        "< Invalid product name template >"
+    )
+    assert widget._product_name_hint.toolTip() == ERROR_MESSAGE
     assert not widget._create_btn.isEnabled()
 
     widget._prereq_available = False
     widget._on_variant_change("Other")
-    assert widget.product_name_input.toolTip() == ""
+    assert widget._product_name_hint.toolTip() == ""
 
     widget._prereq_available = True
     controller.get_product_name.side_effect = None
     controller.get_product_name.return_value = "modelOther"
     widget._on_variant_change("Other")
     assert widget.product_name_input.text() == "modelOther"
-    assert widget.product_name_input.toolTip() == ""
+    assert widget._product_name_hint.toolTip() == ""
     assert widget._create_btn.isEnabled()
 
 

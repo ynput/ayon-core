@@ -729,7 +729,7 @@ class CreateWidget(QtWidgets.QWidget):
             self._variant_widget.setText(variant_text)
 
     def _on_variant_change(self, variant_value: str | None = None) -> None:
-        self.product_name_input.setToolTip("")
+        self._product_name_hint.setToolTip("")
         if not self._prereq_available:
             return
 
@@ -772,10 +772,8 @@ class CreateWidget(QtWidgets.QWidget):
         except TemplateFillError as exc:
             self._create_btn.setEnabled(False)
             self._set_variant_state_property("invalid")
-            self.product_name_input.setText(
-                "< Invalid product name template >"
-            )
-            self.product_name_input.setToolTip(str(exc))
+            self._set_product_name("", "< Invalid product name template >")
+            self._product_name_hint.setToolTip(str(exc))
             return
 
         self._set_product_name(product_name)
