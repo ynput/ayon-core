@@ -76,7 +76,7 @@ class SiteSyncBrowserColumnProvider(BrowserColumnProvider):
         return [
             TableColumn(
                 ACTIVE_COLUMN_KEY,
-                "Active Site",
+                "Active site",
                 width=100,
                 sortable=False,
                 icon="download",
@@ -84,7 +84,7 @@ class SiteSyncBrowserColumnProvider(BrowserColumnProvider):
             ),
             TableColumn(
                 REMOTE_COLUMN_KEY,
-                "Remote Site",
+                "Remote site",
                 width=100,
                 sortable=False,
                 icon="upload",
@@ -101,14 +101,14 @@ class SiteSyncBrowserColumnProvider(BrowserColumnProvider):
         return [
             FilterEntry(
                 ACTIVE_FILTER_KEY,
-                "Active Site",
+                "Active site",
                 options=list(STATUS_VALUES),
                 icon="download",
                 entity="Site Sync",
             ),
             FilterEntry(
                 REMOTE_FILTER_KEY,
-                "Remote Site",
+                "Remote site",
                 options=list(STATUS_VALUES),
                 icon="upload",
                 entity="Site Sync",
