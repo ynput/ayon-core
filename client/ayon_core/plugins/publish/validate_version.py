@@ -63,14 +63,14 @@ class ValidateVersion(pyblish.api.InstancePlugin, OptionalPyblishPluginMixin):
         version = f"v{int(version):03d}"
         latest_version = f"v{int(latest_version):03d}"
         raise PublishValidationError(
-            title="Same or higher version already exists",
+            title="Higher version already exists",
             message=(
                 f"Version {version} of instance '{instance_name}' is not"
                 f" higher than the highest existing version {latest_version}."
                 " Please version up your workfile and publish again."
             ),
             description=inspect.cleandoc(f"""
-                ### Same or higher version already exists
+                ### Higher version already exists
 
                 You are publishing **{version}** of **{instance_name}**, but
                 the highest existing version is **{latest_version}**.
