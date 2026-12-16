@@ -127,20 +127,24 @@ def prepare_changes(
     """
     changes = {}
     for key in set(new_entity.keys()):
-        if key == "attrib":
+        if key in ("attrib", "data"):
             continue
 
         if key in new_entity and new_entity[key] != old_entity.get(key):
             changes[key] = new_entity[key]
             continue
 
-    attrib_changes = {}
-    if "attrib" in new_entity:
-        for key, value in new_entity["attrib"].items():
-            if value != old_entity["attrib"].get(key):
-                attrib_changes[key] = value
-    if attrib_changes:
-        changes["attrib"] = attrib_changes
+    for key in ("attrib", "data"):
+        if key not in new_entity:
+            continue
+        old_values = old_entity.get(key) or {}
+        sub_changes = {
+            sub_key: value
+            for sub_key, value in new_entity[key].items()
+            if value != old_values.get(sub_key)
+        }
+        if sub_changes:
+            changes[key] = sub_changes
     return changes
 
 
@@ -1176,15 +1180,6 @@ class IntegrateAsset(pyblish.api.ContextPlugin):
             "fps": instance.data.get("fps", context.data.get("fps"))
         }
 
-        # todo: preferably we wouldn't need this "if dict" etc. logic and
-        #       instead be able to rely what the input value is if it's set.
-        intent_value = context.data.get("intent")
-        if intent_value and isinstance(intent_value, dict):
-            intent_value = intent_value.get("value")
-
-        if intent_value:
-            version_data["intent"] = intent_value
-
         # Include optional data if present in
         optionals = [
             "frameStart", "frameEnd",
@@ -1377,8 +1372,8 @@ class IntegrateAsset(pyblish.api.ContextPlugin):
             PublishError: When failed to find root for the path.
 
         """
-        path = self.get_rootless_path(anatomy, file_path)
-        if not path:
+        success, _ = anatomy.find_root_template_from_path(file_path)
+        if not success:
             raise PublishError(
                 f"Destination path '{file_path}' must be in project dir"
             )

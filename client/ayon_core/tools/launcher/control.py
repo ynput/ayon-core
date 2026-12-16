@@ -15,6 +15,9 @@ from ayon_core.tools.common_models import (
     WSEventsModel,
     ThumbnailsModel,
     UserItem,
+    PublishedVersionItem,
+    PublishedVersionsModel,
+    ProductTypeIconMapping,
 )
 
 from .abstract import (
@@ -57,6 +60,7 @@ class BaseLauncherController(
         self._actions_model = ActionsModel(self)
         self._workfiles_model = WorkfilesModel(self)
         self._users_model = UsersModel(self)
+        self._published_versions_model = PublishedVersionsModel(self)
         self._ws_events_model = WSEventsModel(self)
 
     @property
@@ -185,6 +189,13 @@ class BaseLauncherController(
     def get_project_entity(self, project_name):
         return self._projects_model.get_project_entity(project_name)
 
+    def get_product_type_icons_mapping(
+        self, project_name: Optional[str]
+    ) -> ProductTypeIconMapping:
+        return self._projects_model.get_product_type_icons_mapping(
+            project_name
+        )
+
     def get_folder_entity(self, project_name, folder_id):
         return self._hierarchy_model.get_folder_entity(
             project_name, folder_id)
@@ -234,6 +245,16 @@ class BaseLauncherController(
         return self._workfiles_model.get_workfile_items(
             project_name,
             task_id,
+        )
+
+    def get_published_version_items(
+        self,
+        project_name: str,
+        folder_id: str,
+        rootless_paths: list[str],
+    ) -> dict[str, list[PublishedVersionItem]]:
+        return self._published_versions_model.get_version_items(
+            project_name, folder_id, rootless_paths
         )
 
     def get_user_items_by_name(
@@ -286,6 +307,8 @@ class BaseLauncherController(
         self._thumbnails_model.reset()
         self._users_model.reset()
         self._applications_model.reset()
+        if force:
+            self._published_versions_model.reset()
 
         self._actions_model.refresh()
         self._projects_model.refresh()

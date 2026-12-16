@@ -12,6 +12,7 @@ from .interfaces import (
     ILoadHost,
     IPublishHost,
     INewPublisher,
+    ITaskInUseHost,
     WorkfileError,
 )
 
@@ -33,6 +34,7 @@ __all__ = (
     "ILoadHost",
     "IPublishHost",
     "INewPublisher",
+    "ITaskInUseHost",
     "WorkfileError",
 
     "HostDirmap",
