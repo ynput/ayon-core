@@ -1,1114 +1,477 @@
+"""Burn text into review media with ffmpeg 'drawtext'.
+
+Each position draws a template filled with publish data. Values that change
+per frame are drawn by ffmpeg: the frame number and timecodes with
+expressions on the frame index, lists of values (e.g. an animated focal
+length) with 'sendcmd' commands.
+"""
 from __future__ import annotations
 
+import logging
 import math
 import os
+import re
 import string
-import sys
-import subprocess
-import platform
-import json
+import struct
 import tempfile
-from string import Formatter
-
-try:
-    from otio_burnins_adapter import ffmpeg_burnins
-except ImportError:
-    import opentimelineio_contrib.adapters.ffmpeg_burnins as ffmpeg_burnins
-
-try:
-    from fontTools.ttLib import TTFont
-except ImportError:
-    TTFont = None
-
-from PIL import ImageFont
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from ayon_core.lib import (
-    get_ffmpeg_tool_args,
+    Logger,
+    StringTemplate,
+    convert_ffprobe_fps_to_float,
+    convert_ffprobe_fps_value,
     get_ffmpeg_codec_args,
     get_ffmpeg_format_args,
-    convert_ffprobe_fps_value,
-    is_ffmpeg_option_supported,
-    StringTemplate,
+    get_ffmpeg_tool_args,
+    get_ffprobe_data,
+    run_subprocess,
 )
-
-FFMPEG_EXE_ARGS = get_ffmpeg_tool_args("ffmpeg")
-FFMPEG_EXE_COMMAND = subprocess.list2cmdline(FFMPEG_EXE_ARGS)
-FFMPEG = (
-    '{}%(input_args)s -i "%(input)s" %(filters)s %(args)s%(output)s'
-).format(FFMPEG_EXE_COMMAND)
-
-DRAWTEXT = "drawtext@%(label)s=%(args)s"
-TIMECODE = (
-    "drawtext=timecode=\\'%(timecode)s\\':timecode_rate=%(fps).02f:%(args)s"
-)
+from ayon_core.resources import get_liberation_font_path
 
 MISSING_KEY_VALUE = "N/A"
-CURRENT_FRAME_KEY = "{current_frame}"
-CURRENT_FRAME_SPLITTER = "_-_CURRENT_FRAME_-_"
-TIMECODE_KEY = "{timecode}"
-TIMECODE_SPLITTER = "_-_TIMECODE_-_"
-SOURCE_TIMECODE_KEY = "{source_timecode}"
+POSITIONS = (
+    "top_left",
+    "top_centered",
+    "top_right",
+    "bottom_left",
+    "bottom_centered",
+    "bottom_right",
+)
+DEFAULT_OPTIONS: dict[str, Any] = {
+    "font_size": 42,
+    "font_color": "white",
+    "opacity": 1.0,
+    "bg_color": "black",
+    "bg_opacity": 0.5,
+    "bg_padding": 5,
+    "x_offset": 5,
+    "y_offset": 5,
+}
 
 
-def _get_text_width_fonttools(
-    text: str, font_path: str, font_size: int
-) -> int | None:
-    if TTFont is None:
-        return None
-
-    # Ignore if file cannot be read by TTF
-    try:
-        font = TTFont(font_path)
-    except Exception:
-        return None
-
-    # Get Units Per Em (usually 2048 or 1000)
-    units_per_em = font["head"].unitsPerEm
-
-    # Get the horizontal metrics table
-    hmtx = font["hmtx"]
-
-    # Get the character map to map characters to glyph names
-    cmap = font.getBestCmap()
-
-    total_advance = 0
-    for char in text:
-        # Get glyph name for the character
-        glyph_name = cmap.get(ord(char))
-        if glyph_name:
-            # Get advance width in font units
-            advance_width, left_side_bearing = hmtx[glyph_name]
-            total_advance += advance_width
-
-    # Scale from font units to pixels: (units * size) / unitsPerEm
-    width_px = (total_advance * font_size) / units_per_em
-
-    # FFmpeg usually applies ceil() to the final result
-    return math.ceil(width_px)
+class _Expansion(str):
+    """Text that 'drawtext' expands itself, e.g. '%{eif:n+1001:d:4}'."""
 
 
-def _get_text_width_ffmpeg(
-    text: str,
-    font_file: str,
-    font_size: int,
-):
-    text = (
-        text
-        .replace("\\", "\\\\")
-        .replace(",", "\\,")
-        .replace(":", "\\:")
-    )
-    font_file = (
-        font_file
-        .replace("\\", "\\\\")
-        .replace(",", "\\,")
-        .replace(":", "\\:")
-    )
-    draw_text_filter = (
-        f"drawtext=text='{text}':fontfile='{font_file}':fontsize={font_size}"
-        f":x=0+0*print(tw\\,8):y=0"
-    )
-    args = list(FFMPEG_EXE_ARGS)
-    args.extend([
-        "-hide_banner", "-loglevel", "fatal",
-        "-f", "lavfi", "-i", "color=c=blue:s=1920x1080",
-        "-vf", draw_text_filter,
-        "-frames:v", "1",
-        "-f", "null", "-",
-    ])
-    process = subprocess.run(
-        args,
-        stderr=subprocess.PIPE,
-    )
-    if process.returncode != 0:
-        return None
-    text_width = None
-    for line in process.stderr.splitlines():
+class _Missing:
+    """Value of a key missing in the data."""
+
+    def __format__(self, format_spec: str) -> str:
+        return MISSING_KEY_VALUE
+
+    def __str__(self) -> str:
+        return MISSING_KEY_VALUE
+
+    __repr__ = __str__
+
+
+class _TemplateFormatter(string.Formatter):
+    """Fill a burnin template as 'drawtext' text for one frame.
+
+    Missing keys are filled with 'N/A'. A list value has a value per frame,
+    the longest list is stored in 'frame_count'. Expansions are kept as they
+    are, all other text is escaped so 'drawtext' draws it literally.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.frame_index = 0
+        self.frame_count = 1
+        self._expansions: list[str] = []
+
+    def format_text(self, template: str, data: Mapping[str, Any]) -> str:
+        self._expansions = []
+        text = self.vformat(template, (), data)
+        text = text.replace("\\", "\\\\").replace("%", "\\%")
+        for idx, expansion in enumerate(self._expansions):
+            text = text.replace(f"\0{idx}\0", expansion)
+        return text
+
+    def get_field(
+        self, field_name: str, args: Sequence[Any], kwargs: Mapping[str, Any]
+    ) -> tuple[Any, str]:
         try:
-            line = float(line.decode("utf-8"))
-            width = math.ceil(line)
-            if text_width is None:
-                text_width = width
-            elif width > text_width:
-                text_width = width
+            value, key = super().get_field(field_name, args, kwargs)
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+            return _Missing(), field_name
 
-        except ValueError:
-            pass
-    return text_width
+        if isinstance(value, list):
+            self.frame_count = max(self.frame_count, len(value))
+            index = min(self.frame_index, len(value) - 1)
+            value = value[index] if value else ""
+        return value, key
 
-
-def get_text_width(text: str, font_path: str, font_size: int) -> int:
-    width = _get_text_width_fonttools(text, font_path, font_size)
-    if width is not None:
-        return width
-    width = _get_text_width_ffmpeg(text, font_path, font_size)
-    if width is not None:
-        return width
-
-    font = ImageFont.truetype(font_path, font_size)
-    return math.ceil(font.getlength(text))
+    def format_field(self, value: Any, format_spec: str) -> str:
+        if isinstance(value, _Expansion):
+            self._expansions.append(value)
+            return f"\0{len(self._expansions) - 1}\0"
+        try:
+            return str(super().format_field(value, format_spec))
+        except (TypeError, ValueError):
+            return MISSING_KEY_VALUE
 
 
-def get_metrics(font: ImageFont.FreeTypeFont) -> tuple[float, float]:
-    """Return a ascent, descent for a font in pixels.
+def _fill_template(template: str, data: Mapping[str, Any]) -> list[str]:
+    """Text per frame, a single item when it is the same on every frame."""
+    formatter = _TemplateFormatter()
+    texts = [formatter.format_text(template, data)]
+    for frame_index in range(1, formatter.frame_count):
+        formatter.frame_index = frame_index
+        texts.append(formatter.format_text(template, data))
+    return texts
 
-    Pillow's `font.getmetrics()` can under-report extremes for some fonts.
-    To avoid clipping when aligning text, we additionally measure a broad set
-    of printable characters via `font.getbbox(..., anchor="ms")` and clamp the
-    returned metrics to those observed bounds.
+
+def _quote(value: str) -> str:
+    """Quote a value for ffmpeg's option and 'sendcmd' parsing."""
+    return "'" + value.replace("'", "'\\''") + "'"
+
+
+def _filter(name: str, options: dict[str, str]) -> str:
+    """Filter with options escaped for the filtergraph."""
+    args = ":".join(f"{key}={_quote(value)}" for key, value in options.items())
+    for char in "\\'[],;":
+        args = args.replace(char, "\\" + char)
+    return f"{name}={args}"
+
+
+def _timecode_to_frames(timecode: str, rate: int) -> tuple[int, bool]:
+    """Frame count of a timecode like '01:00:00:00' or '01:00:00;00'.
 
     Returns:
-        tuple[float, float]: A 2-tuple of `(ascent, descent)` where both values
-            are positive pixel distances above and below the baseline,
-            respectively, rounded up to whole pixels.
+        tuple[int, bool]: Frame count and whether it is drop frame.
 
     """
-    # official metrics
-    ascent, descent = font.getmetrics()
-
-    # measured real metrics
-    _, top, _, bottom = font.getbbox(string.printable, anchor="ms")
-
-    ascent = max(ascent, abs(math.ceil(top)))
-    descent = max(descent, abs(math.ceil(bottom)))
-    return ascent, descent
-
-
-def get_drawtext_kwargs(align, resolution, text: str, options: dict):
-    """Returns a dictionary of arguments for the drawtext filter."""
-
-    font_file = options["font"]
-    font_size = options["font_size"]
-
-    font = ImageFont.truetype(font_file, font_size)
-    ascent, descent = get_metrics(font)
-    ffmpeg_font_file = (
-        font_file
-        .replace("\\", "\\\\")
-        .replace(",", "\\,")
-        .replace(":", "\\:")
+    hours, minutes, seconds, frames = (
+        int(value) for value in re.split("[:;.]", timecode)
     )
-    args = {
-        "fontfile": f"'{ffmpeg_font_file}'",
-        "fontsize": font_size,
-        "fontcolor": f"{options['font_color']}@{options['opacity']:.1f}",
-        "y_align": "font",
-    }
+    total = ((hours * 60 + minutes) * 60 + seconds) * rate + frames
+    drop_frame = re.search("[;.]", timecode) is not None and rate % 30 == 0
+    if drop_frame:
+        total_minutes = hours * 60 + minutes
+        total -= rate // 15 * (total_minutes - total_minutes // 10)
+    return total, drop_frame
 
-    # padding
-    pad_l = pad_r = pad_t = pad_b = 0
-    if padding := options.get("bg_padding"):
-        # distance from the top of an uppercase A to the ascend
-        pad_t = max(padding - ascent, 0)
-        pad_b = max(padding - descent, 0)
-        pad_l = pad_r = padding
 
-    # border box
-    if options.get("bg_color") is not None:
-        args["box"] = "1"
-        args["boxcolor"] = f"{options['bg_color']}@{options['bg_opacity']}"
-        args["boxborderw"] = f"{pad_t}|{pad_r}|{pad_b}|{pad_l}"
+def _timecode_text(frame: str, rate: int, drop_frame: bool) -> _Expansion:
+    """Timecode of the 'frame' expression, counted like ffmpeg does."""
+    if drop_frame:
+        drop = rate // 15
+        per_10_minutes = rate * 600 - drop * 9
+        frame = (
+            f"({frame}+{drop * 9}*trunc(({frame})/{per_10_minutes})"
+            f"+{drop}*trunc((mod({frame},{per_10_minutes})-{drop})"
+            f"/{per_10_minutes // 10}))"
+        )
+    hours, minutes, seconds, frames = (
+        "%{eif:" + expression + ":d:2}"
+        for expression in (
+            f"trunc(({frame})/{rate * 3600})",
+            f"mod(trunc(({frame})/{rate * 60}),60)",
+            f"mod(trunc(({frame})/{rate}),60)",
+            f"mod({frame},{rate})",
+        )
+    )
+    separator = ";" if drop_frame else ":"
+    return _Expansion(f"{hours}:{minutes}:{seconds}{separator}{frames}")
 
-    # x position
-    x_pos = 0
-    if align in (ffmpeg_burnins.TOP_CENTERED, ffmpeg_burnins.BOTTOM_CENTERED):
-        x_pos = "w/2-tw/2"
 
-    elif align in (ffmpeg_burnins.TOP_RIGHT, ffmpeg_burnins.BOTTOM_RIGHT):
-        text_width = get_text_width(text, font_file, font_size)
-        x_offset = options["x_offset"]
-        x_pos = f"w-{text_width + x_offset + pad_r}"
+def _get_frame_fields(
+    data: dict[str, Any], rate: int, source_timecode: str | None
+) -> dict[str, Any]:
+    """Values of the keys that change per frame.
 
-    elif align in (ffmpeg_burnins.TOP_LEFT, ffmpeg_burnins.BOTTOM_LEFT):
-        x_pos = options["x_offset"] + pad_l
-
-    # y position
-    y_offset = options["y_offset"]
-    if align in (
-        ffmpeg_burnins.TOP_CENTERED,
-        ffmpeg_burnins.TOP_RIGHT,
-        ffmpeg_burnins.TOP_LEFT
-    ):
-        y_pos = y_offset + pad_t
+    '{current_frame}' counts up from 'frame_start', or shows the frame
+    numbers when 'current_frame' is a list of them (renders with frame gaps).
+    Timecodes follow the frame number.
+    """
+    frame_start: int | None = data.get("frame_start")
+    frame_start_tc: int | None = data.get("frame_start_tc", frame_start)
+    frame_end: int | None = data.get("frame_end", frame_start)
+    frame_numbers = data.get("current_frame")
+    if isinstance(frame_numbers, list) and frame_numbers:
+        first_frame = frame_numbers[0]
+        frame_indexes = [str(frame - first_frame) for frame in frame_numbers]
+        frame_end = max(frame_numbers)
     else:
-        y_pos = f"h-{y_offset + ascent + descent + pad_b}"
+        first_frame = frame_start or 0
+        frame_indexes = ["n"]
+    base_frame = first_frame if frame_start is None else frame_start
+    padding = len(str(frame_end))
+    if source_timecode:
+        source_frame, drop_frame = _timecode_to_frames(source_timecode, rate)
 
-    args["x"] = x_pos
-    args["y"] = y_pos
+    fields_per_frame = []
+    for index in frame_indexes:
+        fields: dict[str, Any] = {}
+        if frame_start is not None or index != "n":
+            fields["current_frame"] = _Expansion(
+                f"%{{eif:{index}{first_frame:+d}:d:{padding}}}"
+            )
+        if frame_start_tc is not None:
+            offset = first_frame - base_frame + frame_start_tc
+            fields["timecode"] = _timecode_text(
+                f"{index}{offset:+d}", rate, False
+            )
+        if source_timecode:
+            fields["source_timecode"] = _timecode_text(
+                f"{index}{source_frame:+d}", rate, drop_frame
+            )
+        fields_per_frame.append(fields)
 
-    return args
-
-
-def _drawtext(align, resolution, text, options):
-    """
-    :rtype: {'x': int, 'y': int}
-    """
-    text_args = get_drawtext_kwargs(align, resolution, text, options)
-    return {"x": text_args["x"], "y": text_args["y"]}
-
-
-ffmpeg_burnins._drawtext = _drawtext
-
-
-def _get_ffprobe_data(source):
-    """Reimplemented from otio burnins to be able use full path to ffprobe
-    :param str source: source media file
-    :rtype: [{}, ...]
-    """
-    command = get_ffmpeg_tool_args(
-        "ffprobe",
-        "-v", "quiet",
-        "-print_format", "json",
-        "-show_format",
-        "-show_streams",
-        source
-    )
-    kwargs = {
-        "stdout": subprocess.PIPE,
-    }
-    if platform.system().lower() == "windows":
-        kwargs["creationflags"] = (
-            subprocess.CREATE_NEW_PROCESS_GROUP
-            | getattr(subprocess, "DETACHED_PROCESS", 0)
-            | getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        )
-    proc = subprocess.Popen(command, **kwargs)
-    out = proc.communicate()[0]
-    if proc.returncode != 0:
-        raise RuntimeError("Failed to run: %s" % command)
-    return json.loads(out)
-
-
-class ModifiedBurnins(ffmpeg_burnins.Burnins):
-    '''
-    This is modification of OTIO FFmpeg Burnin adapter.
-    - requires FFmpeg in PATH
-
-    Offers 6 positions for burnin text. Each can be set with:
-    - static text
-    - frames
-    - timecode
-
-    Options - dictionary which sets the final look.
-    - Datatypes explanation:
-    <color> string format must be supported by FFmpeg.
-        Examples: "#000000", "0x000000", "black"
-    <font> must be accesible by ffmpeg = name of registered Font in system
-        or path to font file.
-        Examples: "Arial", "C:/Windows/Fonts/arial.ttf"
-
-    - Possible keys:
-    "opacity" - Opacity of text - <float, Range:0-1>
-    "bg_opacity" - Opacity of background (box around text) - <float, Range:0-1>
-    "bg_color" - Background color - <color>
-    "bg_padding" - Background padding in pixels - <int>
-    "x_offset" - offsets burnin vertically by entered pixels
-        from border - <int>
-    "y_offset" - offsets burnin horizontally by entered pixels
-        from border - <int>
-    - x_offset & y_offset should be set at least to same value as bg_padding!!
-    "font" - Font Family for text - <font>
-    "font_size" - Font size in pixels - <int>
-    "font_color" - Color of text - <color>
-    "frame_offset" - Default start frame - <int>
-        - required IF start frame is not set when using frames
-          or timecode burnins
-
-    On initializing class can be set General options through
-        "options_init" arg.
-    General options can be overridden when adding burnin.
-
-    '''
-    TOP_CENTERED = ffmpeg_burnins.TOP_CENTERED
-    BOTTOM_CENTERED = ffmpeg_burnins.BOTTOM_CENTERED
-    TOP_LEFT = ffmpeg_burnins.TOP_LEFT
-    BOTTOM_LEFT = ffmpeg_burnins.BOTTOM_LEFT
-    TOP_RIGHT = ffmpeg_burnins.TOP_RIGHT
-    BOTTOM_RIGHT = ffmpeg_burnins.BOTTOM_RIGHT
-
-    options_init = {
-        'opacity': 1,
-        'x_offset': 5,
-        'y_offset': 5,
-        'bg_padding': 5,
-        'bg_opacity': 0.5,
-        'font_size': 42
+    if len(fields_per_frame) == 1:
+        return fields_per_frame[0]
+    return {
+        key: [fields[key] for fields in fields_per_frame]
+        for key in fields_per_frame[0]
     }
 
-    def __init__(
-        self, source, ffprobe_data=None, options_init=None, first_frame=None
-    ):
-        if not ffprobe_data:
-            ffprobe_data = _get_ffprobe_data(source)
 
-        # Validate 'streams' before calling super to raise more specific
-        #   error
-        source_streams = ffprobe_data.get("streams")
-        if not source_streams:
-            raise ValueError((
-                "Input file \"{}\" does not contain any streams"
-                " with image/video content."
-            ).format(source))
-
-        self.ffprobe_data = ffprobe_data
-        self.first_frame = first_frame
-        self.input_args = []
-        self.cleanup_paths = []
-
-        super().__init__(source, source_streams)
-
-        if options_init:
-            self.options_init.update(options_init)
-
-    def add_text(
-        self,
-        text,
-        align,
-        frame_start=None,
-        frame_end=None,
-        options=None,
-    ):
-        """
-        Adding static text to a filter.
-
-        :param str text: text to apply to the drawtext
-        :param enum align: alignment, must use provided enum flags
-        :param int frame_start: starting frame for burnins current frame
-        :param dict options: recommended to use TextOptions
-        """
-        if not text:
-            # do not add empty text, eg.: if it was using an optional part
-            return
-
-        if not options:
-            options = ffmpeg_burnins.TextOptions(**self.options_init)
-
-        options = options.copy()
-        if frame_start is not None:
-            options["frame_offset"] = frame_start
-
-        # `frame_end` is only for meassurements of text position
-        if frame_end is not None:
-            options["frame_end"] = frame_end
-
-        options["label"] = align
-        self._add_burnin(text, align, options, DRAWTEXT)
-
-    def add_timecode(
-        self, align, frame_start=None, frame_end=None, frame_start_tc=None,
-        text=None, options=None
-    ):
-        """
-        Convenience method to create the frame number expression.
-
-        :param enum align: alignment, must use provided enum flags
-        :param int frame_start:  starting frame for burnins current frame
-        :param int frame_start_tc:  starting frame for burnins timecode
-        :param str text: text that will be before timecode, or the whole
-            text with 'TIMECODE_SPLITTER' where the timecode goes
-        :param dict options: recommended to use TimeCodeOptions
-        """
-        if not options:
-            options = ffmpeg_burnins.TimeCodeOptions(**self.options_init)
-
-        options = options.copy()
-        if frame_start is not None:
-            options["frame_offset"] = frame_start
-
-        # `frame_end` is only for meassurements of text position
-        if frame_end is not None:
-            options["frame_end"] = frame_end
-
-        if not frame_start_tc:
-            frame_start_tc = options["frame_offset"]
-
-        if not text:
-            text = ""
-
-        if not options.get("fps"):
-            options["fps"] = self.frame_rate
-
-        if isinstance(frame_start_tc, str):
-            options["timecode"] = frame_start_tc
-        else:
-            options["timecode"] = ffmpeg_burnins._frames_to_timecode(
-                frame_start_tc,
-                self.frame_rate
-            )
-
-        self._add_burnin(text, align, options, TIMECODE)
-
-    def add_per_frame_text(
-        self,
-        text,
-        align,
-        frame_start,
-        frame_end,
-        listed_keys,
-        options=None
-    ):
-        """Add text that changes per frame.
-
-        Args:
-            text (str): Template string with unfilled keys that are changed
-                per frame.
-            align (str): Alignment of text.
-            frame_start (int): Starting frame for burnins current frame.
-            frame_end (int): Ending frame for burnins current frame.
-            listed_keys (list): List of keys that are changed per frame.
-            options (Optional[dict]): Options to affect style of burnin.
-        """
-
-        if not options:
-            options = ffmpeg_burnins.TimeCodeOptions(**self.options_init)
-
-        options = options.copy()
-        if frame_start is None:
-            frame_start = options["frame_offset"]
-
-        # `frame_end` is only for meassurements of text position
-        if frame_end is None:
-            frame_end = options["frame_end"]
-
-        fps = options.get("fps")
-        if not fps:
-            fps = self.frame_rate
-
-        text_for_size = text
-        if CURRENT_FRAME_SPLITTER in text:
-            expr = self._get_current_frame_expression(frame_start, frame_end)
-            if expr is None:
-                expr = MISSING_KEY_VALUE
-                text_for_size = text_for_size.replace(
-                    CURRENT_FRAME_SPLITTER, MISSING_KEY_VALUE)
-            text = text.replace(CURRENT_FRAME_SPLITTER, expr)
-
-        # Find longest list with values
-        longest_list_len = max(
-            len(item["values"]) for item in listed_keys.values()
-        )
-        # Where to store formatted values per frame by key
-        new_listed_keys = [{} for _ in range(longest_list_len)]
-        # Find the longest value per fill key.
-        #   The longest value is used to determine size of burnin box.
-        longest_value_by_key = {}
-        for key, item in listed_keys.items():
-            values = item["values"]
-            # Fill the missing values from the longest list with the last
-            #   value to make sure all values have same "frame count"
-            last_value = values[-1] if values else ""
-            for _ in range(longest_list_len - len(values)):
-                values.append(last_value)
-
-            # Prepare dictionary structure for nestes values
-            # - last key is overriden on each frame loop
-            item_keys = list(item["keys"])
-            fill_data = {}
-            sub_value = fill_data
-            last_item_key = item_keys.pop(-1)
-            for item_key in item_keys:
-                sub_value[item_key] = {}
-                sub_value = sub_value[item_key]
-
-            # Fill value per frame
-            key_max_len = 0
-            key_max_value = ""
-            for value, new_values in zip(values, new_listed_keys):
-                sub_value[last_item_key] = value
-                try:
-                    value = key.format_map(sub_value)
-                except (TypeError, KeyError, ValueError):
-                    value = MISSING_KEY_VALUE
-                new_values[key] = value
-
-                value_len = len(value)
-                if value_len > key_max_len:
-                    key_max_value = value
-                    key_max_len = value_len
-
-            # Store the longest value
-            longest_value_by_key[key] = key_max_value
-
-        # Make sure the longest value of each key is replaced for text size
-        #   calculation
-        for key, value in longest_value_by_key.items():
-            text_for_size = text_for_size.replace(key, value)
-
-        # Create temp file with instructions for each frame of text
-        lines = []
-        for frame, value in enumerate(new_listed_keys):
-            seconds = float(frame) / fps
-            # Escape special character
-            new_text = text
-            for _key, _value in value.items():
-                _value = str(_value)
-                new_text = new_text.replace(_key, str(_value))
-
-            new_text = (
-                str(new_text)
-                .replace("\\", "\\\\")
-                .replace(",", "\\,")
-                .replace(":", "\\:")
-            )
-            lines.append(
-                f"{seconds} drawtext@{align} reinit text='{new_text}';")
-
-        with tempfile.NamedTemporaryFile(
-            prefix="ayon_burnin_", mode="w", delete=False,
-        ) as temp:
-            path = temp.name
-            temp.write("\n".join(lines))
-
-        self.cleanup_paths.append(path)
-        self.filters["drawtext"].append("sendcmd=f='{}'".format(
-            path.replace("\\", "/").replace(":", "\\:")
-        ))
-        self.add_text(text_for_size, align, frame_start, frame_end, options)
-
-    def _get_current_frame_expression(self, frame_start, frame_end):
-        if frame_start is None:
-            return None
-        return (
-            "%{eif:n+" + str(frame_start)
-            + ":d:" + str(len(str(frame_end))) + "}"
-        )
-
-    def _get_timecode_expression(self, timecode, fps):
-        """Expression drawing the timecode counted up from 'timecode'.
-
-        Counts like 'drawtext' does with its 'timecode' option
-            (non-drop-frame).
-
-        Args:
-            timecode (str): Timecode of the first frame, e.g. "01:00:00:00".
-            fps (float): Frame rate of the timecode.
-
-        Returns:
-            str: Text with expressions for 'drawtext'.
-        """
-        rate = int(fps + 0.5)
-        hours, minutes, seconds, frames = (
-            int(value) for value in timecode.split(":")
-        )
-        start = ((hours * 60 + minutes) * 60 + seconds) * rate + frames
-        frame = f"(n+{start})"
-        return ":".join(
-            "%{eif:" + expr + ":d:2}"
-            for expr in (
-                f"{frame}/{rate * 3600}",
-                f"mod({frame}/{rate * 60},60)",
-                f"mod({frame}/{rate},60)",
-                f"mod({frame},{rate})",
-            )
-        )
-
-    def _add_burnin(self, text, align, options, draw):
-        """
-        Generic method for building the filter flags.
-        :param str text: text to apply to the drawtext
-        :param enum align: alignment, must use provided enum flags
-        :param dict options:
-        """
-
-        final_text = text
-        text_for_size = text
-        if CURRENT_FRAME_SPLITTER in text:
-            frame_start = options["frame_offset"]
-            frame_end = options.get("frame_end", frame_start)
-            expr = self._get_current_frame_expression(frame_start, frame_end)
-            if expr is not None:
-                max_length = len(str(frame_end))
-                # Use number '8' length times for replacement
-                size_replacement = max_length * "8"
-            else:
-                expr = size_replacement = MISSING_KEY_VALUE
-
-            final_text = final_text.replace(
-                CURRENT_FRAME_SPLITTER, expr
-            )
-            text_for_size = text_for_size.replace(
-                CURRENT_FRAME_SPLITTER, size_replacement
-            )
-
-        timecode_text = options.get("timecode") or ""
-        if TIMECODE_SPLITTER in text:
-            # 'drawtext' does not expand the text when it draws a timecode
-            final_text = final_text.replace(
-                TIMECODE_SPLITTER,
-                self._get_timecode_expression(timecode_text, options["fps"])
-            )
-            text_for_size = text_for_size.replace(
-                TIMECODE_SPLITTER, timecode_text
-            )
-            draw = DRAWTEXT
-        else:
-            text_for_size += timecode_text
-
-        font_path = options.get("font")
-        if not font_path or not os.path.exists(font_path):
-            options["font"] = ffmpeg_burnins.FONT
-
-        drawtext_kwargs = get_drawtext_kwargs(
-            align,
-            self.resolution,
-            text_for_size,
-            options
-        )
-
-        final_text = final_text.replace(",", r"\,").replace(':', r'\:')
-        drawtext_kwargs["text"] = f"'{final_text}'"
-
-        args = ":".join(f"{k}={v}" for k, v in drawtext_kwargs.items())
-        drawtext = draw % {
-            **options,
-            "args": args,
-            "label": align,
-        }
-
-        self.filters["drawtext"].append(drawtext)
-
-    def command(self, output=None, args=None, overwrite=False):
-        """
-        Generate the entire FFMPEG command.
-
-        :param str output: output file
-        :param str args: additional FFMPEG arguments
-        :param bool overwrite: overwrite the output if it exists
-        :returns: completed command
-        :rtype: str
-        """
-        output = '"{}"'.format(output or '')
-        if overwrite:
-            output = '-y {}'.format(output)
-
-        filters = ""
-        filter_string = self.filter_string
-        if filter_string:
-            with tempfile.NamedTemporaryFile(
-                prefix="ayon_burnin_", mode="w", delete=False
-            ) as temp:
-                temp.write(filter_string)
-                filters_path = temp.name
-
-            # "-filter_script" was removed in FFmpeg 9 in favor of "-/filter"
-            if is_ffmpeg_option_supported("filter_script"):
-                filters = f'-filter_script:v "{filters_path}"'
-            else:
-                filters = f'-/filter:v "{filters_path}"'
-
-            print("Filters:", filter_string)
-            self.cleanup_paths.append(filters_path)
-
-        if self.first_frame is not None:
-            start_number_arg = "-start_number {}".format(self.first_frame)
-            self.input_args.append(start_number_arg)
-            if "start_number" not in args:
-                if not args:
-                    args = start_number_arg
-                else:
-                    args = " ".join((start_number_arg, args))
-
-        input_args = ""
-        if self.input_args:
-            input_args = " {}".format(" ".join(self.input_args))
-
-        return (FFMPEG % {
-            'input_args': input_args,
-            'input': self.source,
-            'output': output,
-            'args': '%s ' % args if args else '',
-            'filters': filters
-        }).strip()
-
-    def render(self, output, args=None, overwrite=False):
-        """
-        Render the media to a specified destination.
-
-        :param str output: output file
-        :param str args: additional FFMPEG arguments
-        :param bool overwrite: overwrite the output if it exists
-        """
-        if not overwrite and os.path.exists(output):
-            raise RuntimeError("Destination '%s' exists, please "
-                               "use overwrite" % output)
-
-        command = self.command(
-            output=output,
-            args=args,
-            overwrite=overwrite
-        )
-        print("Launching command: {}".format(command))
-
-        use_shell = True
-        try:
-            test_proc = subprocess.Popen(
-                f"{FFMPEG_EXE_COMMAND} --help", shell=True
-            )
-            test_proc.wait()
-        except BaseException:
-            use_shell = False
-
-        kwargs = {
-            "stdout": subprocess.PIPE,
-            "stderr": subprocess.PIPE,
-            "shell": use_shell,
-        }
-        proc = subprocess.Popen(command, **kwargs)
-
-        _stdout, _stderr = proc.communicate()
-        if _stdout:
-            print(_stdout.decode("utf-8", errors="backslashreplace"))
-
-        # This will probably never happen as ffmpeg use stdout
-        if _stderr:
-            print(_stderr.decode("utf-8", errors="backslashreplace"))
-
-        if proc.returncode != 0:
-            raise RuntimeError(
-                "Failed to render '{}': {}'".format(output, command)
-            )
-        if "%" in output:
-            # ffmpeg numbers output files from '-start_number' (default 1)
-            first_frame = self.first_frame
-            if first_frame is None:
-                first_frame = 1
-            output = output % first_frame
-
-        if not os.path.exists(output):
-            raise RuntimeError(
-                "Failed to generate this f*cking file '%s'" % output
-            )
-
-        for path in self.cleanup_paths:
-            if os.path.exists(path):
-                os.remove(path)
-
-
-def example(input_path, output_path):
-    options_init = {
-        'opacity': 1,
-        'x_offset': 10,
-        'y_offset': 10,
-        'bg_padding': 10,
-        'bg_opacity': 0.5,
-        'font_size': 52
-    }
-    # Options init sets burnin look
-    burnin = ModifiedBurnins(input_path, options_init=options_init)
-    # Static text
-    burnin.add_text('My Text', ModifiedBurnins.TOP_CENTERED)
-    # Datetime
-    burnin.add_text('%d-%m-%y', ModifiedBurnins.TOP_RIGHT)
-    # Start render (overwrite output file if exist)
-    burnin.render(output_path, overwrite=True)
-
-
-def prepare_fill_values(burnin_template, data):
-    """Prepare values that will be filled instead of burnin template.
-
-    Args:
-        burnin_template (str): Burnin template string.
-        data (dict[str, Any]): Data that will be used to fill template.
-
-    Returns:
-        tuple[dict[str, dict[str, Any]], dict[str, Any], set[str]]: Filled
-            values that can be used as are, listed values that have different
-            value per frame and missing keys that are not present in data.
+def _get_source_timecode(
+    ffprobe_data: dict[str, Any], video_stream: dict[str, Any]
+) -> str | None:
+    for item in (video_stream, ffprobe_data.get("format") or {}):
+        timecode: str | None = item.get("timecode")
+        if not timecode:
+            timecode = (item.get("tags") or {}).get("timecode")
+        if timecode:
+            return timecode
+    return None
+
+
+def _get_font_metrics(font_path: str, font_size: int) -> tuple[int, int]:
+    """Ascent and descent of the font's line in pixels, as FreeType has them.
+
+    Read from the font's 'hhea' table.
     """
+    with open(font_path, "rb") as stream:
+        font_offset = 0
+        if stream.read(4) == b"ttcf":
+            # Font collection, ffmpeg uses the first font
+            stream.seek(12)
+            (font_offset,) = struct.unpack(">I", stream.read(4))
+        stream.seek(font_offset + 4)
+        (tables_count,) = struct.unpack(">H", stream.read(2))
+        stream.seek(font_offset + 12)
+        table_offsets = {}
+        for _ in range(tables_count):
+            tag, _, offset, _ = struct.unpack(">4sIII", stream.read(16))
+            table_offsets[tag] = offset
+        stream.seek(table_offsets[b"head"] + 18)
+        units_per_em: int = struct.unpack(">H", stream.read(2))[0]
+        stream.seek(table_offsets[b"hhea"] + 4)
+        ascender, descender = struct.unpack(">hh", stream.read(4))
+    scale = font_size / units_per_em
+    return math.ceil(ascender * scale), math.ceil(-descender * scale)
 
-    fill_values = {}
-    listed_keys = {}
-    missing_keys = set()
 
-    for item in Formatter().parse(burnin_template):
-        _, field_name, format_spec, conversion = item
-        if not field_name:
-            continue
-        # Calculate nested keys '{project[name]}' -> ['project', 'name']
-        keys = [key.rstrip("]") for key in field_name.split("[")]
-        # Calculate original full key for replacement
-        conversion = f"!{conversion}" if conversion else ""
-        format_spec = f":{format_spec}" if format_spec else ""
-        orig_key = f"{{{field_name}{conversion}{format_spec}}}"
-
-        key_value = data
-        try:
-            for key in keys:
-                key_value = key_value[key]
-
-            if isinstance(key_value, list):
-                listed_keys[orig_key] = {
-                    "values": key_value,
-                    "keys": keys}
-            else:
-                fill_values[orig_key] = orig_key.format_map(data)
-        except (KeyError, TypeError):
-            missing_keys.add(orig_key)
-            continue
-    return fill_values, listed_keys, missing_keys
+def _get_metadata_args(source_ffmpeg_cmd: str | None) -> list[str]:
+    """Metadata arguments of the command that created the input."""
+    if not source_ffmpeg_cmd:
+        return []
+    args = source_ffmpeg_cmd.split(" ")
+    output = []
+    for arg, value in zip(args, args[1:]):
+        if arg in ("-metadata", "-metadata:s:v:0"):
+            output.extend([arg, value])
+    return output
 
 
 def burnins_from_data(
-    input_path,
-    output_path,
-    data,
-    codec_data=None,
-    options=None,
-    burnin_values=None,
-    overwrite=True,
-    full_input_path=None,
-    first_frame=None,
-    source_ffmpeg_cmd=None,
-):
-    """This method adds burnins to video/image file based on presets setting.
+    input_path: str,
+    output_path: str,
+    data: dict[str, Any],
+    *,
+    burnin_values: dict[str, str],
+    options: dict[str, Any] | None = None,
+    full_input_path: str | None = None,
+    first_frame: int | None = None,
+    source_ffmpeg_cmd: str | None = None,
+    logger: logging.Logger | None = None,
+) -> None:
+    """Render the input with burnins to the output.
 
-    Extension of output MUST be same as input. (mov -> mov, avi -> avi,...)
+    Templates are filled like 'str.format' with 'data'. A key missing in the
+    data is drawn as 'N/A', an optional part ('<...>') with a missing key is
+    left out. A list value has a value per frame.
+
+    Keys filled by this function:
+        current_frame: Frame number counted from 'frame_start'. When
+            'current_frame' in 'data' is a list, its frame numbers.
+        timecode: Timecode of the frame, starting at 'frame_start_tc'
+            (default 'frame_start').
+        source_timecode: Timecode of the frame from the input's timecode.
+        resolution_width, resolution_height, fps: Of the input, when not
+            in 'data'.
 
     Args:
-        input_path (str): Full path to input file where burnins should be add.
-        output_path (str): Full path to output file where output will be
-            rendered.
-        data (dict): Data required for burnin settings (more info below).
-        codec_data (list): All codec related arguments in list.
-        options (dict): Options for burnins.
-        burnin_values (dict): Contain positioned values.
-        overwrite (bool): Output will be overwritten if already exists,
-            True by default.
+        input_path (str): Input movie, or image sequence pattern like
+            'name.%04d.png' with 'first_frame'.
+        output_path (str): Output path, with the input's extension.
+        data (dict[str, Any]): Data to fill the templates.
+        burnin_values (dict[str, str]): Template per position, e.g.
+            '{"bottom_right": "{current_frame}"}'.
+        options (Optional[dict[str, Any]]): Look of the burnins, see
+            'DEFAULT_OPTIONS'. 'font' is a path to a font file (default
+            Liberation Sans), 'fps' is the timecode frame rate (default the
+            input's) and the frame rate of an image sequence input.
+        full_input_path (Optional[str]): File to probe, the first file of
+            an image sequence.
+        first_frame (Optional[int]): First frame of an image sequence
+            input and output.
+        source_ffmpeg_cmd (Optional[str]): Command that created the input,
+            its codec and metadata arguments are used for the output.
+        logger (Optional[logging.Logger]): Logger.
 
-    Presets must be set separately. Should be dict with 2 keys:
-    - "options" - sets look of burnins - colors, opacity,...
-        (more info: ModifiedBurnins doc)
-                - *OPTIONAL* default values are used when not included
-    - "burnins" - contains dictionary with burnins settings
-                - *OPTIONAL* burnins won't be added (easier is not to use this)
-        - each key of "burnins" represents Alignment,
-        there are 6 possibilities:
-            TOP_LEFT        TOP_CENTERED        TOP_RIGHT
-            BOTTOM_LEFT     BOTTOM_CENTERED     BOTTOM_RIGHT
-        - value must be string with text you want to burn-in
-        - text may contain specific formatting keys (exmplained below)
-
-    Requirement of *data* keys is based on presets.
-    - "frame_start" - is required when "timecode" or "current_frame" ins keys
-    - "frame_start_tc" - when "timecode" should start with different frame
-    - *keys for static text*
-
-    EXAMPLE:
-    preset = {
-        "options": {*OPTIONS FOR LOOK*},
-        "burnins": {
-            "TOP_LEFT": "static_text",
-            "TOP_RIGHT": "{shot}",
-            "BOTTOM_LEFT": "TC: {timecode}",
-            "BOTTOM_RIGHT": "{frame_start}{current_frame}"
-        }
-    }
-
-    For this preset we'll need at least this data:
-    data = {
-        "frame_start": 1001,
-        "shot": "sh0010"
-    }
-
-    When Timecode should start from 1 then data need:
-    data = {
-        "frame_start": 1001,
-        "frame_start_tc": 1,
-        "shot": "sh0010"
-    }
     """
-    ffprobe_data = None
-    if full_input_path:
-        ffprobe_data = _get_ffprobe_data(full_input_path)
+    log = logger or Logger.get_logger(__name__)
+    options = {**DEFAULT_OPTIONS, **(options or {})}
 
-    burnin = ModifiedBurnins(input_path, ffprobe_data, options, first_frame)
-
-    frame_start = data.get("frame_start")
-    frame_end = data.get("frame_end")
-    frame_start_tc = data.get('frame_start_tc', frame_start)
-
-    video_stream = None
-    for stream in burnin._streams:
-        if stream.get("codec_type") == "video":
-            video_stream = stream
-            break
-
-    if video_stream is None:
-        raise ValueError("Source didn't have video stream.")
-
-    if "resolution_width" not in data:
-        data["resolution_width"] = video_stream.get(
-            "width", MISSING_KEY_VALUE)
-
-    if "resolution_height" not in data:
-        data["resolution_height"] = video_stream.get(
-            "height", MISSING_KEY_VALUE)
-
-    r_frame_rate = video_stream.get("r_frame_rate", "0/0")
-    if "fps" not in data:
-        data["fps"] = convert_ffprobe_fps_value(r_frame_rate)
-
-    # Check frame start and add expression if is available
-    if frame_start is not None:
-        data[CURRENT_FRAME_KEY[1:-1]] = CURRENT_FRAME_SPLITTER
-
-    if frame_start_tc is not None:
-        data[TIMECODE_KEY[1:-1]] = TIMECODE_KEY
-
-    source_timecode = video_stream.get("timecode")
-    if source_timecode is None:
-        source_timecode = video_stream.get("tags", {}).get("timecode")
-
-    # Use "format" key from ffprobe data
-    #   - this is used e.g. in mxf extension
-    if source_timecode is None:
-        input_format = burnin.ffprobe_data.get("format") or {}
-        source_timecode = input_format.get("timecode")
-        if source_timecode is None:
-            source_timecode = input_format.get("tags", {}).get("timecode")
-
-    if source_timecode is not None:
-        data[SOURCE_TIMECODE_KEY[1:-1]] = SOURCE_TIMECODE_KEY
-
-    clean_up_paths = []
-    for align_text, value in burnin_values.items():
-        if not value:
-            continue
-
-        if isinstance(value, dict):
-            raise TypeError((
-                "Expected string, number or list type."
-                " Got: {} - \"{}\""
-                " (Make sure you have new burnin presets)."
-            ).format(str(type(value)), str(value)))
-
-        align = None
-        align_text = align_text.strip().lower()
-        if align_text == "top_left":
-            align = ModifiedBurnins.TOP_LEFT
-        elif align_text == "top_centered":
-            align = ModifiedBurnins.TOP_CENTERED
-        elif align_text == "top_right":
-            align = ModifiedBurnins.TOP_RIGHT
-        elif align_text == "bottom_left":
-            align = ModifiedBurnins.BOTTOM_LEFT
-        elif align_text == "bottom_centered":
-            align = ModifiedBurnins.BOTTOM_CENTERED
-        elif align_text == "bottom_right":
-            align = ModifiedBurnins.BOTTOM_RIGHT
-
-        has_timecode = TIMECODE_KEY in value
-        # Replace with missing key value if frame_start_tc is not set
-        if frame_start_tc is None and has_timecode:
-            has_timecode = False
-            print(
-                "`frame_start` and `frame_start_tc`"
-                " are not set in entered data."
-            )
-            value = value.replace(TIMECODE_KEY, MISSING_KEY_VALUE)
-
-        has_source_timecode = SOURCE_TIMECODE_KEY in value
-        if source_timecode is None and has_source_timecode:
-            has_source_timecode = False
-            print("Source does not have set timecode value.")
-            value = value.replace(SOURCE_TIMECODE_KEY, MISSING_KEY_VALUE)
-
-        # Remove optional parts for which are data not available
-        value_t = StringTemplate(value)
-        value = value_t.remove_optional_parts_for_data(data)
-
-        # Failsafe for missing keys.
-        fill_values, listed_keys, missing_keys = prepare_fill_values(
-            value, data
+    templates = {
+        position.strip().lower(): str(template)
+        for position, template in burnin_values.items()
+        if template
+    }
+    unknown_positions = set(templates) - set(POSITIONS)
+    if unknown_positions:
+        raise ValueError(
+            f"Unknown burnin positions: {', '.join(sorted(unknown_positions))}"
         )
 
-        for key in missing_keys:
-            value = value.replace(key, MISSING_KEY_VALUE)
-
-        if listed_keys:
-            for key, key_value in fill_values.items():
-                if key == CURRENT_FRAME_KEY:
-                    key_value = CURRENT_FRAME_SPLITTER
-                value = value.replace(key, str(key_value))
-            burnin.add_per_frame_text(
-                value, align, frame_start, frame_end, listed_keys
-            )
-            continue
-
-        # Handle timecode differently
-        if has_source_timecode:
-            args = [align, frame_start, frame_end, source_timecode]
-            if not value.startswith(SOURCE_TIMECODE_KEY):
-                value_items = value.split(SOURCE_TIMECODE_KEY)
-                text = value_items[0].format_map(data)
-                args.append(text)
-
-            burnin.add_timecode(*args)
-            continue
-
-        if has_timecode:
-            args = [align, frame_start, frame_end, frame_start_tc]
-            text = value.format_map(data)
-            if CURRENT_FRAME_SPLITTER in text:
-                args.append(text.replace(TIMECODE_KEY, TIMECODE_SPLITTER))
-            elif not value.startswith(TIMECODE_KEY):
-                value_items = value.split(TIMECODE_KEY)
-                text = value_items[0].format_map(data)
-                args.append(text)
-
-            burnin.add_timecode(*args)
-            continue
-
-        text = value.format_map(data)
-
-        burnin.add_text(text, align, frame_start, frame_end)
-
-    ffmpeg_args = []
-    if codec_data:
-        # Use codec definition from method arguments
-        ffmpeg_args = codec_data
-        ffmpeg_args.append("-g 1")
-
-    else:
-        ffmpeg_args.extend(
-            get_ffmpeg_format_args(burnin.ffprobe_data, source_ffmpeg_cmd)
-        )
-        ffmpeg_args.extend(
-            get_ffmpeg_codec_args(burnin.ffprobe_data, source_ffmpeg_cmd)
-        )
-        # Use arguments from source if are available source arguments
-        if source_ffmpeg_cmd:
-            copy_args = (
-                "-metadata",
-                "-metadata:s:v:0",
-            )
-            args = source_ffmpeg_cmd.split(" ")
-            for idx, arg in enumerate(args):
-                if arg in copy_args:
-                    ffmpeg_args.extend([arg, args[idx + 1]])
-
-    # Use group one (same as `-intra` argument, which is deprecated)
-    ffmpeg_args_str = " ".join(ffmpeg_args)
-    burnin.render(output_path, args=ffmpeg_args_str, overwrite=overwrite)
-    for path in clean_up_paths:
-        os.remove(path)
-
-
-if __name__ == "__main__":
-    print("* Burnin script started")
-    in_data_json_path = sys.argv[-1]
-    with open(in_data_json_path, "r") as file_stream:
-        in_data = json.load(file_stream)
-
-    burnins_from_data(
-        in_data["input"],
-        in_data["output"],
-        in_data["burnin_data"],
-        codec_data=in_data.get("codec"),
-        options=in_data.get("options"),
-        burnin_values=in_data.get("values"),
-        full_input_path=in_data.get("full_input_path"),
-        first_frame=in_data.get("first_frame"),
-        source_ffmpeg_cmd=in_data.get("ffmpeg_cmd")
+    ffprobe_data = get_ffprobe_data(full_input_path or input_path, log)
+    streams = ffprobe_data.get("streams") or []
+    video_stream = next(
+        (stream for stream in streams if stream.get("codec_type") == "video"),
+        None,
     )
-    print("* Burnin script has finished")
+    if video_stream is None:
+        raise ValueError(f"Input '{input_path}' has no video stream.")
+
+    r_frame_rate = video_stream.get("r_frame_rate") or "0/0"
+    fps = options.get("fps")
+    is_sequence = first_frame is not None
+    if is_sequence and fps:
+        input_rate = float(fps)
+    else:
+        input_rate = convert_ffprobe_fps_to_float(r_frame_rate)
+    # ffmpeg starts the earliest stream at 0
+    start_offset = float(video_stream.get("start_time") or 0) - float(
+        (ffprobe_data.get("format") or {}).get("start_time") or 0
+    )
+
+    fill_data = {
+        "resolution_width": video_stream.get("width", MISSING_KEY_VALUE),
+        "resolution_height": video_stream.get("height", MISSING_KEY_VALUE),
+        "fps": convert_ffprobe_fps_value(r_frame_rate),
+        **data,
+        **_get_frame_fields(
+            data,
+            round(float(fps) if fps else input_rate),
+            _get_source_timecode(ffprobe_data, video_stream),
+        ),
+    }
+
+    font_path = options.get("font") or get_liberation_font_path()
+    font_size = options["font_size"]
+    padding = options["bg_padding"]
+    ascent, descent = _get_font_metrics(font_path, font_size)
+    # The box is as high as the font's line, its ascent and descent count
+    #   as padding
+    padding_top = max(padding - ascent, 0)
+    padding_bottom = max(padding - descent, 0)
+    x_margin = options["x_offset"] + padding
+    top_y = options["y_offset"] + padding_top
+    bottom_y = options["y_offset"] + ascent + descent + padding_bottom
+    drawtext_options = {
+        "fontfile": font_path,
+        "fontsize": str(font_size),
+        "fontcolor": f"{options['font_color']}@{options['opacity']}",
+        "y_align": "font",
+    }
+    if options.get("bg_color") is not None:
+        drawtext_options.update({
+            "box": "1",
+            "boxcolor": f"{options['bg_color']}@{options['bg_opacity']}",
+            "boxborderw": (
+                f"{padding_top}|{padding}|{padding_bottom}|{padding}"
+            ),
+        })
+
+    filters = []
+    commands = []
+    for position in POSITIONS:
+        template = templates.get(position)
+        if not template:
+            continue
+        template = StringTemplate(template).remove_optional_parts_for_data(
+            fill_data
+        )
+        texts = _fill_template(template, fill_data)
+        if not any(texts):
+            continue
+
+        if position.endswith("left"):
+            x = str(x_margin)
+        elif position.endswith("right"):
+            # Keep the left edge in place when the text gets narrower (e.g.
+            #   kerned '11' in frame numbers), move it only for wider text
+            x = f"st(0,if(n,min(ld(0),w-tw-{x_margin}),w-tw-{x_margin}))"
+        else:
+            x = "(w-tw)/2"
+        y = str(top_y) if position.startswith("top") else f"h-{bottom_y}"
+        label = f"drawtext@{position}"
+        filters.append(_filter(
+            label, {**drawtext_options, "x": x, "y": y, "text": texts[0]}
+        ))
+        for frame_index in range(1, len(texts)):
+            text = texts[frame_index]
+            if text != texts[frame_index - 1]:
+                # Halfway before the frame, so rounded frame timestamps
+                #   still hit it
+                seconds = start_offset + (frame_index - 0.5) / input_rate
+                commands.append(f"{seconds:.6f} {label} text {_quote(text)};")
+
+    args = get_ffmpeg_tool_args("ffmpeg", "-hide_banner", "-nostats", "-y")
+    if is_sequence:
+        if fps:
+            args.extend(["-framerate", str(fps)])
+        args.extend(["-start_number", str(first_frame)])
+    args.extend(["-i", input_path])
+    args.extend(get_ffmpeg_format_args(ffprobe_data, source_ffmpeg_cmd))
+    args.extend(
+        get_ffmpeg_codec_args(ffprobe_data, source_ffmpeg_cmd, logger=log)
+    )
+    args.extend(_get_metadata_args(source_ffmpeg_cmd))
+    if any(stream.get("codec_type") == "audio" for stream in streams):
+        # Only the picture changes, keep the audio as it is
+        args.extend(["-codec:a", "copy"])
+    if is_sequence:
+        args.extend(["-start_number", str(first_frame)])
+
+    commands_path = None
+    if commands:
+        with tempfile.NamedTemporaryFile(
+            "w",
+            encoding="utf-8",
+            prefix="ayon_burnin_",
+            suffix=".txt",
+            delete=False,
+        ) as stream:
+            stream.write("\n".join(commands))
+            commands_path = stream.name
+        filters.insert(0, _filter("sendcmd", {"f": commands_path}))
+    if filters:
+        args.extend(["-filter:v", ",".join(filters)])
+    args.append(output_path)
+
+    log.debug("Burnin command: %s", args)
+    try:
+        run_subprocess(args, logger=log)
+    finally:
+        if commands_path:
+            os.remove(commands_path)
+
+    first_output = output_path % first_frame if is_sequence else output_path
+    if not os.path.exists(first_output):
+        raise RuntimeError(f"Burnin output was not written: {first_output}")

@@ -1,20 +1,17 @@
 import os
 import json
 import copy
-import tempfile
 import platform
 import shutil
 
 import pyblish.api
 
-from ayon_core import resources, AYON_CORE_ROOT
+from ayon_core import resources
 from ayon_core.pipeline import (
     publish,
     get_temp_dir
 )
 from ayon_core.lib import (
-    run_ayon_launcher_process,
-
     convert_input_paths_for_ffmpeg,
     should_convert_for_ffmpeg,
 )
@@ -24,6 +21,7 @@ from ayon_core.pipeline.publish.lib import (
     get_default_reviewable_layers,
     get_file_collections,
 )
+from ayon_core.scripts.otio_burnin import burnins_from_data
 
 
 class ExtractBurnin(publish.Extractor):
@@ -200,12 +198,9 @@ class ExtractBurnin(publish.Extractor):
         _burnin_data, _temp_data = self.prepare_basic_data(instance)
 
         anatomy = instance.context.data["anatomy"]
-        scriptpath = self.burnin_script_path()
         project_settings = instance.context.data["project_settings"]
         review_layers = get_default_reviewable_layers(project_settings)
 
-        # Args that will execute the script
-        executable_args = ["run", scriptpath]
         for repre, repre_burnin_defs in burnins_per_repres:
             # Create copy of `_burnin_data` and `_temp_data` for repre.
             burnin_data = copy.deepcopy(_burnin_data)
@@ -326,49 +321,20 @@ class ExtractBurnin(publish.Extractor):
                     repre, new_repre, temp_data, filename_suffix
                 )
 
-                # Data for burnin script
-                script_data = {
-                    "input": temp_data["full_input_path"],
-                    "output": temp_data["full_output_path"],
-                    "burnin_data": burnin_data,
-                    "options": repre_burnin_options,
-                    "values": burnin_values,
-                    "full_input_path": temp_data["full_input_paths"][0],
-                    "first_frame": temp_data["first_frame"],
-                    "ffmpeg_cmd": new_repre.get("ffmpeg_cmd", "")
-                }
-
                 self.log.debug(
-                    "script_data: {}".format(json.dumps(script_data, indent=4))
+                    "Burnin values: %s", json.dumps(burnin_values, indent=4)
                 )
-
-                # Dump data to string
-                dumped_script_data = json.dumps(script_data)
-
-                # Store dumped json to temporary file
-                temporary_json_file = tempfile.NamedTemporaryFile(
-                    mode="w", suffix=".json", delete=False
+                burnins_from_data(
+                    temp_data["full_input_path"],
+                    temp_data["full_output_path"],
+                    burnin_data,
+                    burnin_values=burnin_values,
+                    options=repre_burnin_options,
+                    full_input_path=temp_data["full_input_paths"][0],
+                    first_frame=temp_data["first_frame"],
+                    source_ffmpeg_cmd=new_repre.get("ffmpeg_cmd"),
+                    logger=self.log,
                 )
-                temporary_json_file.write(dumped_script_data)
-                temporary_json_file.close()
-                temporary_json_filepath = temporary_json_file.name.replace(
-                    "\\", "/"
-                )
-
-                # Prepare subprocess arguments
-                args = list(executable_args)
-                args.append(temporary_json_filepath)
-                args.append("--headless")
-                self.log.debug("Executing: {}".format(" ".join(args)))
-
-                # Run burnin script
-                process_kwargs = {
-                    "logger": self.log
-                }
-
-                run_ayon_launcher_process(*args, **process_kwargs)
-                # Remove the temporary json
-                os.remove(temporary_json_filepath)
 
                 for filepath in temp_data["full_input_paths"]:
                     filepath = filepath.replace("\\", "/")
@@ -823,17 +789,3 @@ class ExtractBurnin(publish.Extractor):
             if family not in families:
                 families.append(family)
         return families
-
-    def burnin_script_path(self):
-        """Return path to python script for burnin processing."""
-        scriptpath = os.path.normpath(
-            os.path.join(
-                AYON_CORE_ROOT,
-                "scripts",
-                "otio_burnin.py"
-            )
-        )
-
-        self.log.debug("scriptpath: {}".format(scriptpath))
-
-        return scriptpath
