@@ -26,6 +26,7 @@ from .publish_plugins import (
 from .report import (
     PublishReportMaker,
     PublishReport,
+    ReportLog,
 )
 if typing.TYPE_CHECKING:
     from ayon_core.pipeline.create import CreateContext
@@ -102,6 +103,8 @@ class PublishErrorInfo:
         title (str | None): Error title.
         description (str | None): Error description.
         detail (str): Error detail.
+        description_is_markdown (bool): Description is Markdown. It is
+            plain text when it is only the exception message.
 
     """
     exception: Exception
@@ -113,6 +116,7 @@ class PublishErrorInfo:
     title: str | None
     description: str | None
     detail: str | None
+    description_is_markdown: bool = True
 
     @classmethod
     def from_result(
@@ -135,10 +139,12 @@ class PublishErrorInfo:
             )
             instance_id = instance.id
 
+        description_is_markdown = True
         if isinstance(exception, PublishError):
             title = exception.title
             description = exception.description
             detail = exception.detail
+            description_is_markdown = description != exception.message
 
         if not title:
             if hasattr(plugin, "label") and plugin.label:
@@ -157,6 +163,7 @@ class PublishErrorInfo:
             title,
             description,
             detail,
+            description_is_markdown,
         )
 
 
@@ -316,11 +323,13 @@ class PublishActionResult:
         action (ActionType): Triggered action.
         exception (Exception | None): Exception that happened if success is
             'False'.
+        logs (list[ReportLog]): Logs emitted by the action.
 
     """
     success: bool
     action: ActionType
     exception: Exception | None = None
+    logs: list[ReportLog] = field(default_factory=list)
 
 
 # def _plugin_is_hosts_compatible(
@@ -777,10 +786,11 @@ class PublishLogic:
         )
         self._publish_report.add_action_result(action, result)
 
+        logs = ReportLog.log_items_from_result(result)
         exception = result.get("error")
         if not exception:
-            return PublishActionResult(True, action)
-        return PublishActionResult(False, action, exception)
+            return PublishActionResult(True, action, logs=logs)
+        return PublishActionResult(False, action, exception, logs)
 
     def _reset(
         self,

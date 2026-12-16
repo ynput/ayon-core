@@ -7,7 +7,7 @@ import collections
 import threading
 import uuid
 from dataclasses import dataclass
-from typing import Optional, Callable, Any
+from typing import Optional, Callable, Any, Collection
 
 import ayon_api
 
@@ -210,7 +210,7 @@ class LoaderActionsModel:
     def get_action_items(
         self,
         project_name: str,
-        entity_ids: set[str],
+        entity_ids: list[str],
         entity_type: str,
         loaders_grouping: LoadersGrouping,
     ) -> list[ActionItem]:
@@ -218,7 +218,8 @@ class LoaderActionsModel:
 
         Args:
             project_name (str): Project name.
-            entity_ids (set[str]): Selected entity ids.
+            entity_ids (list[str]): Selected entity ids, in the order
+                the tool lists them.
             entity_type (str): Selected entity type.
             loaders_grouping (LoadersGrouping): Whether the items of a
                 loader that loads per representation are grouped under
@@ -238,7 +239,7 @@ class LoaderActionsModel:
     def _get_action_items(
         self,
         project_name: str,
-        entity_ids: set[str],
+        entity_ids: list[str],
         entity_type: str,
         loaders_grouping: LoadersGrouping,
     ) -> list[ActionItem]:
@@ -434,7 +435,7 @@ class LoaderActionsModel:
         self,
         identifier: str,
         project_name: str,
-        selected_ids: set[str],
+        selected_ids: list[str],
         selected_entity_type: str,
         data: Optional[dict[str, Any]],
         options: dict[str, Any],
@@ -452,7 +453,8 @@ class LoaderActionsModel:
         Args:
             identifier (str): Plugin identifier.
             project_name (str): Project name.
-            selected_ids (set[str]): Selected entity ids.
+            selected_ids (list[str]): Selected entity ids, in the order
+                the tool lists them.
             selected_entity_type (str): Selected entity type.
             data (Optional[dict[str, Any]]): Additional action item data.
             options (dict[str, Any]): Loader option values.
@@ -515,18 +517,20 @@ class LoaderActionsModel:
         entity_type = data["entity_type"]
         entity_ids = data["entity_ids"]
         if entity_type == "version":
-            error_info = self._trigger_version_loader(
-                loader,
-                options,
-                project_name,
-                entity_ids,
+            with self._lock:
+                version_context_by_id, _ = self._contexts_for_versions(
+                    project_name, entity_ids
+                )
+            error_info = self._load_products_by_loader(
+                loader, list(version_context_by_id.values()), options
             )
         elif entity_type == "representation":
-            error_info = self._trigger_representation_loader(
-                loader,
-                options,
-                project_name,
-                entity_ids,
+            with self._lock:
+                _, repre_context_by_id = self._contexts_for_representations(
+                    project_name, entity_ids
+                )
+            error_info = self._load_representations_by_loader(
+                loader, list(repre_context_by_id.values()), options
             )
         else:
             raise NotImplementedError(
@@ -741,6 +745,9 @@ class LoaderActionsModel:
         This method is very similar to '_contexts_for_representations' but the
         queries of entities are called in a different order.
 
+        Contexts are in the order of the version ids, representation
+            contexts in the order of their versions.
+
         Args:
             project_name (str): Project name.
             version_ids (Iterable[str]): Version ids.
@@ -756,11 +763,14 @@ class LoaderActionsModel:
         if not project_name and not version_ids:
             return version_context_by_id, repre_context_by_id
 
-        all_repre_ids = set()
-        for repre_ids in self._get_repre_ids_by_version_ids(
+        repre_ids_by_version_id = self._get_repre_ids_by_version_ids(
             project_name, version_ids
-        ).values():
-            all_repre_ids |= repre_ids
+        )
+        all_repre_ids = [
+            repre_id
+            for version_id in version_ids
+            for repre_id in repre_ids_by_version_id[version_id]
+        ]
         # Fill caches of all entities with a single query, the queries
         #   below only fetch what is still missing (e.g. versions
         #   without representations)
@@ -834,6 +844,8 @@ class LoaderActionsModel:
         This method is very similar to '_contexts_for_versions' but the
         queries of entities are called in a different order.
 
+        Contexts are in the order of the representation ids.
+
         Args:
             project_name (str): Project name.
             repre_ids (Iterable[str]): Representation ids.
@@ -852,7 +864,9 @@ class LoaderActionsModel:
         repre_entities = self._get_representations(
             project_name, repre_ids
         )
-        version_ids = {r["versionId"] for r in repre_entities}
+        version_ids = list(dict.fromkeys(
+            repre["versionId"] for repre in repre_entities
+        ))
         version_entities = self._get_versions(
             project_name, version_ids
         )
@@ -916,7 +930,7 @@ class LoaderActionsModel:
         return cache.get_data()
 
     def _get_folders(
-        self, project_name: str, folder_ids: set[str]
+        self, project_name: str, folder_ids: Collection[str]
     ) -> list[dict[str, Any]]:
         """Get folders by ids."""
         return self._get_entities(
@@ -940,7 +954,7 @@ class LoaderActionsModel:
         )
 
     def _get_products(
-        self, project_name: str, product_ids: set[str]
+        self, project_name: str, product_ids: Collection[str]
     ) -> list[dict[str, Any]]:
         """Get products by ids."""
         return self._get_entities(
@@ -952,7 +966,7 @@ class LoaderActionsModel:
         )
 
     def _get_versions(
-        self, project_name: str, version_ids: set[str]
+        self, project_name: str, version_ids: Collection[str]
     ) -> list[dict[str, Any]]:
         """Get versions by ids."""
         return self._get_entities(
@@ -964,7 +978,7 @@ class LoaderActionsModel:
         )
 
     def _get_representations(
-        self, project_name: str, representation_ids: set[str]
+        self, project_name: str, representation_ids: Collection[str]
     ) -> list[dict[str, Any]]:
         """Get representations by ids."""
         return self._get_entities(
@@ -1055,29 +1069,27 @@ class LoaderActionsModel:
     def _get_entities(
         self,
         project_name: str,
-        entity_ids: set[str],
+        entity_ids: Collection[str],
         cache: NestedCacheItem,
         getter: Callable,
         filter_arg: str,
     ) -> list[dict[str, Any]]:
-        entities = []
-        if not entity_ids:
-            return entities
-
-        missing_ids = set()
+        """Get entities by ids, in the order of the ids."""
         project_cache = cache[project_name]
-        for entity_id in entity_ids:
+        missing_ids = {
+            entity_id
+            for entity_id in entity_ids
+            if not project_cache[entity_id].is_valid
+        }
+        if missing_ids:
+            for entity in getter(project_name, **{filter_arg: missing_ids}):
+                project_cache[entity["id"]].update_data(entity)
+
+        entities = []
+        for entity_id in dict.fromkeys(entity_ids):
             entity_cache = project_cache[entity_id]
             if entity_cache.is_valid:
                 entities.append(entity_cache.get_data())
-            else:
-                missing_ids.add(entity_id)
-
-        if missing_ids:
-            for entity in getter(project_name, **{filter_arg: missing_ids}):
-                entities.append(entity)
-                entity_id = entity["id"]
-                project_cache[entity_id].update_data(entity)
         return entities
 
     def _get_action_items_for_contexts(
@@ -1120,10 +1132,10 @@ class LoaderActionsModel:
                 if not filtered_repre_contexts:
                     continue
 
-                repre_ids = {
+                repre_ids = [
                     repre_context["representation"]["id"]
                     for repre_context in filtered_repre_contexts
-                }
+                ]
                 loader_repres.append((repre_name, repre_contexts, repre_ids))
 
             group_by_loader = (
@@ -1151,7 +1163,7 @@ class LoaderActionsModel:
             product_ids.add(product_context["product"]["id"])
             product_folder_ids.add(product_context["folder"]["id"])
 
-        version_ids = set(version_context_by_id.keys())
+        version_ids = list(version_context_by_id)
         version_contexts = list(version_context_by_id.values())
         for loader in product_loaders:
             item = self._create_loader_action_item(
@@ -1168,7 +1180,7 @@ class LoaderActionsModel:
     def _get_loader_action_items(
         self,
         project_name: str,
-        entity_ids: set[str],
+        entity_ids: list[str],
         entity_type: str,
         version_context_by_id: dict[str, dict[str, Any]],
         repre_context_by_id: dict[str, dict[str, Any]],
@@ -1177,7 +1189,8 @@ class LoaderActionsModel:
 
         Args:
             project_name (str): Project name.
-            entity_ids (set[str]): Selected entity ids.
+            entity_ids (list[str]): Selected entity ids, in the order
+                the tool lists them.
             entity_type (str): Selected entity type.
             version_context_by_id (dict[str, dict[str, Any]]): Version context
                 by id.
@@ -1269,125 +1282,6 @@ class LoaderActionsModel:
             versions_by_id=versions_by_id,
             representations_by_id=representations_by_id,
             representation_ids_by_version_id=representation_ids_by_version_id,
-        )
-
-    def _trigger_version_loader(
-        self,
-        loader,
-        options,
-        project_name,
-        version_ids,
-    ):
-        """Trigger version loader.
-
-        This triggers 'load' method of 'ProductLoaderPlugin' for given version
-        ids.
-
-        Note:
-            Even when the plugin is 'ProductLoaderPlugin' it actually expects
-                versions and should be named 'VersionLoaderPlugin'. Because it
-                is planned to refactor load system and introduce
-                'LoaderAction' plugins it is not relevant to change it
-                anymore.
-
-        Args:
-            loader (ProductLoaderPlugin): Loader plugin to use.
-            options (dict): Option values for loader.
-            project_name (str): Project name.
-            version_ids (Iterable[str]): Version ids.
-        """
-
-        project_entity = ayon_api.get_project(project_name)
-
-        version_entities = list(ayon_api.get_versions(
-            project_name, version_ids=version_ids
-        ))
-        product_ids = {v["productId"] for v in version_entities}
-        product_entities = self._get_products(
-            project_name, product_ids
-        )
-        product_entities_by_id = {p["id"]: p for p in product_entities}
-        folder_ids = {p["folderId"] for p in product_entities_by_id.values()}
-        folder_entities = self._get_folders(
-            project_name, folder_ids=folder_ids
-        )
-        folder_entities_by_id = {f["id"]: f for f in folder_entities}
-        product_contexts = []
-        for version_entity in version_entities:
-            product_id = version_entity["productId"]
-            product_entity = product_entities_by_id[product_id]
-            folder_id = product_entity["folderId"]
-            folder_entity = folder_entities_by_id[folder_id]
-            product_contexts.append({
-                "project": project_entity,
-                "folder": folder_entity,
-                "product": product_entity,
-                "version": version_entity,
-            })
-
-        return self._load_products_by_loader(
-            loader, product_contexts, options
-        )
-
-    def _trigger_representation_loader(
-        self,
-        loader,
-        options,
-        project_name,
-        representation_ids,
-    ):
-        """Trigger representation loader.
-
-        This triggers 'load' method of 'LoaderPlugin' for given representation
-            ids. For that are prepared contexts for each representation, with
-            all parent entities.
-
-        Args:
-            loader (LoaderPlugin): Loader plugin to use.
-            options (dict): Option values for loader.
-            project_name (str): Project name.
-            representation_ids (Iterable[str]): Representation ids.
-        """
-
-        project_entity = ayon_api.get_project(project_name)
-        repre_entities = list(ayon_api.get_representations(
-            project_name, representation_ids=representation_ids
-        ))
-        version_ids = {r["versionId"] for r in repre_entities}
-        version_entities = ayon_api.get_versions(
-            project_name, version_ids=version_ids
-        )
-        version_entities_by_id = {v["id"]: v for v in version_entities}
-        product_ids = {
-            v["productId"] for v in version_entities_by_id.values()
-        }
-        product_entities = ayon_api.get_products(
-            project_name, product_ids=product_ids
-        )
-        product_entities_by_id = {p["id"]: p for p in product_entities}
-        folder_ids = {p["folderId"] for p in product_entities_by_id.values()}
-        folder_entities = ayon_api.get_folders(
-            project_name, folder_ids=folder_ids
-        )
-        folder_entities_by_id = {f["id"]: f for f in folder_entities}
-        repre_contexts = []
-        for repre_entity in repre_entities:
-            version_id = repre_entity["versionId"]
-            version_entity = version_entities_by_id[version_id]
-            product_id = version_entity["productId"]
-            product_entity = product_entities_by_id[product_id]
-            folder_id = product_entity["folderId"]
-            folder_entity = folder_entities_by_id[folder_id]
-            repre_contexts.append({
-                "project": project_entity,
-                "folder": folder_entity,
-                "product": product_entity,
-                "version": version_entity,
-                "representation": repre_entity,
-            })
-
-        return self._load_representations_by_loader(
-            loader, repre_contexts, options
         )
 
     def _load_representations_by_loader(
