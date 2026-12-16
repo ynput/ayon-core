@@ -8,10 +8,7 @@ from ayon_core.pipeline.create.product_name import (
     get_product_name,
 )
 from ayon_core.pipeline.create.constants import DEFAULT_PRODUCT_TEMPLATE
-from ayon_core.pipeline.create.exceptions import (
-    TaskNotSetError,
-    TemplateFillError,
-)
+from ayon_core.pipeline.create.exceptions import TaskNotSetError
 
 
 class TestGetProductNameTemplate:
@@ -246,9 +243,9 @@ class TestGetProductName:
         assert result == "mdl_Main"
 
     @patch("ayon_core.pipeline.create.product_name.get_product_name_template")
-    def test_template_fill_error_translated(self, mock_get_tmpl):
+    def test_template_unsolved(self, mock_get_tmpl):
         mock_get_tmpl.return_value = "{missing_key}_{variant}"
-        with pytest.raises(TemplateFillError, match="missing_key"):
+        with pytest.raises(TemplateUnsolved, match="missing_key"):
             get_product_name(
                 project_name="proj",
                 task_name="modeling",
@@ -372,8 +369,7 @@ class TestGetProductNameEntityAttributes:
             )
 
     def test_missing_attribute_fails(self):
-        # 'TemplateUnsolved' on develop, see ynput/ayon-core#2415
-        with pytest.raises((TemplateFillError, TemplateUnsolved)):
+        with pytest.raises(TemplateUnsolved):
             self._get_product_name(
                 "{product[type]}_{folder[attrib][missing]}",
                 self.task_entity,

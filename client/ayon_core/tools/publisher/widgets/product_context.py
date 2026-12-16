@@ -8,10 +8,10 @@ import typing
 from qtpy import QtWidgets, QtCore, QtGui
 from qtmaterialsymbols import get_icon
 
+from ayon_core.lib import TemplateUnsolved
 from ayon_core.pipeline.create import (
     PRODUCT_NAME_ALLOWED_SYMBOLS,
     TaskNotSetError,
-    TemplateFillError,
 )
 from ayon_core.tools.utils import (
     ComboBox,
@@ -858,7 +858,7 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
                 product_names.add(item.product_name)
                 continue
 
-            except TemplateFillError as exc:
+            except TemplateUnsolved as exc:
                 template_errors.add(str(exc))
                 product_names.add(item.product_name)
                 continue
