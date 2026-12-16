@@ -14,6 +14,7 @@ from ayon_core.lib import ToolNotFoundError, get_ffmpeg_tool_args
 from ayon_core.resources import get_liberation_font_path
 from ayon_core.scripts.otio_burnin import (
     _fill_template,
+    _get_font_metrics,
     _timecode_to_frames,
     burnins_from_data,
 )
@@ -204,6 +205,31 @@ def test_values_per_frame(tmp_path):
 
 
 @requires_ffmpeg
+def test_values_per_frame_with_line_breaks(tmp_path):
+    """A listed value with a line break is drawn on two lines."""
+    input_path = tmp_path / "input.mkv"
+    _ffmpeg(
+        "-f", "lavfi", "-i", "color=c=gray:s=320x180:r=24",
+        "-frames:v", "2", "-codec:v", "ffv1", str(input_path),
+    )
+    output_path = tmp_path / "output.mkv"
+    burnins_from_data(
+        str(input_path),
+        str(output_path),
+        {"comment": ["a", "b\nc"]},
+        burnin_values={"top_left": "{comment}"},
+        options=OPTIONS,
+    )
+
+    _assert_frames(
+        tmp_path,
+        input_path,
+        output_path,
+        {0: {"top_left": "a"}, 1: {"top_left": "b\nc"}},
+    )
+
+
+@requires_ffmpeg
 def test_frame_gaps(tmp_path):
     """Frame numbers of a render with gaps, timecodes follow them."""
     input_path = tmp_path / "input.mkv"
@@ -314,6 +340,56 @@ def test_box_touches_offsets(tmp_path):
     assert (top_2, bottom_2, right_2) == (
         180 - 3 - box_height, 180 - 3 - 1, 320 - 7 - 1
     )
+
+
+@pytest.mark.parametrize(
+    "font_size, expected",
+    [(42, (39, 9)), (95, (86, 21)), (118, (107, 25))],
+)
+def test_font_metrics_like_freetype(font_size, expected):
+    """Metrics are scaled in fixed point like FreeType does.
+
+    Liberation Sans' ascent of 1854 units is 86.001 px at 95 px as a float,
+    FreeType makes it exactly 86 px.
+    """
+    assert _get_font_metrics(
+        get_liberation_font_path(), font_size
+    ) == expected
+
+
+@requires_ffmpeg
+@pytest.mark.parametrize("text", ["Tg", "Tg\nTg"])
+def test_bottom_box_touches_offset(tmp_path, text):
+    """The bottom box ends at the offset for any line height.
+
+    Liberation Sans' lines at 80 px are 92 px high, 2 px more than its
+    ascent and descent because of the font's line gap.
+    """
+    input_path = tmp_path / "input.mkv"
+    _ffmpeg(
+        "-f", "lavfi", "-i", "color=c=gray:s=320x360:r=24",
+        "-frames:v", "1", "-pix_fmt", "bgr0", "-codec:v", "ffv1",
+        str(input_path),
+    )
+    output_path = tmp_path / "output.mkv"
+    burnins_from_data(
+        str(input_path),
+        str(output_path),
+        {},
+        burnin_values={"bottom_left": text},
+        options={
+            **OPTIONS,
+            "font_size": 80,
+            "bg_opacity": 1.0,
+            "bg_padding": 0,
+            "y_offset": 3,
+        },
+    )
+
+    areas = _changed_area(output_path, input_path, 320, 360)
+    top = min(area[0] for area in areas)
+    bottom = max(area[1] for area in areas)
+    assert (top, bottom) == (360 - 3 - 92 * len(text.split("\n")), 360 - 4)
 
 
 @requires_ffmpeg
