@@ -769,7 +769,7 @@ class IntegrateAsset(pyblish.api.ContextPlugin):
         for fname in files:
             if os.path.isabs(fname):
                 raise PublishError(
-                    f"Representation file names contains full paths: {fname}"
+                    f"Representation file names contain full paths: {fname}"
                 )
 
         if not is_sequence_representation:
@@ -778,7 +778,7 @@ class IntegrateAsset(pyblish.api.ContextPlugin):
         src_collections, remainders = get_file_collections(files)
         if len(src_collections) != 1 or remainders:
             raise PublishError((
-                "Files of representation does not contain proper"
+                "Files of representation do not contain proper"
                 " sequence files.\nCollected collections: {}"
                 "\nCollected remainders: {}"
             ).format(
@@ -805,7 +805,7 @@ class IntegrateAsset(pyblish.api.ContextPlugin):
         if repre_transfers:
             raise PublishError(
                 "Representation is not allowed to have transfers"
-                "data before integration. They are computed in "
+                " data before integration. They are computed in "
                 f"the integrator. Got: {repre_transfers}"
             )
 
