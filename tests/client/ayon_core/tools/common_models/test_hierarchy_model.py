@@ -407,3 +407,42 @@ def test_forced_reset_discards_running_query(get_rest_folders):
     thread.join(5)
     assert results == [{"new"}]
     assert _query_count(get_rest_folders) == 2
+
+
+@pytest.fixture
+def get_folders(monkeypatch) -> Mock:
+    """Folders query by paths, '/missing' does not exist."""
+    def _get_folders(project_name, folder_paths, fields):
+        return [
+            {
+                **_rest_folder(f"id{path}", None, path),
+                "path": path,
+            }
+            for path in folder_paths
+            if path != "/missing"
+        ]
+
+    mock = Mock(side_effect=_get_folders)
+    monkeypatch.setattr(hierarchy.ayon_api, "get_folders", mock)
+    return mock
+
+
+def test_folder_paths_are_queried_once_until_reset(get_folders):
+    model = hierarchy.HierarchyModel(Mock())
+
+    model.get_folder_item_by_path("demo", "/shots/sh010")
+    model.get_folder_items_by_paths("demo", ["/shots/sh010", "/missing"])
+    items = model.get_folder_items_by_paths(
+        "demo", ["/shots/sh010", "/missing"]
+    )
+
+    assert items["/shots/sh010"].entity_id == "id/shots/sh010"
+    assert items["/missing"] is None
+    assert [
+        set(call.kwargs["folder_paths"])
+        for call in get_folders.call_args_list
+    ] == [{"/shots/sh010"}, {"/missing"}]
+
+    model.reset()
+    model.get_folder_item_by_path("demo", "/shots/sh010")
+    assert get_folders.call_count == 3

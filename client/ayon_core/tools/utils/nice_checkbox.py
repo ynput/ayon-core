@@ -188,9 +188,6 @@ class NiceCheckbox(QtWidgets.QFrame):
             self.repaint()
 
     def setChecked(self, checked):
-        if checked == self._checked:
-            return
-
         if checked:
             checkstate = QtCore.Qt.Checked
         else:

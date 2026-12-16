@@ -6,27 +6,26 @@ import collections
 import typing
 
 from qtpy import QtWidgets, QtCore, QtGui
-import qtawesome
+from qtmaterialsymbols import get_icon
 
 from ayon_core.pipeline.create import (
     PRODUCT_NAME_ALLOWED_SYMBOLS,
     TaskNotSetError,
 )
 from ayon_core.tools.utils import (
+    ComboBox,
     PlaceholderLineEdit,
     BaseClickableFrame,
     set_style_property,
 )
 from ayon_core.tools.publisher.abstract import AbstractPublisherFrontend
-from ayon_core.tools.publisher.constants import (
-    VARIANT_TOOLTIP,
-    INPUTS_LAYOUT_HSPACING,
-    INPUTS_LAYOUT_VSPACING,
-)
+from ayon_core.tools.publisher.constants import VARIANT_TOOLTIP
+from ayon_core.ui.components import AYLabel
+from ayon_core.ui.style_types import get_ayon_style
 
 from .folders_dialog import FoldersDialog
 from .tasks_model import TasksModel
-from .widgets import ClickableLineEdit, MultipleItemWidget
+from .widgets import ClickableLineEdit, get_creator_qt_icon
 
 if typing.TYPE_CHECKING:
     from typing import Literal
@@ -56,9 +55,12 @@ class FoldersFields(BaseClickableFrame):
         name_input = ClickableLineEdit(self)
         name_input.setObjectName("FolderPathInput")
 
-        icon_name = "fa.window-maximize"
-        icon = qtawesome.icon(icon_name, color="white")
+        icon_color = get_ayon_style().model.palette()[
+            "--md-sys-color-on-surface-variant-dark"
+        ]
+        icon = get_icon("folder_open", color=icon_color)
         icon_btn = QtWidgets.QPushButton(self)
+        icon_btn.setToolTip("Choose folder")
         icon_btn.setIcon(icon)
         icon_btn.setObjectName("FolderPathInputButton")
 
@@ -220,7 +222,7 @@ class TasksComboboxProxy(QtCore.QSortFilterProxyModel):
         return True
 
 
-class TasksCombobox(QtWidgets.QComboBox):
+class TasksCombobox(ComboBox):
     """Combobox to show tasks for selected instances.
 
     Combobox gives ability to select only from intersection of task names for
@@ -237,10 +239,6 @@ class TasksCombobox(QtWidgets.QComboBox):
         super().__init__(parent)
         self.setObjectName("TasksCombobox")
 
-        # Set empty delegate to propagate stylesheet to a combobox
-        delegate = QtWidgets.QStyledItemDelegate()
-        self.setItemDelegate(delegate)
-
         model = TasksModel(controller, True)
         proxy_model = TasksComboboxProxy()
         proxy_model.setSourceModel(model)
@@ -248,7 +246,6 @@ class TasksCombobox(QtWidgets.QComboBox):
 
         self.currentIndexChanged.connect(self._on_index_change)
 
-        self._delegate = delegate
         self._model = model
         self._proxy_model = proxy_model
         self._origin_value = []
@@ -508,14 +505,29 @@ class TasksCombobox(QtWidgets.QComboBox):
 
 
 class VariantInputWidget(PlaceholderLineEdit):
-    """Input widget for variant."""
+    """Input widget for variant.
+
+    Signal 'value_changed' is emitted on each text change, signal
+    'value_committed' when user finished editing (Enter or focus out)
+    or stopped typing for a while.
+    """
     value_changed = QtCore.Signal()
+    value_committed = QtCore.Signal()
+
+    # Commit value after this time (ms) from last text change
+    commit_delay = 1000
 
     def __init__(self, parent):
         super().__init__(parent)
 
         self.setObjectName("VariantInput")
         self.setToolTip(VARIANT_TOOLTIP)
+
+        commit_timer = QtCore.QTimer(self)
+        commit_timer.setSingleShot(True)
+        commit_timer.setInterval(self.commit_delay)
+        commit_timer.timeout.connect(self._on_editing_finished)
+        self._commit_timer = commit_timer
 
         name_pattern = "^[{}]*$".format(PRODUCT_NAME_ALLOWED_SYMBOLS)
         self._name_pattern = name_pattern
@@ -531,6 +543,7 @@ class VariantInputWidget(PlaceholderLineEdit):
         self._is_valid = True
 
         self.textChanged.connect(self._on_text_change)
+        self.editingFinished.connect(self._on_editing_finished)
 
     def is_valid(self):
         """Is variant text valid."""
@@ -572,8 +585,17 @@ class VariantInputWidget(PlaceholderLineEdit):
 
         self._current_value = [self.text()]
         self._has_value_changed = self._current_value != self._origin_value
+        if self._has_value_changed:
+            self._commit_timer.start()
+        else:
+            self._commit_timer.stop()
 
         self.value_changed.emit()
+
+    def _on_editing_finished(self):
+        self._commit_timer.stop()
+        if self._has_value_changed:
+            self.value_committed.emit()
 
     def reset_to_origin(self):
         """Set origin value of selected instances."""
@@ -591,6 +613,7 @@ class VariantInputWidget(PlaceholderLineEdit):
         if variants is None:
             variants = []
 
+        self._commit_timer.stop()
         self._ignore_value_change = True
 
         self._has_value_changed = False
@@ -603,7 +626,10 @@ class VariantInputWidget(PlaceholderLineEdit):
             self.setText("")
 
         elif len(variants) == 1:
-            self.setText(self._current_value[0])
+            # Don't reset text if is same to keep cursor position, value
+            #   may be committed while user is still typing.
+            if self.text() != self._current_value[0]:
+                self.setText(self._current_value[0])
 
         else:
             multiselection_text = self._multiselection_text
@@ -615,27 +641,41 @@ class VariantInputWidget(PlaceholderLineEdit):
         self._ignore_value_change = False
 
 
+class ContextLabel(QtWidgets.QLabel):
+    """Label of folder or task, highlighted when not the current context."""
+
+    def set_overridden(self, overridden: bool, tooltip: str = "") -> None:
+        set_style_property(self, "overridden", "1" if overridden else "")
+        self.setToolTip(tooltip)
+
+
 class GlobalAttrsWidget(QtWidgets.QWidget):
-    """Global attributes to define context and product name of instances.
+    """Identity and context of selected instances.
 
-    product name is or may be affected on context. Gives abiity to modify
-    context and product name of instance. This change is not autopromoted but
-    must be submitted.
+    Shows product name of selected instances as a title and gives ability
+    to modify their variant, folder and task. Product name is or may be
+    affected by context. Changes are applied to instances automatically
+    once they are complete and valid:
+    - variant when editing is finished (Enter or focus out) or after
+        1 second since last change,
+    - folder when folder dialog is accepted,
+    - task when different task is selected.
 
-    Warning: Until artist hit `Submit` changes must not be propagated to
-    instance data.
+    Changes that would result in invalid context (e.g. folder without
+    the currently selected task) are kept pending until fixed. Pending
+    changes are discarded when selection of instances changes.
 
-    Global attributes contain these widgets:
-    Variant:           [  text input  ]
-    Folder:            [ folder dialog ]
-    Task:              [   combobox   ]
-    Product base type: [   immutable  ]
-    product name:      [   immutable  ]
-                          [Submit] [Cancel]
-
+    ┌─────────────────────────────────────────────────┐
+    │ <icon> Product name  [base type]                 │
+    │ ─────────────────────────────────────────────── │
+    │ ┌───────────┐ Variant   [ input               ] │
+    │ │ Thumbnail │ Folder    [ folder dialog       ] │
+    │ └───────────┘ Task      [ combobox            ] │
+    └─────────────────────────────────────────────────┘
     """
-    multiselection_text = "< Multiselection >"
+    multiselection_text = "Multiple values"
     unknown_value = "N/A"
+    icon_size = 20
 
     def __init__(
         self, controller: AbstractPublisherFrontend, parent: QtWidgets.QWidget
@@ -645,12 +685,39 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
         self._controller: AbstractPublisherFrontend = controller
         self._current_instances_by_id: dict[str, "InstanceItem"] = {}
         self._invalid_task_item_ids: set[str] = set()
+        self._ignore_task_change: bool = False
+        self._context_selected: bool = False
+        self._convertors_selected: bool = False
 
-        variant_input = VariantInputWidget(self)
-        folder_value_widget = FoldersFields(controller, self)
-        task_value_widget = TasksCombobox(controller, self)
-        product_base_type_value_widget = MultipleItemWidget(self)
-        product_value_widget = MultipleItemWidget(self)
+        title_widget = QtWidgets.QWidget(self)
+        icon_label = QtWidgets.QLabel(title_widget)
+        icon_label.setFixedSize(self.icon_size, self.icon_size)
+        title_label = AYLabel(
+            parent=title_widget,
+            bold=True,
+            rel_text_size=3,
+            elide_mode=QtCore.Qt.ElideRight,
+        )
+        type_label = AYLabel(
+            parent=title_widget,
+            variant=AYLabel.Variants.Entity_Label,
+            rel_text_size=-1,
+        )
+
+        title_layout = QtWidgets.QHBoxLayout(title_widget)
+        title_layout.setContentsMargins(0, 0, 0, 0)
+        title_layout.setSpacing(8)
+        title_layout.addWidget(icon_label, 0)
+        title_layout.addWidget(title_label, 0)
+        title_layout.addWidget(type_label, 0)
+        title_layout.addStretch(1)
+
+        hint_label = AYLabel(parent=self, dim=True)
+
+        fields_widget = QtWidgets.QWidget(self)
+        variant_input = VariantInputWidget(fields_widget)
+        folder_value_widget = FoldersFields(controller, fields_widget)
+        task_value_widget = TasksCombobox(controller, fields_widget)
 
         variant_input.set_multiselection_text(self.multiselection_text)
         folder_value_widget.set_multiselection_text(self.multiselection_text)
@@ -659,55 +726,71 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
         variant_input.set_value()
         folder_value_widget.set_selected_items()
         task_value_widget.set_selected_items()
-        product_base_type_value_widget.set_value()
-        product_value_widget.set_value()
 
-        submit_btn = QtWidgets.QPushButton("Confirm", self)
-        cancel_btn = QtWidgets.QPushButton("Cancel", self)
-        submit_btn.setEnabled(False)
-        cancel_btn.setEnabled(False)
+        separator_widget = QtWidgets.QWidget(self)
+        separator_widget.setObjectName("Separator")
+        separator_widget.setFixedHeight(1)
 
-        btns_layout = QtWidgets.QHBoxLayout()
-        btns_layout.setContentsMargins(0, 0, 0, 0)
-        btns_layout.addStretch(1)
-        btns_layout.setSpacing(5)
-        btns_layout.addWidget(submit_btn)
-        btns_layout.addWidget(cancel_btn)
+        fields_layout = QtWidgets.QGridLayout(fields_widget)
+        fields_layout.setContentsMargins(0, 0, 0, 0)
+        fields_layout.setHorizontalSpacing(12)
+        fields_layout.setVerticalSpacing(6)
+        folder_label = ContextLabel("Folder", fields_widget)
+        task_label = ContextLabel("Task", fields_widget)
+        for row, (field_label, widget) in enumerate((
+            (QtWidgets.QLabel("Variant", fields_widget), variant_input),
+            (folder_label, folder_value_widget),
+            (task_label, task_value_widget),
+        )):
+            set_style_property(field_label, "dim", "1")
+            fields_layout.addWidget(field_label, row, 0)
+            fields_layout.addWidget(widget, row, 1)
+        fields_layout.setColumnStretch(1, 1)
 
-        main_layout = QtWidgets.QFormLayout(self)
-        main_layout.setHorizontalSpacing(INPUTS_LAYOUT_HSPACING)
-        main_layout.setVerticalSpacing(INPUTS_LAYOUT_VSPACING)
-        main_layout.addRow("Variant", variant_input)
-        main_layout.addRow("Folder", folder_value_widget)
-        main_layout.addRow("Task", task_value_widget)
-        main_layout.addRow(
-            "Product base type",
-            product_base_type_value_widget
-        )
-        main_layout.addRow("Product name", product_value_widget)
-        main_layout.addRow(btns_layout)
+        # Thumbnail is as high as the fields next to it
+        body_layout = QtWidgets.QHBoxLayout()
+        body_layout.setContentsMargins(0, 0, 0, 0)
+        body_layout.setSpacing(16)
+        body_layout.addWidget(fields_widget, 1)
 
-        variant_input.value_changed.connect(self._on_variant_change)
+        main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(8)
+        main_layout.addWidget(title_widget, 0)
+        main_layout.addWidget(hint_label, 0)
+        main_layout.addWidget(separator_widget, 0)
+        main_layout.addLayout(body_layout, 0)
+        main_layout.addStretch(1)
+
+        variant_input.value_committed.connect(self._on_variant_commit)
         folder_value_widget.value_changed.connect(self._on_folder_change)
         task_value_widget.value_changed.connect(self._on_task_change)
-        submit_btn.clicked.connect(self._on_submit)
-        cancel_btn.clicked.connect(self._on_cancel)
 
         controller.register_event_callback(
             "create.context.value.changed",
             self._on_instance_value_change
         )
 
+        self._body_layout = body_layout
+        self._icon_label = icon_label
+        self._title_label = title_label
+        self._type_label = type_label
+        self._hint_label = hint_label
+        self._separator_widget = separator_widget
+        self._fields_widget = fields_widget
+
         self.variant_input = variant_input
+        self._folder_label = folder_label
+        self._task_label = task_label
         self.folder_value_widget = folder_value_widget
         self.task_value_widget = task_value_widget
-        self._product_base_type_value_widget = product_base_type_value_widget
-        self.product_value_widget = product_value_widget
-        self.submit_btn = submit_btn
-        self.cancel_btn = cancel_btn
 
-    def _on_submit(self):
-        """Commit changes for selected instances."""
+    def set_thumbnail_widget(self, widget: QtWidgets.QWidget) -> None:
+        """Show thumbnail widget on the left side of the fields."""
+        self._body_layout.insertWidget(0, widget, 0, QtCore.Qt.AlignLeft)
+
+    def _apply_changes(self):
+        """Apply changes to selected instances."""
 
         variant_value = None
         folder_path = None
@@ -780,10 +863,7 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
         if invalid_tasks:
             self.task_value_widget.set_invalid_empty_task()
 
-        self.product_value_widget.set_value(product_names)
-
-        self._set_btns_enabled(False)
-        self._set_btns_visible(invalid_tasks)
+        self._update_title(product_names)
 
         if variant_value is not None:
             self.variant_input.confirm_value()
@@ -796,62 +876,70 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
 
         self._controller.set_instances_context_info(changes_by_id)
         self._refresh_items()
+        self._update_context_labels()
 
-    def _on_cancel(self):
-        """Cancel changes and set back to their irigin value."""
-
-        self.variant_input.reset_to_origin()
-        self.folder_value_widget.reset_to_origin()
-        self.task_value_widget.reset_to_origin()
-        self._set_btns_enabled(False)
-
-    def _on_value_change(self):
-        any_invalid = (
-            not self.variant_input.is_valid()
-            or not self.folder_value_widget.is_valid()
-            or not self.task_value_widget.is_valid()
-        )
-        any_changed = (
+    def _has_pending_changes(self) -> bool:
+        return (
             self.variant_input.has_value_changed()
             or self.folder_value_widget.has_value_changed()
             or self.task_value_widget.has_value_changed()
         )
-        self._set_btns_visible(any_changed or any_invalid)
-        self.cancel_btn.setEnabled(any_changed)
-        self.submit_btn.setEnabled(not any_invalid)
 
-    def _on_variant_change(self):
-        self._on_value_change()
+    def _is_valid(self) -> bool:
+        return (
+            self.variant_input.is_valid()
+            and self.folder_value_widget.is_valid()
+            and self.task_value_widget.is_valid()
+        )
+
+    def _try_apply_changes(self):
+        """Apply pending changes if all values are valid.
+
+        Invalid changes are kept pending so user can fix them.
+        """
+        if self._has_pending_changes() and self._is_valid():
+            self._apply_changes()
+
+    def _on_variant_commit(self):
+        self._try_apply_changes()
 
     def _on_folder_change(self):
         folder_paths = self.folder_value_widget.get_selected_items()
-        self.task_value_widget.set_folder_paths(folder_paths)
-        self._on_value_change()
+        # Updating tasks may trigger task change before task widget
+        #   validation is finished, apply changes after it.
+        self._ignore_task_change = True
+        try:
+            self.task_value_widget.set_folder_paths(folder_paths)
+        finally:
+            self._ignore_task_change = False
+        self._try_apply_changes()
 
     def _on_task_change(self):
-        self._on_value_change()
+        if self._ignore_task_change:
+            return
+        self._try_apply_changes()
 
-    def _set_btns_visible(self, visible):
-        self.cancel_btn.setVisible(visible)
-        self.submit_btn.setVisible(visible)
-
-    def _set_btns_enabled(self, enabled):
-        self.cancel_btn.setEnabled(enabled)
-        self.submit_btn.setEnabled(enabled)
-
-    def set_current_instances(self, instances):
+    def set_current_instances(
+        self,
+        instances,
+        context_selected: bool = False,
+        convertors_selected: bool = False,
+    ):
         """Set currently selected instances.
 
         Args:
             instances (List[InstanceItem]): List of selected instances.
                 Empty instances tells that nothing or context is selected.
-        """
-        self._set_btns_visible(False)
+            context_selected (bool): Publish context is selected.
+            convertors_selected (bool): Legacy convertor items are selected.
 
+        """
         self._current_instances_by_id = {
             instance.id: instance
             for instance in instances
         }
+        self._context_selected = context_selected
+        self._convertors_selected = convertors_selected
         self._invalid_task_item_ids = set()
         self._refresh_content()
 
@@ -864,7 +952,6 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
     def _refresh_content(self):
         folder_paths = set()
         variants = set()
-        product_base_types = set()
         product_names = set()
 
         editable = True
@@ -887,9 +974,6 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
                 editable = False
 
             variants.add(item.variant or self.unknown_value)
-            product_base_types.add(
-                item.product_base_type or self.unknown_value
-            )
             folder_path = item.folder_path or self.unknown_value
             task_name = item.task_name or ""
             folder_paths.add(folder_path)
@@ -907,8 +991,7 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
         self.folder_value_widget.set_selected_items(folder_paths)
         # Set context of task widget
         self.task_value_widget.set_selected_items(folder_task_combinations)
-        self._product_base_type_value_widget.set_value(product_base_types)
-        self.product_value_widget.set_value(product_names)
+        self._update_title(product_names)
 
         self.variant_input.setEnabled(editable)
         self.folder_value_widget.setEnabled(context_editable)
@@ -929,6 +1012,123 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
 
         self.folder_value_widget.setToolTip(folder_tooltip)
         self.task_value_widget.setToolTip(task_tooltip)
+        self._update_context_labels()
+
+    def _update_context_labels(self) -> None:
+        """Highlight folder and task that differ from the current context.
+
+        Only hosts with a current context have something to compare to,
+        e.g. Tray Publisher has no current folder.
+        """
+        items = self._current_instances_by_id.values()
+        current_folder_path = None
+        if items:
+            current_folder_path = self._controller.get_current_folder_path()
+
+        folder_overridden = task_overridden = False
+        folder_tooltip = task_tooltip = ""
+        if current_folder_path:
+            current_task_name = self._controller.get_current_task_name() or ""
+            folder_overridden = any(
+                item.folder_path != current_folder_path for item in items
+            )
+            task_overridden = any(
+                (item.task_name or "") != current_task_name for item in items
+            )
+            if folder_overridden:
+                folder_tooltip = (
+                    f"Differs from the current folder: {current_folder_path}"
+                )
+            if task_overridden:
+                task_tooltip = (
+                    "Differs from the current task:"
+                    f" {current_task_name or '< none >'}"
+                )
+
+        self._folder_label.set_overridden(folder_overridden, folder_tooltip)
+        self._task_label.set_overridden(task_overridden, task_tooltip)
+
+    def _update_title(self, product_names: set[str]) -> None:
+        items = list(self._current_instances_by_id.values())
+        count = len(items)
+        hint = ""
+        type_text = ""
+        tooltip = ""
+        icon_pix = None
+        if count == 0:
+            if self._context_selected:
+                title = "Context"
+                hint = "Options that apply to the whole publish."
+                icon_pix = self._get_symbol_pixmap("description")
+            elif self._convertors_selected:
+                title = "Outdated products"
+                icon_pix = self._get_symbol_pixmap("update")
+            else:
+                title = "No product selected"
+                hint = "Select a product to see its publish options."
+
+        else:
+            sorted_names = sorted(product_names)
+            if count == 1 and sorted_names:
+                title = sorted_names[0]
+            else:
+                title = f"{count} products"
+                tooltip = "\n".join(sorted_names)
+            if self._context_selected:
+                product_label = "product" if count == 1 else "products"
+                title = f"Context and {count} {product_label}"
+
+            base_types = sorted({
+                item.product_base_type or self.unknown_value
+                for item in items
+            })
+            if len(base_types) > 3:
+                type_text = f"{len(base_types)} types"
+            else:
+                type_text = ", ".join(base_types)
+
+            identifiers = {item.creator_identifier for item in items}
+            if len(identifiers) == 1:
+                icon_def = self._controller.get_creator_icon(
+                    next(iter(identifiers))
+                )
+                icon_pix = get_creator_qt_icon(icon_def).pixmap(
+                    self.icon_size * 2, self.icon_size * 2
+                )
+            else:
+                icon_pix = self._get_symbol_pixmap("stacks")
+
+        self._title_label.setText(title)
+        self._title_label.setToolTip(tooltip)
+        self._type_label.setText(type_text)
+        self._type_label.setVisible(bool(type_text))
+        self._hint_label.setText(hint)
+        self._hint_label.setVisible(bool(hint))
+        self._separator_widget.setVisible(count > 0)
+        self._fields_widget.setVisible(count > 0)
+
+        if icon_pix is None or icon_pix.isNull():
+            self._icon_label.setVisible(False)
+            return
+        ratio = self.devicePixelRatioF()
+        size = int(self.icon_size * ratio)
+        icon_pix = icon_pix.scaled(
+            size,
+            size,
+            QtCore.Qt.KeepAspectRatio,
+            QtCore.Qt.SmoothTransformation,
+        )
+        icon_pix.setDevicePixelRatio(ratio)
+        self._icon_label.setPixmap(icon_pix)
+        self._icon_label.setVisible(True)
+
+    def _get_symbol_pixmap(self, icon_name: str) -> QtGui.QPixmap:
+        color = get_ayon_style().model.palette()[
+            "--md-sys-color-on-surface-variant-dark"
+        ]
+        return get_icon(icon_name, color=color).pixmap(
+            self.icon_size * 2, self.icon_size * 2
+        )
 
     def _on_instance_value_change(self, event):
         if not self._current_instances_by_id:

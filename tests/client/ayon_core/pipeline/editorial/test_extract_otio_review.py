@@ -450,3 +450,48 @@ def test_img_sequence_hiero_float32_rate_keeps_last_frame():
     ]
 
     assert calls == expected
+
+
+def test_png_sequence_to_png_is_reencoded():
+    """
+    PNG sequence review source to the default PNG output: the frames are
+    scaled, which can't be combined with stream copy.
+    available_files = 1001-1100
+    source_range = 1011-1060 25fps
+    """
+    reference = otio.schema.ImageSequenceReference(
+        target_url_base="C:/png_seq/",
+        name_prefix="output.",
+        name_suffix=".png",
+        start_frame=1001,
+        frame_zero_padding=4,
+        rate=25.0,
+        available_range=otio.opentime.TimeRange(
+            otio.opentime.RationalTime(1001, 25.0),
+            otio.opentime.RationalTime(100, 25.0),
+        ),
+    )
+    clip = otio.schema.Clip(
+        name="output",
+        media_reference=reference,
+        source_range=otio.opentime.TimeRange(
+            otio.opentime.RationalTime(1011, 25.0),
+            otio.opentime.RationalTime(50, 25.0),
+        ),
+    )
+    calls = run_process(None, instance_data={
+        "otioReviewClips": [clip],
+        "handleStart": 10,
+        "handleEnd": 10,
+        "workfileFrameStart": 1001,
+    })
+
+    expected = [
+        "/path/to/ffmpeg -start_number 1001 -framerate 25.0 -i "
+        "C:/png_seq/output.%04d.png "
+        "-vf scale=1280:720:flags=lanczos -compression_level 5 "
+        "-frames:v 70 -start_number 991 -pix_fmt rgba "
+        "C:/result/output.%04d.png"
+    ]
+
+    assert calls == expected

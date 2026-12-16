@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+import time
 import traceback
 import typing
 from typing import Any, Iterable
@@ -11,6 +13,7 @@ from ayon_core.pipeline.publish.logic import (
     PublishLogic,
     PublishFailReason,
 )
+from ayon_core.pipeline.publish.report import CONTEXT_ID
 from ayon_core.tools.publisher.abstract import (
     UIFailInfo,
     UIPublishErrorReport,
@@ -99,7 +102,14 @@ class PublishModel:
             return
 
         self._debugger.resume(debug_step_type)
-        self._emit_event("publish.process.started")
+        self._emit_event(
+            "publish.process.started",
+            {
+                "stop_after_validation": (
+                    self._logic.get_stop_after_validation()
+                )
+            },
+        )
         self._publish_iter = self._logic.publish_iter()
         if wait:
             for task in self._publish_iter:
@@ -197,6 +207,20 @@ class PublishModel:
     def get_publish_report(self) -> PublishReport:
         return self._logic.get_publish_report()
 
+    def get_publish_instance_icons(
+        self
+    ) -> dict[str, str | dict[str, Any] | None]:
+        context = self._logic.get_pyblish_context()
+        icons = {CONTEXT_ID: context.data.get("icon")}
+        for instance in context:
+            icons[instance.id] = (
+                instance.data.get("icon")
+                or self._controller.get_creator_icon(
+                    instance.data.get("creator_identifier")
+                )
+            )
+        return icons
+
     def get_publish_report_data(self) -> dict[str, Any]:
         return self._logic.get_publish_report_data()
 
@@ -211,7 +235,17 @@ class PublishModel:
         error_info = self._logic.get_error_info()
         if error_info is None:
             return None
-        return UIFailInfo.from_exception(error_info.exception)
+        plugin = self._logic.get_publish_plugin_by_id(error_info.plugin_id)
+        plugin_label = None
+        if plugin is not None:
+            plugin_label = getattr(plugin, "label", None) or plugin.__name__
+        return UIFailInfo.from_exception(
+            error_info.exception,
+            plugin_id=error_info.plugin_id,
+            plugin_label=plugin_label,
+            instance_id=error_info.instance_id,
+            instance_label=error_info.instance_label,
+        )
 
     def store_publish_report(self, filepath: str) -> None:
         self._logic.store_publish_report(filepath)
@@ -220,12 +254,14 @@ class PublishModel:
         self._logic.set_comment(comment)
 
     def run_action(self, plugin_id: str, action_id: str):
+        start = time.perf_counter()
         result: PublishActionResult = self._logic.run_action(
             plugin_id, action_id
         )
+        duration = time.perf_counter() - start
+        action = result.action
         if result.success is False:
             exception = result.exception
-            action = result.action
             self._emit_event(
                 "publish.action.failed",
                 {
@@ -243,6 +279,27 @@ class PublishModel:
                 }
             )
 
+        self._emit_event(
+            "publish.action.finished",
+            {
+                "plugin_id": plugin_id,
+                "action_id": action_id,
+                "label": action.label or action.__name__,
+                "success": result.success,
+                "duration": duration,
+                "logs": [
+                    {
+                        "levelno": (
+                            logging.ERROR
+                            if log.type == "error"
+                            else log.levelno
+                        ),
+                        "message": log.message,
+                    }
+                    for log in result.logs
+                ],
+            }
+        )
         self._controller.emit_card_message("Action finished.")
 
     def get_debug_state(self) -> PublishDebugState:
