@@ -308,7 +308,7 @@ class LoaderActionsModel:
 
         with self._lock:
             version_contexts, _ = self._contexts_for_versions(
-                project_name, {version_id}
+                project_name, [version_id]
             )
             context = version_contexts.get(version_id)
             if context is None:
@@ -321,7 +321,7 @@ class LoaderActionsModel:
             task_name = task_type = None
             task_id = context["version"].get("taskId")
             if task_id:
-                for task_entity in self._get_tasks(project_name, {task_id}):
+                for task_entity in self._get_tasks(project_name, [task_id]):
                     task_name = task_entity["name"]
                     task_type = task_entity["taskType"]
 
@@ -359,7 +359,7 @@ class LoaderActionsModel:
             #   how the user groups loaders in the context menu
             action_items = self._get_action_items(
                 project_name,
-                {version_id},
+                [version_id],
                 "version",
                 LoadersGrouping.GROUPED,
             )
@@ -422,7 +422,7 @@ class LoaderActionsModel:
             self.trigger_action_item(
                 identifier=action_item.identifier,
                 project_name=project_name,
-                selected_ids={version_id},
+                selected_ids=[version_id],
                 selected_entity_type="version",
                 data=action_item.data,
                 options={},
@@ -942,7 +942,7 @@ class LoaderActionsModel:
         )
 
     def _get_tasks(
-        self, project_name: str, task_ids: set[str]
+        self, project_name: str, task_ids: Collection[str]
     ) -> list[dict[str, Any]]:
         """Get tasks by ids."""
         return self._get_entities(

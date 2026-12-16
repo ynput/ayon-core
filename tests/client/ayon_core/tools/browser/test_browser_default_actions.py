@@ -163,7 +163,7 @@ def model(monkeypatch: pytest.MonkeyPatch) -> LoaderActionsModel:
 
     def _get_action_items(
         project_name: str,
-        entity_ids: set[str],
+        entity_ids: list[str],
         entity_type: str,
         loaders_grouping: LoadersGrouping,
     ) -> list[ActionItem]:
@@ -311,7 +311,7 @@ def test_trigger_default_action_emits_event_and_triggers(
     )]
     assert len(triggered) == 1
     assert triggered[0]["identifier"] == "core.open-file"
-    assert triggered[0]["selected_ids"] == {"v1"}
+    assert triggered[0]["selected_ids"] == ["v1"]
     assert triggered[0]["selected_entity_type"] == "version"
     assert triggered[0]["alternative_identifier"] is None
 
