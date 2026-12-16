@@ -21,6 +21,7 @@ from ayon_core.tools.common_models import (
 from .abstract import (
     AbstractBrowserController,
     ActionItem,
+    DefaultActionTrigger,
     LoadersGrouping,
     ProductGroupsInfo,
 )
@@ -219,7 +220,7 @@ class BrowserController(AbstractBrowserController):
     def get_action_items(
         self,
         project_name: str,
-        entity_ids: set[str],
+        entity_ids: list[str],
         entity_type: str,
         loaders_grouping: LoadersGrouping,
     ) -> list[ActionItem]:
@@ -237,11 +238,21 @@ class BrowserController(AbstractBrowserController):
             project_name, version_ids
         )
 
+    def trigger_default_action(
+        self,
+        project_name: str,
+        version_id: str,
+        trigger: DefaultActionTrigger,
+    ) -> bool:
+        return self._loader_actions_model.trigger_default_action(
+            project_name, version_id, trigger
+        )
+
     def trigger_action_item(
         self,
         identifier: str,
         project_name: str,
-        selected_ids: set[str],
+        selected_ids: list[str],
         selected_entity_type: str,
         data: dict[str, Any] | None,
         options: dict[str, Any],
@@ -288,6 +299,14 @@ class BrowserController(AbstractBrowserController):
             "folder_id": folder_id,
             "task_name": context.get("task_name"),
         }
+
+    def get_host_name(self) -> str:
+        if self._host is None:
+            return ""
+        return self._host.name
+
+    def get_project_settings(self, project_name: str) -> dict[str, Any]:
+        return self._settings_model.get_settings(project_name)
 
     def is_standard_projects_filter_enabled(self):
         return self._host is not None

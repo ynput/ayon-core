@@ -7,6 +7,7 @@ from ayon_core.pipeline.actions import WorkfileAreaType
 from ayon_core.pipeline.actions.workfile import (
     SAVE_AS_FORM_KEY,
     SAVE_CHANGES_FORM_KEY,
+    TASK_IN_USE_FORM_KEY,
 )
 from ayon_core.tools.attribute_defs import AttributeDefinitionsDialog
 from ayon_core.tools.utils import (
@@ -32,7 +33,11 @@ from ayon_core.ui.components import (
 from .files_widget import FilesWidget
 from .save_as_dialog import SaveAsDialog
 from .side_panel import SidePanelWidget
-from .utils import BaseOverlayFrame, save_changes_prompt
+from .utils import (
+    BaseOverlayFrame,
+    save_changes_prompt,
+    confirm_task_in_use,
+)
 
 WORKFILE_CSS_PATH = Path(__file__).parent / "workfiles_style.css"
 
@@ -257,7 +262,7 @@ class WorkfilesToolWindow(AYContainer):
         header_widget = QtWidgets.QWidget(col_widget)
 
         files_filter_input = AYLineEdit(
-            placeholder="Filter files..",
+            placeholder="Filter files...",
             variant=AYLineEdit.Variants.Search_Field,
             parent=header_widget,
         )
@@ -410,9 +415,8 @@ class WorkfilesToolWindow(AYContainer):
 
     def _on_save_as_finished(self, event):
         if event["failed"]:
-            self._overlay_messages_widget.add_message(
-                "Failed to save workfile",
-                "error",
+            self._show_failed_message(
+                "Failed to save workfile", event["error_message"]
             )
         else:
             self._overlay_messages_widget.add_message(
@@ -421,9 +425,8 @@ class WorkfilesToolWindow(AYContainer):
 
     def _on_copy_representation_finished(self, event):
         if event["failed"]:
-            self._overlay_messages_widget.add_message(
-                "Failed to copy published workfile",
-                "error",
+            self._show_failed_message(
+                "Failed to copy published workfile", event["error_message"]
             )
         else:
             self._overlay_messages_widget.add_message(
@@ -432,12 +435,17 @@ class WorkfilesToolWindow(AYContainer):
 
     def _on_open_finished(self, event):
         if event["failed"]:
-            self._overlay_messages_widget.add_message(
-                "Failed to open workfile",
-                "error",
+            self._show_failed_message(
+                "Failed to open workfile", event["error_message"]
             )
         else:
             self.close()
+
+    def _show_failed_message(self, title, error_message):
+        if not error_message:
+            self._overlay_messages_widget.add_message(title, "error")
+            return
+        QtWidgets.QMessageBox.warning(self, title, error_message)
 
     def _on_workfile_action_finished(self, event):
         if event["crashed"]:
@@ -457,8 +465,8 @@ class WorkfilesToolWindow(AYContainer):
                 result.message, message_type
             )
 
-        # Action continues when the form, Save As dialog or save changes
-        #   prompt is accepted
+        # Action continues when the form, Save As dialog, save changes
+        #   prompt or task in-use prompt is accepted
         form_values = None
         if result.form is not None:
             form_values = self._exec_action_form(
@@ -474,6 +482,12 @@ class WorkfilesToolWindow(AYContainer):
             save_changes = save_changes_prompt(self)
             if save_changes is not None:
                 form_values = {SAVE_CHANGES_FORM_KEY: save_changes}
+        elif result.show_task_in_use_form is not None:
+            task_in_use_form = result.show_task_in_use_form
+            if confirm_task_in_use(
+                self._controller, task_in_use_form.task_id, self
+            ):
+                form_values = {TASK_IN_USE_FORM_KEY: True}
         else:
             self._apply_action_result(result)
             return

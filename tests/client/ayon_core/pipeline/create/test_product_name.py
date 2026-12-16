@@ -2,15 +2,13 @@
 import pytest
 from unittest.mock import patch
 
+from ayon_core.lib.path_templates import TemplateUnsolved
 from ayon_core.pipeline.create.product_name import (
     get_product_name_template,
     get_product_name,
 )
 from ayon_core.pipeline.create.constants import DEFAULT_PRODUCT_TEMPLATE
-from ayon_core.pipeline.create.exceptions import (
-    TaskNotSetError,
-    TemplateFillError,
-)
+from ayon_core.pipeline.create.exceptions import TaskNotSetError
 
 
 class TestGetProductNameTemplate:
@@ -245,16 +243,9 @@ class TestGetProductName:
         assert result == "mdl_Main"
 
     @patch("ayon_core.pipeline.create.product_name.get_product_name_template")
-    @patch("ayon_core.pipeline.create.product_name.StringTemplate."
-           "format_strict_template")
-    @patch("ayon_core.pipeline.create.product_name.prepare_template_data")
-    def test_template_fill_error_translated(
-        self, mock_prepare, mock_format, mock_get_tmpl
-    ):
+    def test_template_unsolved(self, mock_get_tmpl):
         mock_get_tmpl.return_value = "{missing_key}_{variant}"
-        mock_prepare.return_value = {"variant": "Main"}
-        mock_format.side_effect = KeyError("missing_key")
-        with pytest.raises(TemplateFillError):
+        with pytest.raises(TemplateUnsolved, match="missing_key"):
             get_product_name(
                 project_name="proj",
                 task_name="modeling",
@@ -331,3 +322,55 @@ class TestGetProductName:
         )
         args, kwargs = mock_get_tmpl.call_args
         assert kwargs["product_type"] == "look"
+
+
+class TestGetProductNameEntityAttributes:
+    """Folder and task attributes can be used in product name templates."""
+
+    folder_entity = {
+        "name": "sh010",
+        "folderType": "Shot",
+        "attrib": {"code": "abc", "fps": 25.0},
+    }
+    task_entity = {
+        "name": "lighting",
+        "taskType": "Lighting",
+        "attrib": {"dept": "lgt"},
+    }
+
+    def _get_product_name(self, template, task_entity):
+        with patch(
+            "ayon_core.pipeline.create.product_name."
+            "get_product_name_template",
+            return_value=template,
+        ):
+            return get_product_name(
+                "proj",
+                self.folder_entity,
+                task_entity,
+                "render",
+                "render",
+                "maya",
+                "Main",
+            )
+
+    def test_folder_and_task_attributes(self):
+        result = self._get_product_name(
+            "{product[type]}{Folder[attrib][code]}_{task[attrib][dept]}"
+            "{Variant}",
+            self.task_entity,
+        )
+        assert result == "renderAbc_lgtMain"
+
+    def test_task_attribute_without_task_fails(self):
+        with pytest.raises(TaskNotSetError):
+            self._get_product_name(
+                "{product[type]}_{task[attrib][dept]}", None
+            )
+
+    def test_missing_attribute_fails(self):
+        with pytest.raises(TemplateUnsolved):
+            self._get_product_name(
+                "{product[type]}_{folder[attrib][missing]}",
+                self.task_entity,
+            )
