@@ -40,13 +40,6 @@ class ExtractReviewSlate(publish.Extractor):
 
         # get slates frame from upstream
         slates_data = inst_data.get("slateFrames")
-        slate_frame = inst_data.get("slateFrame")
-        if not slates_data and slate_frame is not None:
-            # make it backward compatible and open for slates generator
-            # premium plugin
-            slates_data = {
-                "*": slate_frame
-            }
         if not slates_data:
             return
 
@@ -577,6 +570,7 @@ class ExtractReviewSlate(publish.Extractor):
 
     def _get_format_codec_args(self, repre):
         """Detect possible codec arguments from representation."""
+        format_args = []
         codec_args = []
 
         # Get one filename of representation files
@@ -595,7 +589,7 @@ class ExtractReviewSlate(publish.Extractor):
                 "Could not get codec data from input.",
                 exc_info=True
             )
-            return codec_args
+            return format_args, codec_args
 
         source_ffmpeg_cmd = repre.get("ffmpeg_cmd")
         format_args = get_ffmpeg_format_args(ffprobe_data, source_ffmpeg_cmd)

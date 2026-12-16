@@ -73,10 +73,11 @@ class CollectInstanceEntities(pyblish.api.ContextPlugin):
             instance_folder_path = instance.data.get("folderPath")
 
             # There is possibility that folderEntity on instance is set
-            if instance_folder_entity:
-                instance_folder_path = instance_folder_entity["path"]
-                if instance_folder_path == instance_folder_path:
-                    continue
+            if (
+                instance_folder_entity
+                and instance_folder_entity["path"] == instance_folder_path
+            ):
+                continue
 
             if not instance_folder_path:
                 continue

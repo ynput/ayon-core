@@ -57,6 +57,8 @@ def get_workfiles_info(
 
     """
     if anatomy is None:
+        from ayon_core.pipeline import Anatomy
+
         anatomy = Anatomy(project_name)
 
     if workfile_entities is None:
@@ -570,16 +572,17 @@ def save_next_version(
     #   uses directory instead of a file.
     # 1. Use the current file extension.
     # 2. Use the last known workfile extension.
-    # 3. Use the first extensions from 'get_workfile_extensions'.
+    # 3. Use the first extensions from 'get_workfile_save_extensions'.
+    # Extensions 1. and 2. are used only if they are save extensions.
     ext = None
-    workfile_extensions = host.get_workfile_extensions()
-    if workfile_extensions:
+    save_extensions = host.get_workfile_save_extensions()
+    if save_extensions:
         if current_path:
             ext = os.path.splitext(current_path)[1]
         elif last_workfile is not None:
             ext = os.path.splitext(last_workfile.filepath)[1]
-        else:
-            ext = next(iter(workfile_extensions))
+        if ext not in save_extensions:
+            ext = next(iter(save_extensions))
         ext = ext.lstrip(".")
 
     if ext:
@@ -771,8 +774,9 @@ def find_workfile_rootless_path(
         root_key, root_value = next(iter(used_root.items()))
         if platform.system().lower() == "windows":
             root_value = root_value.replace("\\", "/")
+        root_value = root_value.rstrip("/")
 
-    if root_value and rootless_path.startswith(root_value):
+    if root_value and rootless_path.startswith(f"{root_value}/"):
         rootless_path = rootless_path[len(root_value):].lstrip("/")
         rootless_path = f"{{root[{root_key}]}}/{rootless_path}"
     else:

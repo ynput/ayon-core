@@ -20,6 +20,8 @@ if typing.TYPE_CHECKING:
         TaskSortMode,
         FolderItem,
         TaskItem,
+        PublishedVersionItem,
+        ProductTypeIconMapping,
     )
 
 
@@ -202,6 +204,18 @@ class AbstractWorkfilesCommon(ABC):
         pass
 
     @abstractmethod
+    def get_workfile_save_extensions(self) -> list[str]:
+        """Get extensions the workfile can be saved as.
+
+        Defined by host implementation.
+
+        Returns:
+            list[str]: List of extensions.
+
+        """
+        pass
+
+    @abstractmethod
     def is_save_enabled(self) -> bool:
         """Is workfile save enabled.
 
@@ -364,6 +378,21 @@ class AbstractWorkfilesBackend(AbstractWorkfilesCommon):
 
         Returns:
             dict[str, Any] | None: Project entity if is found.
+
+        """
+        pass
+
+    @abstractmethod
+    def get_product_type_icons_mapping(
+        self, project_name: str | None
+    ) -> ProductTypeIconMapping:
+        """Product type icons mapping.
+
+        Args:
+            project_name (str | None): Project name.
+
+        Returns:
+            ProductTypeIconMapping: Product type icons mapping.
 
         """
         pass
@@ -558,8 +587,14 @@ class AbstractWorkfilesFrontend(AbstractWorkfilesCommon):
         """
 
     @abstractmethod
-    def get_user_items_by_name(self) -> dict[str, UserItem]:
+    def get_user_items_by_name(
+        self, project_name: str | None = None
+    ) -> dict[str, UserItem]:
         """Get user items available on AYON server.
+
+        Args:
+            project_name (str | None): Project name, current project
+                is used if not passed.
 
         Returns:
             dict[str, UserItem]: User items by username.
@@ -974,6 +1009,27 @@ class AbstractWorkfilesFrontend(AbstractWorkfilesCommon):
         pass
 
     @abstractmethod
+    def get_published_version_items(
+        self, folder_id: str, rootless_paths: list[str]
+    ) -> dict[str, list[PublishedVersionItem]]:
+        """Versions published from workfiles of the current project.
+
+        Versions are cached per folder until the tool is refreshed with
+        'force'. Versions that are not cached are queried from the
+        server, the method should not be called from the main thread.
+
+        Args:
+            folder_id (str): Id of folder the workfiles belong to.
+            rootless_paths (list[str]): Rootless paths of workfiles.
+
+        Returns:
+            dict[str, list[PublishedVersionItem]]: Published versions by
+                rootless path of the workfile.
+
+        """
+        pass
+
+    @abstractmethod
     def get_workarea_save_as_data(
         self, folder_id: str, task_id: str
     ) -> dict[str, Any]:
@@ -1142,7 +1198,8 @@ class AbstractWorkfilesFrontend(AbstractWorkfilesCommon):
         """Action to copy published workfile representation to workarea.
 
         Triggers 'copy_representation.started' event on start and
-        'copy_representation.finished' event with '{"failed": bool}'.
+        'copy_representation.finished' event with '{"failed": bool,
+            "error_message": Optional[str]}'.
 
         Args:
             representation_id (str): Representation id.

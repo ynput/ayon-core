@@ -16,7 +16,6 @@ def example():
         "project": {
             "name": "Testing project"
         },
-        "intent": "WIP",
         "version_name": "seq01_sh0100_compositing_v01",
         "date": "2019-08-09",
         "shot_type": "2d comp",
@@ -151,20 +150,6 @@ def example():
                             },
                             "table-item-field[0:1]": {
                                 "width": 580
-                            }
-                        }
-                    }, {
-                        "type": "table",
-                        "values": [
-                            ["Submitting For:", "{intent}"]
-                        ],
-                        "style": {
-                            "table-item-field[0:0]": {
-                                "width": 160
-                            },
-                            "table-item-field[0:1]": {
-                                "width": 218,
-                                "alignment-horizontal": "right"
                             }
                         }
                     }]

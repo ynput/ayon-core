@@ -15,6 +15,7 @@ from ayon_core.lib import get_launcher_local_dir
 from ayon_core.pipeline.publish import PublishReport
 from ayon_core.resources import get_ayon_icon_filepath
 from ayon_core.tools import resources
+from ayon_core.tools.publisher.constants import PUBLISHER_STYLE_PATH
 from ayon_core.tools.utils import (
     IconButton,
     paint_image_with_color
@@ -688,6 +689,7 @@ class LoadedFilesWidget(QtWidgets.QWidget):
         view = LoadedFilesView(self)
 
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(view, 1)
 
@@ -755,6 +757,8 @@ class PublishReportViewerWindow(QtWidgets.QWidget):
         body.setStretchFactor(1, 65)
 
         layout = QtWidgets.QHBoxLayout(self)
+        layout.setContentsMargins(11, 11, 11, 11)
+        layout.setSpacing(6)
         layout.addWidget(body, 1)
 
         loaded_files_widget.report_changed.connect(self._on_report_change)
@@ -763,7 +767,7 @@ class PublishReportViewerWindow(QtWidgets.QWidget):
         self._main_widget = main_widget
 
         self.resize(self.default_width, self.default_height)
-        self.setStyleSheet(style.load_stylesheet())
+        self.setStyleSheet(style.load_tool_stylesheet(PUBLISHER_STYLE_PATH))
 
     def refresh(self):
         self._loaded_files_widget.refresh()

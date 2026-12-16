@@ -12,7 +12,6 @@ from qtpy import QtWidgets, QtGui, QtCore
 
 from ayon_core.lib.events import QueuedEventSystem
 from ayon_core.lib.icon_definitions import (
-    AwesomeFontIcon,
     MaterialSymbolsIcon,
 )
 from ayon_core.style import get_default_entity_icon_color
@@ -333,8 +332,8 @@ class FoldersQtModel(QtGui.QStandardItemModel):
     def _get_default_folder_icon(cls):
         if cls._default_folder_icon is None:
             cls._default_folder_icon = get_qt_icon(
-                AwesomeFontIcon(
-                    "fa.folder",
+                MaterialSymbolsIcon(
+                    "folder",
                     color=get_default_entity_icon_color(),
                 )
             )
@@ -887,6 +886,7 @@ class FoldersWidget(QtWidgets.QWidget):
         parent (QtWidgets.QWidget): The parent widget.
         handle_expected_selection (bool): If True, the widget will handle
             the expected selection. Defaults to False.
+        view_variant (QTreeViewVariants): Style variant of folders view.
     """
 
     double_clicked = QtCore.Signal(QtGui.QMouseEvent)
@@ -898,10 +898,11 @@ class FoldersWidget(QtWidgets.QWidget):
         controller,
         parent,
         handle_expected_selection=False,
+        view_variant=QTreeViewVariants.Default,
     ):
         super().__init__(parent)
 
-        folders_view = AYTreeView(self)
+        folders_view = AYTreeView(self, variant=view_variant)
         folders_view.setSelectionMode(AYTreeView.SelectionMode.SingleSelection)
 
         folders_model = FoldersQtModel(controller)
@@ -919,7 +920,8 @@ class FoldersWidget(QtWidgets.QWidget):
         header.setSectionResizeMode(
             1, QtWidgets.QHeaderView.ResizeMode.Fixed
         )
-        header.resizeSection(1, 30)
+        header.setMinimumSectionSize(28)
+        header.resizeSection(1, 28)
         folders_view.setColumnHidden(1, True)
         folders_view.setItemDelegateForColumn(
             1,
@@ -944,6 +946,7 @@ class FoldersWidget(QtWidgets.QWidget):
         )
 
         main_layout = QtWidgets.QHBoxLayout(self)
+        main_layout.setSpacing(6)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.addWidget(folders_view, 1)
 
@@ -1096,6 +1099,23 @@ class FoldersWidget(QtWidgets.QWidget):
         if index.isValid():
             return index.data(QtCore.Qt.DisplayRole)
         return None
+
+    def get_folder_id_by_path(self, folder_path: str | None) -> str | None:
+        """Folder id of a folder path from loaded folders.
+
+        Does not query the server. Folders are available once the widget
+        is not refreshing ('is_refreshing' or 'refreshed' signal).
+
+        Args:
+            folder_path (str | None): Folder path.
+
+        Returns:
+            str | None: Folder id or None if folder is not loaded.
+
+        """
+        if not folder_path:
+            return None
+        return self._folders_model.get_item_id_by_path(folder_path)
 
     def set_selected_folder(self, folder_id):
         """Change selection.
@@ -1370,7 +1390,7 @@ class FoldersFiltersWidget(QtWidgets.QWidget):
         # TODO: fix the focus/unfoucs text color when click out of window
         # text changing to black which looking odd fix this at all AYLineEdit
         folders_filter_input = AYLineEdit(
-            placeholder="Folder name filter...",
+            placeholder="Filter folders...",
             variant=AYLineEdit.Variants.Search_Field,
             parent=self,
         )

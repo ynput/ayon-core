@@ -153,6 +153,7 @@ class CollapsibleWidget(QtWidgets.QWidget):
         label_widget = QtWidgets.QLabel(label, parent=top_part)
 
         top_part_layout = QtWidgets.QHBoxLayout(top_part)
+        top_part_layout.setSpacing(6)
         top_part_layout.setContentsMargins(0, 0, 0, 5)
         top_part_layout.addWidget(button_toggle)
         top_part_layout.addWidget(label_widget)
@@ -227,6 +228,8 @@ class InfoWidget(QtWidgets.QWidget):
         scroll_area.setWidgetResizable(True)
 
         main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.setContentsMargins(11, 11, 11, 11)
+        main_layout.setSpacing(6)
         main_layout.addWidget(scroll_area, 1)
         main_layout.addWidget(self._create_btns_section(), 0)
 
@@ -266,6 +269,7 @@ class InfoWidget(QtWidgets.QWidget):
     def _create_btns_section(self):
         btns_widget = QtWidgets.QWidget(self)
         btns_layout = QtWidgets.QHBoxLayout(btns_widget)
+        btns_layout.setSpacing(6)
         btns_layout.setContentsMargins(0, 0, 0, 0)
 
         copy_to_clipboard_btn = QtWidgets.QPushButton(
@@ -324,6 +328,7 @@ class InfoSubWidget(QtWidgets.QWidget):
         self.env_view = None
 
         main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.setSpacing(6)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setAlignment(QtCore.Qt.AlignTop)
         main_layout.addWidget(self._create_info_widget(), 0)
@@ -371,6 +376,9 @@ class InfoSubWidget(QtWidgets.QWidget):
 
         info_widget = QtWidgets.QWidget(self)
         info_layout = QtWidgets.QGridLayout(info_widget)
+        info_layout.setContentsMargins(9, 9, 9, 9)
+        info_layout.setHorizontalSpacing(6)
+        info_layout.setVerticalSpacing(6)
         # Add spacer to 3rd column
         info_layout.addWidget(QtWidgets.QWidget(info_widget), 0, 2)
         info_layout.setColumnStretch(2, 1)
@@ -447,6 +455,9 @@ class InfoSubWidget(QtWidgets.QWidget):
         # Create widgets
         info_widget = QtWidgets.QWidget(self)
         info_layout = QtWidgets.QGridLayout(info_widget)
+        info_layout.setContentsMargins(9, 9, 9, 9)
+        info_layout.setHorizontalSpacing(6)
+        info_layout.setVerticalSpacing(6)
         # Add spacer to 3rd column
         info_layout.addWidget(QtWidgets.QWidget(info_widget), 0, 2)
         info_layout.setColumnStretch(2, 1)
