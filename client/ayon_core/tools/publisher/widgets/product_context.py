@@ -816,7 +816,7 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
 
         product_names = set()
         invalid_tasks = False
-        template_error = None
+        template_errors = set()
         folder_paths = []
         changes_by_id = {}
         for item in self._current_instances_by_id.values():
@@ -859,7 +859,7 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
                 continue
 
             except TemplateFillError as exc:
-                template_error = str(exc)
+                template_errors.add(str(exc))
                 product_names.add(item.product_name)
                 continue
 
@@ -888,11 +888,12 @@ class GlobalAttrsWidget(QtWidgets.QWidget):
         self._refresh_items()
         self._update_context_labels()
 
-        if template_error:
+        if template_errors:
             self._refresh_content()
-            self._controller.emit_card_message(
-                template_error, CardMessageTypes.error
-            )
+            for template_error in sorted(template_errors):
+                self._controller.emit_card_message(
+                    template_error, CardMessageTypes.error
+                )
 
     def _has_pending_changes(self) -> bool:
         return (

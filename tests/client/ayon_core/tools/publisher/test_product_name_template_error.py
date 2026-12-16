@@ -60,10 +60,10 @@ def test_create_widget_shows_template_error(qtbot):
     assert widget._create_btn.isEnabled()
 
 
-def test_global_attrs_template_error_keeps_instance(qtbot):
-    item = SimpleNamespace(
-        id="instance-id",
-        creator_identifier="creator.model",
+def _instance_item(instance_id, creator_identifier):
+    return SimpleNamespace(
+        id=instance_id,
+        creator_identifier=creator_identifier,
         product_base_type="model",
         product_type="model",
         product_name="modelMain",
@@ -72,22 +72,37 @@ def test_global_attrs_template_error_keeps_instance(qtbot):
         task_name="modeling",
         has_promised_context=False,
     )
+
+
+def _global_attrs_widget(qtbot, items, errors_by_creator):
+    def get_product_name(creator_identifier, *args, **kwargs):
+        raise TemplateFillError(errors_by_creator[creator_identifier])
+
     controller = MagicMock()
-    controller.get_product_name.side_effect = TemplateFillError(
-        ERROR_MESSAGE
-    )
+    controller.get_product_name.side_effect = get_product_name
     controller.get_creator_icon.return_value = None
-    controller.get_instance_items_by_id.return_value = {item.id: item}
+    controller.get_instance_items_by_id.return_value = {
+        item.id: item
+        for item in items
+    }
     controller.are_folder_paths_valid.return_value = True
     controller.get_task_items_by_folder_paths.return_value = {
-        item.folder_path: [
-            SimpleNamespace(name=item.task_name, task_type="Modeling")
+        "/film/sh010": [
+            SimpleNamespace(name="modeling", task_type="Modeling")
         ]
     }
     controller.get_task_type_items.return_value = []
     widget = GlobalAttrsWidget(controller, None)
     qtbot.addWidget(widget)
-    widget.set_current_instances([item])
+    widget.set_current_instances(items)
+    return widget, controller
+
+
+def test_global_attrs_template_error_keeps_instance(qtbot):
+    item = _instance_item("instance-id", "creator.model")
+    widget, controller = _global_attrs_widget(
+        qtbot, [item], {"creator.model": ERROR_MESSAGE}
+    )
 
     widget.variant_input.setText("Other")
     widget.variant_input.editingFinished.emit()
@@ -97,3 +112,29 @@ def test_global_attrs_template_error_keeps_instance(qtbot):
     )
     controller.set_instances_context_info.assert_called_once_with({})
     assert widget.variant_input.text() == "Main"
+
+
+def test_global_attrs_shows_each_template_error_once(qtbot):
+    other_message = (
+        'Template "{product[type]}{Variant}{missing}" is unsolved.'
+        ' Missing keys: "missing".'
+    )
+    items = [
+        _instance_item("instance-a", "creator.model"),
+        _instance_item("instance-b", "creator.model"),
+        _instance_item("instance-c", "creator.look"),
+    ]
+    widget, controller = _global_attrs_widget(
+        qtbot,
+        items,
+        {"creator.model": ERROR_MESSAGE, "creator.look": other_message},
+    )
+
+    widget.variant_input.setText("Other")
+    widget.variant_input.editingFinished.emit()
+
+    messages = [
+        call.args[0]
+        for call in controller.emit_card_message.call_args_list
+    ]
+    assert sorted(messages) == sorted([ERROR_MESSAGE, other_message])
