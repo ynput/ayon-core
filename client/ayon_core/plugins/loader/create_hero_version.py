@@ -45,17 +45,21 @@ def prepare_changes(old_entity: dict, new_entity: dict) -> dict:
     """
     changes = {}
     for key in set(new_entity.keys()):
-        if key == "attrib":
+        if key in ("attrib", "data"):
             continue
         if key in new_entity and new_entity[key] != old_entity.get(key):
             changes[key] = new_entity[key]
-    attrib_changes = {}
-    if "attrib" in new_entity:
-        for key, value in new_entity["attrib"].items():
-            if value != old_entity["attrib"].get(key):
-                attrib_changes[key] = value
-    if attrib_changes:
-        changes["attrib"] = attrib_changes
+    for key in ("attrib", "data"):
+        if key not in new_entity:
+            continue
+        old_values = old_entity.get(key) or {}
+        sub_changes = {
+            sub_key: value
+            for sub_key, value in new_entity[key].items()
+            if value != old_values.get(sub_key)
+        }
+        if sub_changes:
+            changes[key] = sub_changes
     return changes
 
 
