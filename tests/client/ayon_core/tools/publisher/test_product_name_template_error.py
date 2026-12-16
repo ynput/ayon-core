@@ -76,6 +76,7 @@ def test_global_attrs_template_error_keeps_instance(qtbot):
     controller.get_product_name.side_effect = TemplateFillError(
         ERROR_MESSAGE
     )
+    controller.get_creator_icon.return_value = None
     controller.get_instance_items_by_id.return_value = {item.id: item}
     controller.are_folder_paths_valid.return_value = True
     controller.get_task_items_by_folder_paths.return_value = {
