@@ -235,8 +235,10 @@ def _get_source_timecode(
         timecode: str | None = item.get("timecode")
         if not timecode:
             timecode = (item.get("tags") or {}).get("timecode")
-        if timecode:
-            return timecode
+        # Read like ffmpeg does, it ignores anything after the frames
+        match = re.match(r"\d+:\d+:\d+[:;.]\d+", timecode or "")
+        if match:
+            return match.group(0)
     return None
 
 

@@ -15,6 +15,7 @@ from ayon_core.resources import get_liberation_font_path
 from ayon_core.scripts.otio_burnin import (
     _fill_template,
     _timecode_to_frames,
+    _get_source_timecode,
     burnins_from_data,
 )
 
@@ -135,6 +136,16 @@ def test_timecode_to_frames():
     assert _timecode_to_frames("00:10:00;00", 30) == (17982, True)
     # Drop frame exists only for multiples of 30000/1001
     assert _timecode_to_frames("00:00:01;00", 25) == (25, False)
+
+
+def test_source_timecode():
+    """Timecode tags are read like ffmpeg reads them."""
+    stream = {"tags": {"timecode": "01:00:00:00.5"}}
+    assert _get_source_timecode({}, stream) == "01:00:00:00"
+    stream = {"tags": {"timecode": "1:2:3"}}
+    assert _get_source_timecode({}, stream) is None
+    container = {"format": {"tags": {"timecode": "00:00:59;28"}}}
+    assert _get_source_timecode(container, stream) == "00:00:59;28"
 
 
 def test_fill_template():
