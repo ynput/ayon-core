@@ -415,8 +415,12 @@ def burnins_from_data(
             x = str(x_margin)
         elif position.endswith("right"):
             # Keep the left edge in place when the text gets narrower (e.g.
-            #   kerned '11' in frame numbers), move it only for wider text
-            x = f"st(0,if(n,min(ld(0),w-tw-{x_margin}),w-tw-{x_margin}))"
+            #   kerned '11' in frame numbers), move it only for wider text.
+            #   A 'text' command parses the expression again, which clears
+            #   the stored edge.
+            x = (
+                f"st(0,if(ld(0),min(ld(0),w-tw-{x_margin}),w-tw-{x_margin}))"
+            )
         else:
             x = "(w-tw)/2"
         y = str(top_y) if position.startswith("top") else f"h-{bottom_y}"

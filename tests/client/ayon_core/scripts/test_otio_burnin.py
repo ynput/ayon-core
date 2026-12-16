@@ -233,6 +233,35 @@ def test_frame_gaps(tmp_path):
 
 
 @requires_ffmpeg
+def test_right_aligned_values_per_frame(tmp_path):
+    """A right aligned listed value stays at the right offset."""
+    input_path = tmp_path / "input.mkv"
+    _ffmpeg(
+        "-f", "lavfi", "-i", "color=c=gray:s=320x180:r=24",
+        "-frames:v", "3", "-codec:v", "ffv1", str(input_path),
+    )
+    output_path = tmp_path / "output.mkv"
+    focal_lengths = ["35", "50", "70.5"]
+    burnins_from_data(
+        str(input_path),
+        str(output_path),
+        {"focal": focal_lengths},
+        burnin_values={"top_right": "{focal} mm"},
+        options=OPTIONS,
+    )
+
+    _assert_frames(
+        tmp_path,
+        input_path,
+        output_path,
+        {
+            frame_index: {"top_right": f"{focal} mm"}
+            for frame_index, focal in enumerate(focal_lengths)
+        },
+    )
+
+
+@requires_ffmpeg
 def test_drop_frame_source_timecode_and_audio(tmp_path):
     """Drop frame source timecode skips frames like ffmpeg, audio is kept."""
     input_path = tmp_path / "input.mov"
