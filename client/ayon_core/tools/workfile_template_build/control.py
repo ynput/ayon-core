@@ -561,21 +561,34 @@ class WorkfileTemplateBuilderController(BuildResultsMixin):
         )
         return ActionResult(success=True, scene_identifier=scene_identifier)
 
-    def delete_placeholder(self, scene_identifier: str) -> ActionResult:
+    def _get_supported_placeholder(
+        self,
+        scene_identifier: str,
+        check: Callable[[PlaceholderPlugin], bool],
+        unsupported_action: str,
+    ) -> tuple[Optional[PlaceholderItem], Optional[ActionResult]]:
         placeholder = self._get_placeholder(scene_identifier)
         if placeholder is None:
-            return self._placeholder_not_found(scene_identifier)
-
+            return None, self._placeholder_not_found(scene_identifier)
         plugin = placeholder.plugin
-        if not plugin.is_method_implemented("delete_placeholder"):
-            return ActionResult(
+        if not check(plugin):
+            return None, ActionResult(
                 success=False,
                 scene_identifier=scene_identifier,
-                error_title=(
-                    "Deleting placeholders is not supported by placeholder"
-                    " plugin '{}'.".format(plugin.identifier)
+                error_title="{} is not supported by plugin '{}'.".format(
+                    unsupported_action, plugin.identifier
                 ),
             )
+        return placeholder, None
+
+    def delete_placeholder(self, scene_identifier: str) -> ActionResult:
+        placeholder, error = self._get_supported_placeholder(
+            scene_identifier,
+            lambda plugin: plugin.is_method_implemented("delete_placeholder"),
+            "Deleting placeholders",
+        )
+        if error is not None:
+            return error
 
         try:
             self._builder.delete_placeholder(placeholder)
@@ -594,20 +607,13 @@ class WorkfileTemplateBuilderController(BuildResultsMixin):
         return ActionResult(success=True, scene_identifier=scene_identifier)
 
     def select_placeholder(self, scene_identifier: str) -> ActionResult:
-        placeholder = self._get_placeholder(scene_identifier)
-        if placeholder is None:
-            return self._placeholder_not_found(scene_identifier)
-
-        plugin = placeholder.plugin
-        if not plugin.is_method_implemented("select_placeholder"):
-            return ActionResult(
-                success=False,
-                scene_identifier=scene_identifier,
-                error_title=(
-                    "Selecting placeholders is not supported by placeholder"
-                    " plugin '{}'.".format(plugin.identifier)
-                ),
-            )
+        placeholder, error = self._get_supported_placeholder(
+            scene_identifier,
+            lambda plugin: plugin.is_method_implemented("select_placeholder"),
+            "Selecting placeholders",
+        )
+        if error is not None:
+            return error
 
         try:
             self._builder.select_placeholder(placeholder)
@@ -618,20 +624,13 @@ class WorkfileTemplateBuilderController(BuildResultsMixin):
         return ActionResult(success=True, scene_identifier=scene_identifier)
 
     def run_placeholder(self, scene_identifier: str) -> ActionResult:
-        placeholder = self._get_placeholder(scene_identifier)
-        if placeholder is None:
-            return self._placeholder_not_found(scene_identifier)
-
-        plugin = placeholder.plugin
-        if not _can_run_placeholder(plugin):
-            return ActionResult(
-                success=False,
-                scene_identifier=scene_identifier,
-                error_title=(
-                    "Running a placeholder is not supported by placeholder"
-                    " plugin '{}'.".format(plugin.identifier)
-                ),
-            )
+        placeholder, error = self._get_supported_placeholder(
+            scene_identifier,
+            _can_run_placeholder,
+            "Running a placeholder",
+        )
+        if error is not None:
+            return error
 
         try:
             self._builder.repopulate_placeholder(placeholder)

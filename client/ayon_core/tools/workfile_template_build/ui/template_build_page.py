@@ -12,14 +12,7 @@ from ..abstract import BuildContextItem
 
 
 class TemplateBuildPage(AYContainer):
-    """Page with template info and Open / Build from Template actions.
-
-    Signals:
-        open_template_requested: User wants to open the template file.
-        build_from_template_requested: User wants to import the template
-            into the current scene and populate its placeholders.
-
-    """
+    """Page with template info and Open / Build from Template actions."""
 
     open_template_requested = QtCore.Signal()
     build_from_template_requested = QtCore.Signal()

@@ -11,7 +11,7 @@ from ayon_core.ui.components import AYButton, AYContainer, AYLabel
 
 from ..abstract import BuildContextItem
 from .constants import PLACEHOLDERS_VIEW_PAGE, TEMPLATE_BUILD_VIEW_PAGE
-from .placeholder_icons import RUN_ICON
+from .utils import RUN_ICON
 
 
 MENU_ARROW_SIZE = 16

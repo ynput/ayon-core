@@ -109,14 +109,7 @@ class BuildResultsMixin:
         return copy.deepcopy(self._build_history)
 
     def get_last_build_results(self) -> list[tuple[str, str, str]]:
-        """Results of the last template build.
-
-        Returns:
-            list[tuple[str, str, str]]: Scene identifier, label and error
-                message of each placeholder. The error message is empty when
-                the placeholder was processed successfully or skipped.
-
-        """
+        """Return ``(scene_identifier, label, error)`` for last build steps."""
         return [
             (step.scene_identifier, step.label, step.error)
             for step in self._build_steps
@@ -139,24 +132,21 @@ class BuildResultsMixin:
                     "Failed to report build progress.", exc_info=True
                 )
 
-    def _create_build_step(self, placeholder) -> BuildStep:
-        """Create a build step for a processed placeholder."""
+    def _create_build_step(
+        self, placeholder, check_run_support: bool = True
+    ) -> BuildStep:
         try:
             label = placeholder.plugin.get_placeholder_label(placeholder)
         except Exception:
             label = placeholder.scene_identifier
 
-        plugin = placeholder.plugin
         errors = placeholder.get_errors()
-        if not _can_run_placeholder(plugin):
-            status = "skipped"
-            error = ""
+        if check_run_support and not _can_run_placeholder(placeholder.plugin):
+            status, error = "skipped", ""
         elif errors:
-            status = "failed"
-            error = "\n".join(errors)
+            status, error = "failed", "\n".join(errors)
         else:
-            status = "succeeded"
-            error = ""
+            status, error = "succeeded", ""
 
         return BuildStep(
             scene_identifier=placeholder.scene_identifier,
@@ -170,28 +160,7 @@ class BuildResultsMixin:
         )
 
     def _create_build_from_template_step(self, placeholder) -> BuildStep:
-        """Create a step for a placeholder processed by Build from template.
-
-        A template build processes every placeholder regardless of whether it
-        could be re-run in the current scene, so only success/failure applies.
-        """
-        try:
-            label = placeholder.plugin.get_placeholder_label(placeholder)
-        except Exception:
-            label = placeholder.scene_identifier
-
-        errors = placeholder.get_errors()
-        status = "failed" if errors else "succeeded"
-        return BuildStep(
-            scene_identifier=placeholder.scene_identifier,
-            label=label or placeholder.scene_identifier,
-            order=placeholder.order,
-            status=status,
-            duration=self._build_durations.get(
-                placeholder.scene_identifier, 0.0
-            ),
-            error="\n".join(errors),
-        )
+        return self._create_build_step(placeholder, check_run_support=False)
 
     def _store_build_history(self) -> None:
         """Keep results of the last few builds."""

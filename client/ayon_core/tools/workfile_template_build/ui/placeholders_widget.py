@@ -14,6 +14,7 @@ from ayon_core.ui.components import (
     AYMenu,
     AYTreeView,
 )
+from ayon_core.ui.components.tree_view import TreeViewItemDelegate
 from ayon_core.ui.style_types import get_ayon_style
 
 from ..abstract import (
@@ -21,25 +22,19 @@ from ..abstract import (
     PlaceholderPluginItem,
     PlaceholderPresetItem,
 )
-from .placeholder_add_button import AddPlaceholderButton
-
-# Re-exported names stay importable from here for backward compatibility.
-from .placeholder_icons import (
-    CREATE_ICON,  # noqa: F401
-    DEFAULT_PLACEHOLDER_ICON,  # noqa: F401
-    DELETE_ICON,  # noqa: F401
-    REFRESH_ICON,
-    RUN_ICON,  # noqa: F401
-    SELECT_ICON,  # noqa: F401
-    get_action_icon,
-    get_placeholder_icon,
-)
-from .placeholder_item_delegate import (
+from .utils import (
     CELL_PADDING,  # noqa: F401
     COLUMN_PADDING,  # noqa: F401
-    _PaddedItemDelegate,
+    CREATE_ICON,
+    DEFAULT_PLACEHOLDER_ICON,  # noqa: F401
+    DELETE_ICON,
+    REFRESH_ICON,
+    RUN_ICON,
+    SELECT_ICON,
+    get_action_icon,
+    get_placeholder_icon,
+    get_warning_color,
 )
-from .utils import get_warning_color
 
 SCENE_IDENTIFIER_ROLE = QtCore.Qt.UserRole + 1
 PLUGIN_IDENTIFIER_ROLE = QtCore.Qt.UserRole + 2
@@ -57,6 +52,113 @@ UNSAVED_MARK = "\u25cf "
 ORDER_COLUMN = 0
 LABEL_COLUMN = 1
 TYPE_COLUMN = 2
+
+
+class _PaddedItemDelegate(TreeViewItemDelegate):
+    """Item delegate with horizontal padding aligned with column titles."""
+
+    def _tv_styles(self) -> dict[str, dict]:
+        if self._styles_cache is None:
+            styles = super()._tv_styles()
+            base_style = dict(styles.get("base", {}))
+            vertical_padding = base_style.get("item-padding", [1, 2])[0]
+            base_style["item-padding"] = [vertical_padding, CELL_PADDING]
+            self._styles_cache = dict(styles, base=base_style)
+        return self._styles_cache
+
+
+class AddPlaceholderButton(AYButton):
+    """Button that starts creation of a placeholder."""
+
+    create_requested = QtCore.Signal(str)
+    preset_create_requested = QtCore.Signal(object)
+
+    def __init__(
+        self,
+        text: str,
+        parent: Optional[QtWidgets.QWidget] = None,
+        variant: AYButton.Variants = AYButton.Variants.Surface,
+    ):
+        super().__init__(
+            text,
+            parent=parent,
+            variant=variant,
+            icon=CREATE_ICON,
+            tooltip="Create a new placeholder",
+        )
+        self._default_variant = variant
+        self._plugin_items: list[PlaceholderPluginItem] = []
+        self._preset_items: list[PlaceholderPresetItem] = []
+        self._highlighted = False
+        self.setEnabled(False)
+        self.clicked.connect(self._on_click)
+
+    def set_plugin_items(
+        self, plugin_items: list[PlaceholderPluginItem]
+    ) -> None:
+        self._plugin_items = list(plugin_items)
+        self.setEnabled(bool(self._plugin_items))
+        self._update_variant()
+
+    def set_preset_items(
+        self, preset_items: list[PlaceholderPresetItem]
+    ) -> None:
+        """Set default placeholder presets available for current folder."""
+        self._preset_items = list(preset_items)
+
+    def set_highlighted(self, highlighted: bool) -> None:
+        self._highlighted = highlighted
+        self._update_variant()
+
+    def is_highlighted(self) -> bool:
+        return self._highlighted and bool(self._plugin_items)
+
+    def _update_variant(self) -> None:
+        self.set_variant(
+            AYButton.Variants.Filled
+            if self.is_highlighted()
+            else self._default_variant
+        )
+
+    def _on_click(self) -> None:
+        if not self._plugin_items:
+            return
+        if len(self._plugin_items) == 1 and not self._preset_items:
+            self.create_requested.emit(self._plugin_items[0].identifier)
+            return
+
+        menu = AYMenu(self)
+        menu.setToolTipsVisible(True)
+        for plugin_item in self._plugin_items:
+            action = menu.addAction(plugin_item.label)
+            action.setData(("plugin", plugin_item.identifier))
+            icon = get_placeholder_icon(plugin_item.icon)
+            if icon is not None:
+                action.setIcon(icon)
+
+        if self._preset_items:
+            menu.addSeparator()
+            presets_menu = menu.addMenu("Current folder presets")
+            presets_menu.setToolTipsVisible(True)
+            for preset_item in self._preset_items:
+                action = presets_menu.addAction(preset_item.label)
+                action.setData(("preset", preset_item))
+                if preset_item.description:
+                    action.setToolTip(preset_item.description)
+                icon = get_placeholder_icon(preset_item.icon)
+                if icon is not None:
+                    action.setIcon(icon)
+
+        action = menu.exec_(
+            self.mapToGlobal(QtCore.QPoint(0, self.height()))
+        )
+        if action is None:
+            return
+        kind, payload = action.data()
+        if kind == "preset":
+            self.preset_create_requested.emit(payload)
+        else:
+            self.create_requested.emit(payload)
 
 
 class PlaceholdersWidget(AYContainer):
@@ -668,31 +770,34 @@ class PlaceholdersWidget(AYContainer):
         scene_identifier = index.data(SCENE_IDENTIFIER_ROLE)
 
         menu = AYMenu(self._view)
-        if self._run_support.get(plugin_identifier):
-            action = menu.addAction("Run placeholder")
-            icon = get_action_icon(RUN_ICON)
+        for supported, label, icon_name, signal in (
+            (
+                self._run_support.get(plugin_identifier),
+                "Run placeholder",
+                RUN_ICON,
+                self.run_requested,
+            ),
+            (
+                self._select_support.get(plugin_identifier),
+                "Select in scene",
+                SELECT_ICON,
+                self.select_in_scene_requested,
+            ),
+            (
+                self._delete_support.get(plugin_identifier),
+                "Remove placeholder",
+                DELETE_ICON,
+                self.delete_requested,
+            ),
+        ):
+            if not supported:
+                continue
+            action = menu.addAction(label)
+            icon = get_action_icon(icon_name)
             if icon is not None:
                 action.setIcon(icon)
             action.triggered.connect(
-                lambda: self.run_requested.emit(scene_identifier)
-            )
-
-        if self._select_support.get(plugin_identifier):
-            action = menu.addAction("Select in scene")
-            icon = get_action_icon(SELECT_ICON)
-            if icon is not None:
-                action.setIcon(icon)
-            action.triggered.connect(
-                lambda: self.select_in_scene_requested.emit(scene_identifier)
-            )
-
-        if self._delete_support.get(plugin_identifier):
-            action = menu.addAction("Remove placeholder")
-            icon = get_action_icon(DELETE_ICON)
-            if icon is not None:
-                action.setIcon(icon)
-            action.triggered.connect(
-                lambda: self.delete_requested.emit(scene_identifier)
+                lambda _checked=False, sig=signal: sig.emit(scene_identifier)
             )
 
         menu.addSeparator()

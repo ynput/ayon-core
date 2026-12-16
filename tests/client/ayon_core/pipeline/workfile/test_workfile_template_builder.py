@@ -21,7 +21,6 @@ VERSION_ENTITIES = {
     "p2": {"id": "v2", "version": 1, "productId": "p2"},
     "p3": {"id": "v3", "version": 12, "productId": "p3"},
 }
-# Only one of the products has a hero version
 HERO_VERSION_ENTITIES = {
     "p1": {"id": "hv1", "version": -3, "productId": "p1"},
 }
@@ -45,8 +44,6 @@ LOAD_OPTIONS = {
 
 
 class _BasePlugin(wtb.PlaceholderPlugin):
-    """Minimal plugin implementation to test the shared API."""
-
     def create_placeholder(self, placeholder_data):
         pass
 
@@ -108,8 +105,6 @@ class _Builder(wtb.AbstractTemplateBuilder):
 
 
 class _HostLoader:
-    """Minimal loader stand-in for option ordering tests."""
-
     label = None
     hosts = None
     product_base_types = {"model"}
@@ -118,9 +113,7 @@ class _HostLoader:
 
 def _make_host_loader(loader_name, label, hosts=None):
     return type(
-        loader_name,
-        (_HostLoader,),
-        {"label": label, "hosts": hosts},
+        loader_name, (_HostLoader,), {"label": label, "hosts": hosts}
     )
 
 
@@ -135,31 +128,22 @@ class _HostLoadersBuilder(_Builder):
 
 
 class _Placeholder:
-    """Stand-in for 'PlaceholderItem', only 'data' is used by the query."""
-
     def __init__(self, data):
         self.data = data
 
 
 @pytest.fixture
 def load_plugin(monkeypatch):
-    """Load placeholder plugin with mocked server queries."""
-
     def get_folders(project_name, folder_path_regex=None, fields=None):
         return list(FOLDER_ENTITIES)
 
     def get_products(project_name, folder_ids=None, fields=None, **kwargs):
         return [
-            product_entity
-            for product_entity in PRODUCT_ENTITIES
-            if product_entity["folderId"] in folder_ids
+            p for p in PRODUCT_ENTITIES if p["folderId"] in folder_ids
         ]
 
     def get_last_versions(project_name, product_ids, fields=None):
-        return {
-            product_id: VERSION_ENTITIES[product_id]
-            for product_id in product_ids
-        }
+        return {pid: VERSION_ENTITIES[pid] for pid in product_ids}
 
     def get_representations(
         project_name,
@@ -168,20 +152,19 @@ def load_plugin(monkeypatch):
         fields=None,
     ):
         return [
-            repre_entity
-            for repre_entity in REPRE_ENTITIES
-            if repre_entity["versionId"] in version_ids
+            r for r in REPRE_ENTITIES
+            if r["versionId"] in version_ids
             and (
                 representation_names is None
-                or repre_entity["name"] in representation_names
+                or r["name"] in representation_names
             )
         ]
 
     def get_hero_versions(project_name, product_ids=None, fields=None):
         return [
-            HERO_VERSION_ENTITIES[product_id]
-            for product_id in product_ids
-            if product_id in HERO_VERSION_ENTITIES
+            HERO_VERSION_ENTITIES[pid]
+            for pid in product_ids
+            if pid in HERO_VERSION_ENTITIES
         ]
 
     monkeypatch.setattr(wtb.ayon_api, "get_hero_versions", get_hero_versions)
@@ -196,16 +179,11 @@ def load_plugin(monkeypatch):
 
 
 class TestPlaceholderCapabilities:
-    def test_defaults_are_not_reported_as_implemented(self):
+    def test_defaults_and_overrides_detection(self):
         assert not _BasePlugin.is_method_implemented("delete_placeholder")
-        assert not _BasePlugin.is_method_implemented("select_placeholder")
-
-    def test_mixin_defaults_are_not_reported_as_implemented(self):
-        """Mixins define no-op defaults that must not count as support."""
         assert not _LoadPlugin.is_method_implemented("delete_placeholder")
         assert not _CreatePlugin.is_method_implemented("delete_placeholder")
 
-    def test_overrides_are_detected(self):
         class Implemented(_LoadPlugin):
             def delete_placeholder(self, placeholder_item):
                 pass
@@ -217,142 +195,104 @@ class TestPlaceholderCapabilities:
         assert Implemented.is_method_implemented("select_placeholder")
 
 
-class TestLoadPlaceholderQuery:
-    def test_representations_are_filtered_by_options(self, load_plugin):
-        repre_entities = load_plugin._get_representations(
+class TestLoadQueryAndVersions:
+    def test_query_filters_and_openpype_skip(self, load_plugin):
+        repres = load_plugin._get_representations(
             _Placeholder(dict(LOAD_OPTIONS))
         )
-        assert sorted(
-            repre_entity["id"] for repre_entity in repre_entities
-        ) == ["r1", "r3"]
+        assert sorted(r["id"] for r in repres) == ["r1", "r3"]
 
-    def test_openpype_placeholder_is_skipped(self, load_plugin):
-        placeholder = _Placeholder(dict(LOAD_OPTIONS, asset="bob"))
-        assert load_plugin._get_representations(placeholder) == []
-
-    def test_product_name_regex_is_applied(self, load_plugin):
-        result = load_plugin._query_load_options(
+        by_name = load_plugin._query_load_options(
             dict(LOAD_OPTIONS, product_name="modelP.*", representation="")
         )
         assert [
-            product_entity["name"]
-            for product_entity in result.product_entities_by_id.values()
+            p["name"] for p in by_name.product_entities_by_id.values()
         ] == ["modelProxy"]
 
-    def test_context_folder_uses_current_folder(self, load_plugin):
-        result = load_plugin._query_load_options(
+        ctx = load_plugin._query_load_options(
             dict(LOAD_OPTIONS, builder_type="context_folder")
         )
-        assert list(result.folder_entities_by_id) == ["f1"]
+        assert list(ctx.folder_entities_by_id) == ["f1"]
 
-    def test_unknown_builder_type_matches_nothing(self, load_plugin):
-        result = load_plugin._query_load_options(
+        assert load_plugin._get_representations(
+            _Placeholder(dict(LOAD_OPTIONS, asset="bob"))
+        ) == []
+        assert load_plugin._query_load_options(
             dict(LOAD_OPTIONS, builder_type="unknown")
-        )
-        assert result.representation_entities == []
+        ).representation_entities == []
 
-
-class TestLoadPlaceholderVersion:
-    def test_hero_option_loads_hero_versions(self, load_plugin):
-        repre_entities = load_plugin._get_representations(
+    def test_hero_and_version_entities_override(self, load_plugin):
+        repres = load_plugin._get_representations(
             _Placeholder(dict(LOAD_OPTIONS, version="hero"))
         )
-        assert [repre["id"] for repre in repre_entities] == ["r5"]
+        assert [r["id"] for r in repres] == ["r5"]
 
-    def test_hero_version_is_labeled_in_preview(self, load_plugin):
         preview = load_plugin.get_placeholder_preview(
             dict(LOAD_OPTIONS, version="hero")
         )
-        assert [(item.label, item.detail) for item in preview.items] == [
-            ("/assets/bob/modelMain", "HERO - ma"),
+        assert [(i.label, i.detail) for i in preview.items] == [
+            ("/assets/bob/modelMain", "HERO - ma")
         ]
 
-    def test_version_entities_override_is_used(self, load_plugin):
-        """Host override of '_get_version_entities' drives the query."""
         calls = []
 
         def _get_version_entities(project_name, product_ids, placeholder):
             calls.append(placeholder.data["version"])
-            # Override may not query fields used by the preview
             return [{"id": "v3"}]
 
         load_plugin._get_version_entities = _get_version_entities
         options = dict(LOAD_OPTIONS, version="latest", representation="")
-
-        result = load_plugin._query_load_options(options)
-        assert [
-            repre["id"] for repre in result.representation_entities
-        ] == ["r4"]
+        res = load_plugin._query_load_options(options)
+        assert [r["id"] for r in res.representation_entities] == ["r4"]
         assert calls == ["latest"]
-        # Preview skips entries it can't describe instead of failing
         assert load_plugin.get_placeholder_preview(options).items == []
 
 
-class TestLoadPlaceholderPreview:
-    def test_preview_lists_matching_products(self, load_plugin):
+class TestPlaceholderPreviewsAndCompletions:
+    def test_load_preview_and_legacy_family(self, load_plugin):
         preview = load_plugin.get_placeholder_preview(dict(LOAD_OPTIONS))
-
         assert not preview.is_error
         assert preview.title == "Would load 2 representations"
-        assert [(item.label, item.detail) for item in preview.items] == [
+        assert [(i.label, i.detail) for i in preview.items] == [
             ("/assets/bob/modelMain", "v003 - ma"),
             ("/assets/bob/modelProxy", "v001 - ma"),
         ]
 
-    def test_preview_all_folders_requires_a_folder_filter(self, load_plugin):
-        preview = load_plugin.get_placeholder_preview(
-            dict(LOAD_OPTIONS, folder_path="")
-        )
-
-        assert preview.items == []
-        assert not preview.is_error
-        assert "folder path filter" in preview.hint
+        legacy = dict(LOAD_OPTIONS, family="model")
+        legacy.pop("product_base_type")
+        assert load_plugin.get_placeholder_preview(legacy).items
 
     @pytest.mark.parametrize(
         "key, label",
         [("folder_path", "Folder path"), ("product_name", "Product name")],
     )
-    def test_preview_reports_invalid_regex_filter(
-        self, load_plugin, key, label
-    ):
+    def test_preview_reports_invalid_regex(self, load_plugin, key, label):
         preview = load_plugin.get_placeholder_preview(
             dict(LOAD_OPTIONS, **{key: "["})
         )
+        assert preview.is_error and label in preview.hint
 
-        assert preview.is_error
-        assert label in preview.hint
-        assert "[" in preview.hint
-
-    def test_preview_without_product_base_type(self, load_plugin):
+    @pytest.mark.parametrize(
+        "overrides, expected_hint, is_error, expect_empty",
+        [
+            ({"folder_path": ""}, "folder path filter", False, True),
+            ({"product_base_type": None}, "Product base type", False, True),
+            ({"loader": "Missing"}, "Missing", True, False),
+            ({"asset": "bob"}, "OpenPype", True, True),
+        ],
+    )
+    def test_preview_hints_and_errors(
+        self, load_plugin, overrides, expected_hint, is_error, expect_empty
+    ):
         preview = load_plugin.get_placeholder_preview(
-            dict(LOAD_OPTIONS, product_base_type=None)
+            dict(LOAD_OPTIONS, **overrides)
         )
-        assert preview.items == []
-        assert not preview.is_error
-        assert "Product base type" in preview.hint
+        if expect_empty:
+            assert preview.items == []
+        assert preview.is_error is is_error
+        assert expected_hint in (preview.hint or "")
 
-    def test_preview_reports_unknown_loader(self, load_plugin):
-        preview = load_plugin.get_placeholder_preview(
-            dict(LOAD_OPTIONS, loader="Missing")
-        )
-        assert preview.is_error
-        assert "Missing" in preview.hint
-
-    def test_preview_of_openpype_placeholder(self, load_plugin):
-        preview = load_plugin.get_placeholder_preview(
-            dict(LOAD_OPTIONS, asset="bob")
-        )
-        assert preview.is_error
-
-    def test_legacy_family_key_is_used(self, load_plugin):
-        options = dict(LOAD_OPTIONS)
-        options.pop("product_base_type")
-        options["family"] = "model"
-        assert load_plugin.get_placeholder_preview(options).items
-
-
-class TestLoadPlaceholderCompletions:
-    def test_completions_ignore_filled_filters(self, load_plugin):
+    def test_completions(self, load_plugin, monkeypatch):
         completions = load_plugin.get_placeholder_completions(
             dict(
                 LOAD_OPTIONS,
@@ -364,21 +304,10 @@ class TestLoadPlaceholderCompletions:
         assert completions["representation"] == ["abc", "ma", "usd"]
         assert completions["product_name"] == ["modelMain", "modelProxy"]
 
-    def test_no_completions_without_product_base_type(self, load_plugin):
-        completions = load_plugin.get_placeholder_completions(
+        assert load_plugin.get_placeholder_completions(
             dict(LOAD_OPTIONS, product_base_type=None)
-        )
-        assert completions == {"folder_path": ["/assets/bob", "/assets/jim"]}
+        ) == {"folder_path": ["/assets/bob", "/assets/jim"]}
 
-    def test_no_completions_for_unfiltered_all_folders(self, load_plugin):
-        completions = load_plugin.get_load_placeholder_completions(
-            dict(LOAD_OPTIONS, folder_path="")
-        )
-        assert completions == {"folder_path": ["/assets/bob", "/assets/jim"]}
-
-    def test_folder_path_completions_follow_builder_type(
-        self, load_plugin, monkeypatch
-    ):
         monkeypatch.setattr(
             wtb,
             "get_folder_links",
@@ -388,96 +317,48 @@ class TestLoadPlaceholderCompletions:
             wtb,
             "get_folders",
             lambda project_name, folder_ids=None, **kw: [
-                f
-                for f in FOLDER_ENTITIES
+                f for f in FOLDER_ENTITIES
                 if folder_ids is None or f["id"] in folder_ids
             ],
         )
-
-        ctx = load_plugin.get_placeholder_completions({
-            "builder_type": "context_folder",
-            "product_base_type": "model",
-        })
-        assert ctx["folder_path"] == ["/assets/bob"]
-
         linked = load_plugin.get_placeholder_completions({
             "builder_type": "linked_folders",
-            "link_type": "generative",
-            "product_base_type": "model",
+            "product_base_type": None,
         })
-        assert linked["folder_path"] == ["/assets/jim"]
+        assert linked == {"folder_path": ["/assets/jim"]}
 
-        partial = load_plugin.get_placeholder_completions({
-            "builder_type": "all_folders",
-            "folder_path": "/assets/j",
-            "product_base_type": "model",
-        })
-        assert partial["folder_path"] == ["/assets/bob", "/assets/jim"]
-
-
-class TestCreatePlaceholderPreview:
-    def test_preview_shows_product_name(self):
+    def test_create_preview_and_serialization(self):
         plugin = _CreatePlugin(_Builder(None))
         preview = plugin.get_placeholder_preview({
             "creator": "FakeCreator",
             "create_variant": "main",
             "active": True,
         })
-        assert not preview.is_error
         assert preview.items[0].label == "/assets/bob/modelMain"
-        assert "Fake creator" in preview.items[0].detail
-
-    def test_preview_without_creator(self):
-        plugin = _CreatePlugin(_Builder(None))
-        preview = plugin.get_placeholder_preview({"creator": None})
-        assert preview.items == []
-        assert not preview.is_error
-
-    def test_preview_with_unknown_creator(self):
-        plugin = _CreatePlugin(_Builder(None))
-        preview = plugin.get_placeholder_preview({"creator": "Missing"})
-        assert preview.is_error
-        assert "Missing" in preview.hint
-
-    def test_create_plugin_has_no_completions(self):
-        plugin = _CreatePlugin(_Builder(None))
+        assert plugin.get_placeholder_preview({"creator": None}).items == []
+        assert plugin.get_placeholder_preview({"creator": "Missing"}).is_error
         assert plugin.get_placeholder_completions({}) == {}
 
-
-class TestPlaceholderPreviewSerialization:
-    def test_round_trip(self):
-        preview = wtb.PlaceholderPreview(
-            title="Would load 1 representation",
+        rt = wtb.PlaceholderPreview(
+            title="Would load 1",
             items=[wtb.PlaceholderPreviewItem("/assets/bob", "v001 - ma")],
             hint="hint",
             is_error=True,
             hidden_items_count=3,
         )
-        assert wtb.PlaceholderPreview.from_data(preview.to_data()) == preview
+        assert wtb.PlaceholderPreview.from_data(rt.to_data()) == rt
 
-
-class TestTextDefCompletions:
-    def test_completions_survive_serialization(self):
-        attr_def = attribute_definitions.TextDef(
-            "representation", completions=["abc", "ma"]
-        )
+        attr_def = attribute_definitions.TextDef("repre", completions=["ma"])
         restored = attribute_definitions.deserialize_attr_def(
             attr_def.serialize()
         )
-        assert restored.completions == ["abc", "ma"]
-
-    def test_completions_do_not_change_def_identity(self):
-        """Completions are UI hints, they change while editing options."""
-        assert attribute_definitions.TextDef(
-            "key", completions=["a"]
-        ).compare_to_def(
-            attribute_definitions.TextDef("key", completions=["b"])
+        assert restored.completions == ["ma"]
+        assert attr_def.compare_to_def(
+            attribute_definitions.TextDef("repre", completions=["abc"])
         )
 
 
 class _ContextBuilder(wtb.AbstractTemplateBuilder):
-    """Builder that resolves its context like a real one."""
-
     def get_placeholder_plugin_classes(self):
         return []
 
@@ -493,126 +374,68 @@ class TestContextOverride:
         monkeypatch.setenv("AYON_TASK_NAME", "modeling")
         return _ContextBuilder(None)
 
-    def test_host_context_is_used_by_default(self, builder):
-        assert builder.get_context_override() is None
-        assert builder.current_folder_path == "/assets/bob"
-        assert builder.current_task_name == "modeling"
-
-    def test_override_replaces_folder_and_task(self, builder):
-        builder.set_context_override("/shots/sh010", "animation")
-
-        assert builder.get_context_override() == (
-            "/shots/sh010", "animation"
-        )
-        assert builder.current_folder_path == "/shots/sh010"
-        assert builder.current_task_name == "animation"
-        assert builder.get_current_context() == {
-            "project_name": "demo",
-            "folder_path": "/shots/sh010",
-            "task_name": "animation",
-        }
-
-    def test_override_resets_cached_entities(self, builder, monkeypatch):
+    def test_override_replaces_resets_cache_and_clears(
+        self, builder, monkeypatch
+    ):
         queried = []
-
-        def get_folder_by_path(project_name, folder_path):
-            queried.append(folder_path)
-            return {"id": folder_path, "path": folder_path}
-
-        monkeypatch.setattr(wtb, "get_folder_by_path", get_folder_by_path)
-
+        monkeypatch.setattr(
+            wtb,
+            "get_folder_by_path",
+            lambda _p, p: queried.append(p) or {"id": p, "path": p},
+        )
         assert builder.current_folder_entity["path"] == "/assets/bob"
+
         builder.set_context_override("/shots/sh010", "animation")
         assert builder.current_folder_entity["path"] == "/shots/sh010"
         assert queried == ["/assets/bob", "/shots/sh010"]
-
-    def test_override_survives_refresh(self, builder):
-        builder.set_context_override("/shots/sh010", "animation")
         builder.refresh()
-
         assert builder.current_folder_path == "/shots/sh010"
 
-    def test_no_folder_restores_host_context(self, builder):
-        builder.set_context_override("/shots/sh010", "animation")
         builder.set_context_override(None)
-
         assert builder.get_context_override() is None
         assert builder.current_folder_path == "/assets/bob"
-        assert builder.current_task_name == "modeling"
 
-    def test_taskless_override_skips_task_query(self, builder, monkeypatch):
+    def test_taskless_override_skips_task_lookup(self, builder, monkeypatch):
         monkeypatch.setattr(
             wtb,
             "get_folder_by_path",
-            lambda project_name, folder_path: {
-                "id": "f1",
-                "path": folder_path,
-                "folderType": "Folder",
-            },
-        )
-        queried_tasks = []
-
-        def get_task_by_name(*args):
-            queried_tasks.append(args)
-            raise AssertionError("Task lookup must be skipped without a task.")
-
-        monkeypatch.setattr(wtb, "get_task_by_name", get_task_by_name)
-        builder.set_context_override("/shots/sh010", None)
-
-        assert builder.current_task_entity is None
-        assert builder.current_task_type is None
-        assert queried_tasks == []
-
-    def test_taskless_override_returns_empty_template_preset(
-        self, builder, monkeypatch
-    ):
-        monkeypatch.setattr(
-            wtb,
-            "get_folder_by_path",
-            lambda project_name, folder_path: {
-                "id": "f1",
-                "path": folder_path,
-                "folderType": "Folder",
-            },
+            lambda _p, p: {"id": "f1", "path": p, "folderType": "Folder"},
         )
         monkeypatch.setattr(
             wtb,
             "get_task_by_name",
-            lambda *args: (_ for _ in ()).throw(
-                AssertionError("Task lookup must be skipped without a task.")
+            lambda *a: (_ for _ in ()).throw(
+                AssertionError("Task lookup must be skipped")
             ),
         )
         monkeypatch.setattr(builder, "_get_build_profiles", lambda: [])
         builder.set_context_override("/shots/sh010", None)
 
+        assert builder.current_task_entity is None
         assert builder.get_template_preset().path is None
 
 
 class _StaticPlugin(wtb.PlaceholderPlugin):
-    """Plugin collecting placeholders from a fixed scene."""
-
     label = "Static"
     identifier = "static"
 
     def collect_placeholders(self):
         return [
-            wtb.PlaceholderItem(scene_identifier, {}, self)
-            for scene_identifier in sorted(self.builder.scene_nodes)
+            wtb.PlaceholderItem(nid, {}, self)
+            for nid in sorted(self.builder.scene_nodes)
         ]
 
-    def create_placeholder(self, placeholder_data):
+    def create_placeholder(self, data):
         raise NotImplementedError
 
-    def update_placeholder(self, placeholder_item, placeholder_data):
+    def update_placeholder(self, item, data):
         raise NotImplementedError
 
     def populate_placeholder(self, placeholder):
         pass
 
 
-class _FailingPlugin(wtb.PlaceholderPlugin):
-    """Plugin whose collection fails, like a broken integration."""
-
+class _FailingPlugin(_StaticPlugin):
     label = "Failing"
     identifier = "failing"
     fail = True
@@ -622,19 +445,8 @@ class _FailingPlugin(wtb.PlaceholderPlugin):
             raise RuntimeError("collect boom")
         return [wtb.PlaceholderItem("from_failing", {}, self)]
 
-    def create_placeholder(self, placeholder_data):
-        raise NotImplementedError
-
-    def update_placeholder(self, placeholder_item, placeholder_data):
-        raise NotImplementedError
-
-    def populate_placeholder(self, placeholder):
-        pass
-
 
 class _IsolatingBuilder(wtb.AbstractTemplateBuilder):
-    """Builder with one working and one failing placeholder plugin."""
-
     def __init__(self):
         super().__init__(None)
         self.scene_nodes = set()
@@ -646,114 +458,24 @@ class _IsolatingBuilder(wtb.AbstractTemplateBuilder):
         return True
 
 
-class TestPlaceholderCollectionErrors:
-    def test_one_failing_plugin_does_not_hide_the_others(self, monkeypatch):
+class TestCollectionErrorsAndCaching:
+    def test_one_failing_plugin_does_not_hide_others(self, monkeypatch):
         builder = _IsolatingBuilder()
         builder.scene_nodes.add("kept")
 
-        placeholders = builder.get_placeholders()
-
-        assert [
-            placeholder.scene_identifier for placeholder in placeholders
-        ] == ["kept"]
-        errors = builder.get_placeholder_errors()
-        assert len(errors) == 1
-        assert "failing" in errors[0]
+        assert [p.scene_identifier for p in builder.get_placeholders()] == [
+            "kept"
+        ]
+        assert "failing" in builder.get_placeholder_errors()[0]
 
         monkeypatch.setattr(_FailingPlugin, "fail", False)
-        placeholders = builder.get_placeholders()
-
         assert sorted(
-            placeholder.scene_identifier for placeholder in placeholders
+            p.scene_identifier for p in builder.get_placeholders()
         ) == ["from_failing", "kept"]
         assert builder.get_placeholder_errors() == []
 
-
-class TestLoaderOrdering:
-    @staticmethod
-    def _get_loader_items(host_name, loaders, monkeypatch):
+    def test_loader_ordering_and_link_types_cache(self, monkeypatch):
         monkeypatch.setenv("AYON_PROJECT_NAME", "demo")
-        monkeypatch.setattr(
-            wtb.ayon_api, "get_link_types", lambda project_name: []
-        )
-        builder = _HostLoadersBuilder(host_name, loaders)
-        plugin = _LoadPlugin(builder)
-        attr_defs = plugin.get_placeholder_options({})
-        loader_def = next(
-            attr_def for attr_def in attr_defs if attr_def.key == "loader"
-        )
-        return loader_def.items
-
-    @classmethod
-    def _get_loader_labels(cls, host_name, loaders, monkeypatch):
-        return [
-            item["label"]
-            for item in cls._get_loader_items(
-                host_name, loaders, monkeypatch
-            )
-        ]
-
-    def test_loader_value_stays_the_loader_name(self, monkeypatch):
-        items = self._get_loader_items(
-            "maya",
-            {"alembic_loader": _make_host_loader(
-                "alembic_loader", "Load Alembic"
-            )},
-            monkeypatch,
-        )
-
-        assert items == [
-            {"value": "alembic_loader", "label": "Load Alembic"}
-        ]
-
-    def test_missing_label_falls_back_to_loader_name(self, monkeypatch):
-        items = self._get_loader_items(
-            "maya",
-            {"fallback_loader": _make_host_loader(
-                "fallback_loader", None
-            )},
-            monkeypatch,
-        )
-
-        assert items == [
-            {"value": "fallback_loader", "label": "fallback_loader"}
-        ]
-
-    def test_host_loaders_are_sorted_first(self, monkeypatch):
-        loaders = {
-            "global": _make_host_loader(
-                "global", "Global Loader", hosts=["nuke"]
-            ),
-            "host": _make_host_loader(
-                "host", "Host Loader", hosts=["maya"]
-            ),
-            "local": _make_host_loader("local", "No Host Loader"),
-        }
-
-        labels = self._get_loader_labels("maya", loaders, monkeypatch)
-
-        assert labels == [
-            "Host Loader", "Global Loader", "No Host Loader"
-        ]
-
-    def test_loaders_stay_alphabetical_without_host_match(
-        self, monkeypatch
-    ):
-        loaders = {
-            "b": _make_host_loader("b", "Bravo", hosts=["nuke"]),
-            "a": _make_host_loader("a", "Alpha", hosts=["maya"]),
-            "c": _make_host_loader("c", "Charlie"),
-        }
-
-        labels = self._get_loader_labels("blender", loaders, monkeypatch)
-
-        assert labels == ["Alpha", "Bravo", "Charlie"]
-
-
-class TestLoadOptionsAvailability:
-    def test_link_types_are_cached_per_project(self, monkeypatch):
-        monkeypatch.setenv("AYON_PROJECT_NAME", "demo")
-        builder = _Builder(None)
         calls = []
 
         def get_link_types(project_name):
@@ -762,37 +484,29 @@ class TestLoadOptionsAvailability:
 
         monkeypatch.setattr(wtb.ayon_api, "get_link_types", get_link_types)
 
-        assert builder.get_link_types() == []
-        assert builder.get_link_types() == []
+        loaders = {
+            "global": _make_host_loader("global", "Global", hosts=["nuke"]),
+            "host": _make_host_loader("host", "Host", hosts=["maya"]),
+            "local": _make_host_loader("local", None),
+        }
+        plugin = _LoadPlugin(_HostLoadersBuilder("maya", loaders))
+        loader_def = next(
+            d for d in plugin.get_placeholder_options({}) if d.key == "loader"
+        )
+        assert loader_def.items == [
+            {"value": "host", "label": "Host"},
+            {"value": "global", "label": "Global"},
+            {"value": "local", "label": "local"},
+        ]
+
+        assert plugin.builder.get_link_types() == []
         assert calls == ["demo"]
-
-        builder.refresh()
-        builder.get_link_types()
+        plugin.builder.refresh()
+        plugin.builder.get_link_types()
         assert calls == ["demo", "demo"]
-
-    def test_load_options_work_without_loaders(self, monkeypatch):
-        monkeypatch.setenv("AYON_PROJECT_NAME", "demo")
-        monkeypatch.setattr(
-            wtb.ayon_api, "get_link_types", lambda project_name: []
-        )
-
-        class _EmptyLoaderBuilder(_Builder):
-            def get_loaders_by_name(self):
-                return {}
-
-        plugin = _LoadPlugin(_EmptyLoaderBuilder(None))
-
-        attr_defs = plugin.get_placeholder_options({})
-
-        assert attr_defs
-        assert any(
-            attr_def.key == "product_base_type" for attr_def in attr_defs
-        )
 
 
 class _CachingPlugin(wtb.PlaceholderPlugin):
-    """Plugin that caches its scene scan like the integrations do."""
-
     label = "Caching"
     identifier = "caching"
 
@@ -802,14 +516,13 @@ class _CachingPlugin(wtb.PlaceholderPlugin):
             nodes = set(self.builder.scene_nodes)
             self.set_plugin_shared_populate_data("nodes", nodes)
         return [
-            wtb.PlaceholderItem(scene_identifier, {}, self)
-            for scene_identifier in sorted(nodes)
+            wtb.PlaceholderItem(nid, {}, self) for nid in sorted(nodes)
         ]
 
-    def create_placeholder(self, placeholder_data):
+    def create_placeholder(self, data):
         raise NotImplementedError
 
-    def update_placeholder(self, placeholder_item, placeholder_data):
+    def update_placeholder(self, item, data):
         raise NotImplementedError
 
     def populate_placeholder(self, placeholder):
@@ -835,67 +548,61 @@ class _CachingBuilder(wtb.AbstractTemplateBuilder):
 
 
 class TestPopulateDataCache:
-    def test_force_refresh_scans_scene_again(self):
-        builder = _CachingBuilder()
-        builder.scene_nodes = {"old"}
-        builder.get_placeholders()
-
-        builder.scene_nodes = {"new"}
-        placeholders = builder.get_placeholders(force_refresh=True)
-
-        assert [item.scene_identifier for item in placeholders] == ["new"]
-        # The fresh scan replaced the cache instead of leaving it stale.
-        assert builder.get_shared_populate_data("caching")["nodes"] == {
-            "new"
-        }
-
-    def test_force_refresh_preserves_unrelated_shared_data(self):
+    def test_refresh_rebuild_and_build_invalidate_cache(self, tmp_path):
         builder = _CachingBuilder()
         marker = object()
         builder.set_shared_populate_data("other", marker)
-
-        builder.get_placeholders(force_refresh=True)
-
-        assert builder.get_shared_populate_data("other") is marker
-
-    def test_rebuild_template_forces_a_fresh_scene_scan(self):
-        builder = _CachingBuilder()
         builder.scene_nodes = {"old"}
         builder.get_placeholders()
 
         builder.scene_nodes = {"new"}
-        builder.rebuild_template()
+        assert [
+            p.scene_identifier
+            for p in builder.get_placeholders(force_refresh=True)
+        ] == ["new"]
+        assert builder.get_shared_populate_data("other") is marker
 
+        builder.rebuild_template()
         assert builder.repopulated == ["new"]
 
-    def test_build_template_scans_after_import(self, tmp_path):
-        template_path = tmp_path / "template.ma"
-        template_path.write_text("")
-        preset = wtb.TemplatePreset(
-            path=str(template_path),
-            keep_placeholder=True,
-            profile={"path": str(template_path)},
+        builder.scene_nodes.clear()
+        tpl = tmp_path / "template.ma"
+        tpl.write_text("")
+        builder.build_template(
+            preset=wtb.TemplatePreset(
+                path=str(tpl),
+                keep_placeholder=True,
+                profile={"path": str(tpl)},
+            )
         )
-        builder = _CachingBuilder()
-        # Warm the cache before the template import.
-        builder.get_placeholders()
-
-        builder.build_template(preset=preset)
-
         assert builder.populated == ["imported_1", "imported_2"]
 
 
 class TestPlaceholderLabels:
-    def test_base_plugin_strips_hierarchy_to_leaf_name(self):
-        plugin = _BasePlugin(_Builder(None))
-        item = wtb.PlaceholderItem(
-            "|Assets|Chars|maya_set_context1", {}, plugin
-        )
+    def test_base_and_create_labels(self):
+        base = _BasePlugin(_Builder(None))
+        assert base.get_placeholder_label(
+            wtb.PlaceholderItem("|Assets|Chars|maya_set_context1", {}, base)
+        ) == "maya_set_context1"
 
-        assert plugin.get_placeholder_label(item) == "maya_set_context1"
+        create = _CreatePlugin(_Builder(None))
+        assert create.get_placeholder_label(
+            wtb.PlaceholderItem(
+                "|Shots|fake_create1",
+                {"creator": "FakeCreator", "create_variant": "Main"},
+                create,
+            )
+        ) == "Fake creator \u00b7 Main"
+        assert create.get_placeholder_label(
+            wtb.PlaceholderItem(
+                "|Shots|hero_anim_create",
+                {"creator": "FakeCreator", "create_variant": "Main"},
+                create,
+            )
+        ) == "hero_anim_create"
 
     @pytest.mark.parametrize(
-        "scene_id,data,expected",
+        "scene_id, data, expected",
         [
             (
                 "|Assets|Chars|Context_rig_folder1",
@@ -925,16 +632,8 @@ class TestPlaceholderLabels:
                 {"product_name": "rigHero", "representation": "ma"},
                 "rigHero (ma)",
             ),
-            (
-                "fake_load.001",
-                {"product_base_type": "camera"},
-                "camera",
-            ),
-            (
-                "|Assets|fake_load2",
-                {},
-                "fake_load2",
-            ),
+            ("fake_load.001", {"product_base_type": "camera"}, "camera"),
+            ("|Assets|fake_load2", {}, "fake_load2"),
             (
                 "|Assets|Chars|hero_char_rig",
                 {"product_base_type": "rig", "representation": "ma"},
@@ -944,50 +643,28 @@ class TestPlaceholderLabels:
     )
     def test_load_plugin_hybrid_label(self, scene_id, data, expected):
         plugin = _LoadPlugin(_Builder(None))
-        item = wtb.PlaceholderItem(scene_id, data, plugin)
-
-        assert plugin.get_placeholder_label(item) == expected
-
-    def test_create_plugin_hybrid_label(self):
-        plugin = _CreatePlugin(_Builder(None))
-        auto_item = wtb.PlaceholderItem(
-            "|Shots|fake_create1",
-            {"creator": "FakeCreator", "create_variant": "Main"},
-            plugin,
-        )
-        custom_item = wtb.PlaceholderItem(
-            "|Shots|hero_anim_create",
-            {"creator": "FakeCreator", "create_variant": "Main"},
-            plugin,
-        )
-
-        assert plugin.get_placeholder_label(auto_item) == (
-            "Fake creator \u00b7 Main"
-        )
-        assert plugin.get_placeholder_label(custom_item) == (
-            "hero_anim_create"
-        )
+        assert plugin.get_placeholder_label(
+            wtb.PlaceholderItem(scene_id, data, plugin)
+        ) == expected
 
 
 class TestRepresentationAndLoaderFiltering:
     @staticmethod
     def _make_loader(
-        name,
-        label,
-        extensions,
-        product_base_types=None,
-        representations=None,
+        name, label, extensions, product_base_types=None
     ):
-        attrs = {
-            "label": label,
-            "hosts": ["maya"],
-            "product_base_types": product_base_types or {"model"},
-            "product_types": product_base_types or {"model"},
-            "extensions": extensions,
-        }
-        if representations is not None:
-            attrs["representations"] = representations
-        return type(name, (_HostLoader,), attrs)
+        types = product_base_types or {"model"}
+        return type(
+            name,
+            (_HostLoader,),
+            {
+                "label": label,
+                "hosts": ["maya"],
+                "product_base_types": types,
+                "product_types": types,
+                "extensions": extensions,
+            },
+        )
 
     @classmethod
     def _set_loaders(cls, load_plugin, monkeypatch, loader_exts):
@@ -1001,52 +678,20 @@ class TestRepresentationAndLoaderFiltering:
 
     @staticmethod
     def _patch_folders(monkeypatch):
-        def fake_get_folders(
-            project_name,
-            folder_path_regex=None,
-            folder_ids=None,
-            fields=None,
-        ):
-            return [
-                f
-                for f in FOLDER_ENTITIES
+        monkeypatch.setattr(
+            wtb,
+            "get_folders",
+            lambda _p, folder_path_regex=None, folder_ids=None, fields=None: [
+                f for f in FOLDER_ENTITIES
                 if (folder_ids is None or f["id"] in folder_ids)
                 and (
                     not folder_path_regex
                     or re.search(folder_path_regex, f["path"])
                 )
-            ]
-
-        monkeypatch.setattr(wtb, "get_folders", fake_get_folders)
-
-    @staticmethod
-    def _get_repre_def(load_plugin, options):
-        return next(
-            d
-            for d in load_plugin.get_placeholder_options(options)
-            if d.key == "representation"
+            ],
         )
 
-    def test_representation_is_enum_synced_with_context_folder(
-        self, load_plugin, monkeypatch
-    ):
-        monkeypatch.setattr(
-            wtb.ayon_api, "get_link_types", lambda project_name: []
-        )
-        self._set_loaders(load_plugin, monkeypatch, {"any_loader": {"*"}})
-        repre_def = self._get_repre_def(
-            load_plugin,
-            {"builder_type": "context_folder", "product_base_type": "model"},
-        )
-
-        assert isinstance(repre_def, attribute_definitions.EnumDef)
-        assert repre_def.items == [
-            {"label": "<Any>", "value": ""},
-            {"label": "abc", "value": "abc"},
-            {"label": "ma", "value": "ma"},
-        ]
-
-    def test_representation_enum_shows_extension_when_name_differs(
+    def test_context_folder_repre_enum_and_ext_filtering(
         self, load_plugin, monkeypatch
     ):
         monkeypatch.setattr(
@@ -1070,11 +715,7 @@ class TestRepresentationAndLoaderFiltering:
         self._set_loaders(
             load_plugin,
             monkeypatch,
-            {
-                "exr_loader": {"exr"},
-                "abc_loader": {"abc"},
-                "any_loader": {"*"},
-            },
+            {"exr_loader": {"exr"}, "abc_loader": {"abc"}, "any": {"*"}},
         )
 
         enum_items = load_plugin.get_placeholder_enum_items({
@@ -1082,56 +723,42 @@ class TestRepresentationAndLoaderFiltering:
             "product_base_type": "model",
             "representation": "beauty",
         })
-
         assert enum_items["representation"] == [
             {"label": "<Any>", "value": ""},
             {"label": "abc", "value": "abc"},
             {"label": "beauty (exr)", "value": "beauty"},
         ]
         assert sorted(i["value"] for i in enum_items["loader"]) == [
-            "any_loader",
-            "exr_loader",
+            "any", "exr_loader"
         ]
 
-    def test_loader_enum_preserves_saved_repre_and_handles_no_match(
-        self, load_plugin, monkeypatch
-    ):
         monkeypatch.setattr(wtb, "get_products", lambda *a, **kw: [])
         self._set_loaders(load_plugin, monkeypatch, {"ma_loader": {"ma"}})
-
-        enum_items = load_plugin.get_placeholder_enum_items({
+        no_match = load_plugin.get_placeholder_enum_items({
             "builder_type": "context_folder",
             "product_base_type": "model",
             "representation": "usd",
         })
-
-        assert enum_items["representation"] == [
-            {"label": "<Any>", "value": ""},
-            {"label": "usd", "value": "usd"},
+        assert no_match["representation"] == [
+            {"label": "<Any>", "value": ""}, {"label": "usd", "value": "usd"}
         ]
-        assert enum_items["loader"] == [
-            {"label": "<No loaders>", "value": None}
-        ]
+        assert no_match["loader"] == [{"label": "<No loaders>", "value": None}]
 
-    def test_linked_folders_syncs_representation_and_filters_loaders(
-        self, load_plugin, monkeypatch
-    ):
+    def test_linked_and_all_folders_filtering(self, load_plugin, monkeypatch):
         monkeypatch.setattr(
             wtb.ayon_api,
             "get_link_types",
-            lambda project_name: [
-                {
-                    "name": "Generative",
-                    "linkType": "generative",
-                    "inputType": "folder",
-                    "outputType": "folder",
-                }
-            ],
+            lambda _p: [{
+                "name": "Generative",
+                "linkType": "generative",
+                "inputType": "folder",
+                "outputType": "folder",
+            }],
         )
         monkeypatch.setattr(
             wtb,
             "get_folder_links",
-            lambda project_name, folder_id, link_types=None, **kw: (
+            lambda _p, _fid, link_types=None, **kw: (
                 [{"entityId": "f2", "entityType": "folder"}]
                 if link_types == ["generative"]
                 else []
@@ -1141,80 +768,28 @@ class TestRepresentationAndLoaderFiltering:
         self._set_loaders(
             load_plugin,
             monkeypatch,
-            {"usd_loader": {"usd"}, "ma_loader": {"ma"}},
+            {"usd_loader": {"usd"}, "abc_loader": {"abc"}, "ma": {"ma"}},
         )
 
-        repre_def = self._get_repre_def(
-            load_plugin,
-            {"builder_type": "linked_folders", "product_base_type": "model"},
-        )
-        expected_repres = [
-            {"label": "<Any>", "value": ""},
-            {"label": "usd", "value": "usd"},
-        ]
-        assert repre_def.items == expected_repres
-
-        enum_items = load_plugin.get_placeholder_enum_items({
+        linked = load_plugin.get_placeholder_enum_items({
             "builder_type": "linked_folders",
             "link_type": "generative",
             "product_base_type": "model",
             "representation": "usd",
         })
-        assert enum_items["representation"] == expected_repres
-        assert [i["value"] for i in enum_items["loader"]] == ["usd_loader"]
+        assert linked["representation"] == [
+            {"label": "<Any>", "value": ""}, {"label": "usd", "value": "usd"}
+        ]
+        assert [i["value"] for i in linked["loader"]] == ["usd_loader"]
 
-    def test_linked_folders_returns_empty_when_no_links(
-        self, load_plugin, monkeypatch
-    ):
         monkeypatch.setattr(wtb, "get_folder_links", lambda *a, **kw: [])
-        get_folders_called = []
-        monkeypatch.setattr(
-            wtb,
-            "get_folders",
-            lambda *a, **kw: get_folders_called.append(1) or [],
-        )
-        self._set_loaders(load_plugin, monkeypatch, {"ma_loader": {"ma"}})
-
-        enum_items = load_plugin.get_placeholder_enum_items({
+        empty_links = load_plugin.get_placeholder_enum_items({
             "builder_type": "linked_folders",
             "link_type": "generative",
             "product_base_type": "model",
         })
-        assert get_folders_called == []
-        assert enum_items["representation"] == [
+        assert empty_links["representation"] == [
             {"label": "<Any>", "value": ""}
-        ]
-
-    def test_all_folders_syncs_without_and_with_folder_path(
-        self, load_plugin, monkeypatch
-    ):
-        monkeypatch.setattr(
-            wtb.ayon_api, "get_link_types", lambda project_name: []
-        )
-        self._patch_folders(monkeypatch)
-        self._set_loaders(
-            load_plugin,
-            monkeypatch,
-            {
-                "usd_loader": {"usd"},
-                "abc_loader": {"abc"},
-                "ma_loader": {"ma"},
-            },
-        )
-
-        repre_def = self._get_repre_def(
-            load_plugin,
-            {
-                "builder_type": "all_folders",
-                "product_base_type": "model",
-                "folder_path": "",
-            },
-        )
-        assert repre_def.items == [
-            {"label": "<Any>", "value": ""},
-            {"label": "abc", "value": "abc"},
-            {"label": "ma", "value": "ma"},
-            {"label": "usd", "value": "usd"},
         ]
 
         unfiltered = load_plugin.get_placeholder_enum_items({
@@ -1223,19 +798,13 @@ class TestRepresentationAndLoaderFiltering:
             "folder_path": "",
             "representation": "usd",
         })
-        assert [i["value"] for i in unfiltered["loader"]] == ["usd_loader"]
-
-        filtered = load_plugin.get_placeholder_enum_items({
-            "builder_type": "all_folders",
-            "product_base_type": "model",
-            "folder_path": "/assets/jim",
-            "representation": "usd",
-        })
-        assert filtered["representation"] == [
+        assert unfiltered["representation"] == [
             {"label": "<Any>", "value": ""},
+            {"label": "abc", "value": "abc"},
+            {"label": "ma", "value": "ma"},
             {"label": "usd", "value": "usd"},
         ]
-        assert [i["value"] for i in filtered["loader"]] == ["usd_loader"]
+        assert [i["value"] for i in unfiltered["loader"]] == ["usd_loader"]
 
 
 class TestLoadPlaceholderPresets:

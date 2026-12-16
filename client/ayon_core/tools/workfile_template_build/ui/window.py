@@ -30,10 +30,10 @@ from .editor_widget import (
     OPTIONS_CONTENT_OBJECT_NAME,
     OPTIONS_SCROLL_OBJECT_NAME,
     PlaceholderEditorWidget,
+    create_preset_worker,
 )
 from .guide_widget import PlaceholderGuideWidget
 from .placeholders_widget import PlaceholdersWidget
-from .preview_worker import create_preset_worker
 from .template_build_page import TemplateBuildPage
 from .utils import (
     DIVIDER_COLOR,

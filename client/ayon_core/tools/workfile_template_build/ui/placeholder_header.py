@@ -8,7 +8,7 @@ from qtpy import QtCore, QtGui, QtWidgets
 
 from ayon_core.ui.components import AYContainer, AYLabel
 
-from .placeholder_icons import get_placeholder_icon
+from .utils import get_placeholder_icon
 
 # Space between the icon, name and actions of the edited placeholder
 HEADER_SPACING = 10
@@ -73,44 +73,22 @@ class PlaceholderHeaderWidget(AYContainer):
         self._place_actions()
 
     def get_actions_widget(self) -> AYContainer:
-        """Container of the placeholder action buttons.
-
-        Returns:
-            AYContainer: Container with horizontal layout.
-
-        """
+        """Container of the placeholder action buttons."""
         return self._actions_widget
 
     def set_actions_visible(self, visible: bool) -> None:
-        """Show the placeholder actions.
-
-        Args:
-            visible (bool): Actions are visible.
-
-        """
+        """Show or hide the placeholder action buttons."""
         self._actions_widget.setVisible(visible)
         self._place_actions()
 
     def are_actions_below(self) -> bool:
-        """Actions are on a row below the name.
-
-        Returns:
-            bool: Actions are below the name.
-
-        """
+        """Return whether actions wrapped to a row below the name."""
         return bool(self._actions_below)
 
     def set_header(
         self, icon: Optional[QtGui.QIcon], title: str, subtitle: str
     ) -> None:
-        """Show the placeholder.
-
-        Args:
-            icon (Optional[QtGui.QIcon]): Icon of the placeholder type.
-            title (str): Name of the placeholder.
-            subtitle (str): Text below the name.
-
-        """
+        """Update header icon, title, and subtitle."""
         if icon is not None:
             self._icon_label.set_icon(icon)
         self._title_label.setText(title)

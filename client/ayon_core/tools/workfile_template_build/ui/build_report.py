@@ -29,17 +29,7 @@ STATUS_LABELS = {
 
 
 class BuildReportDialog(QtWidgets.QDialog):
-    """Report of the last template build.
-
-    Shows the placeholders that were processed in the order they were
-    processed, their status, duration and error. The captured build log
-    is available in a separate tab.
-
-    Args:
-        controller (WorkfileTemplateBuilderController): Tool controller.
-        parent (Optional[QtWidgets.QWidget]): Parent widget.
-
-    """
+    """Dialog showing steps, errors, log, and history of template builds."""
 
     def __init__(
         self,
@@ -127,9 +117,8 @@ class BuildReportDialog(QtWidgets.QDialog):
             layout_spacing=6,
         )
         btns_widget.addStretch(1)
-        btns_widget.add_widget(copy_report_btn)
-        btns_widget.add_widget(copy_log_btn)
-        btns_widget.add_widget(close_btn)
+        for btn in (copy_report_btn, copy_log_btn, close_btn):
+            btns_widget.add_widget(btn)
 
         layout = QtWidgets.QVBoxLayout(self)
         layout.addWidget(title_label)

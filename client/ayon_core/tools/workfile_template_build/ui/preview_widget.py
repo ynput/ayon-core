@@ -11,8 +11,7 @@ from ayon_core.pipeline.workfile.workfile_template_builder import (
 )
 from ayon_core.ui.components import AYContainer, AYLabel, AYTreeView
 
-from .placeholder_item_delegate import COLUMN_PADDING
-from .utils import get_warning_color
+from .utils import COLUMN_PADDING, get_warning_color
 
 # Maximum height of the preview entries view
 MAX_PREVIEW_HEIGHT = 200
