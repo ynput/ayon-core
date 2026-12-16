@@ -1,5 +1,9 @@
+from __future__ import annotations
+
 import collections
+from dataclasses import dataclass
 from functools import partial
+from typing import TYPE_CHECKING
 
 from qtpy import QtWidgets, QtCore, QtGui
 import qtawesome
@@ -38,6 +42,9 @@ from .model import (
 from .delegates import VersionDelegate
 from .select_version_dialog import SelectVersionDialog, VersionOption
 
+if TYPE_CHECKING:
+    from .models.containers import VersionItem
+
 DEFAULT_COLOR = "#fb9c15"
 VERSION_UP_SHORTCUT = "Ctrl+Up"
 VERSION_DOWN_SHORTCUT = "Ctrl+Down"
@@ -46,8 +53,45 @@ VERSION_LATEST_SHORTCUT = "Ctrl+Shift+Up"
 log = Logger.get_logger("SceneInventory")
 
 
-def _get_stepped_version(version_item, version_items_by_id, step):
-    """Get version to update to when stepping from current version.
+@dataclass
+class _UpdateVersions:
+    """Version to update a container to by each version action.
+
+    Value is 'None' if the action has no version to update the container to.
+
+    Attributes:
+        latest (int | None): '-1' (latest version) if the container is not
+            on the latest version yet.
+        version_up (int | None): Next existing version.
+        version_down (int | None): Previous existing version.
+        approved (int | None): Last approved version if it is not loaded.
+        hero (HeroVersionType | None): Hero version if the product has one
+            and it is not loaded.
+        versioned (int | None): Version the loaded hero version represents.
+
+    """
+    # TODO: Use `@dataclass(slots=True)` when we drop Python 3.9 support.
+    __slots__ = (
+        "latest",
+        "version_up",
+        "version_down",
+        "approved",
+        "hero",
+        "versioned",
+    )
+    latest: int | None
+    version_up: int | None
+    version_down: int | None
+    approved: int | None
+    hero: HeroVersionType | None
+    versioned: int | None
+
+
+def _get_update_versions(
+    version_item: VersionItem,
+    version_items_by_id: dict[str, VersionItem],
+) -> _UpdateVersions:
+    """Get version to update to for each version action of an item.
 
     Versions that do not exist are skipped, so stepping always ends up
     on the closest existing version. Hero version is stepped from the
@@ -57,59 +101,40 @@ def _get_stepped_version(version_item, version_items_by_id, step):
         version_item (VersionItem): Current version.
         version_items_by_id (dict[str, VersionItem]): All versions of
             the product.
-        step (Optional[int]): Positive number to go to next version,
-            negative number to go to previous version. Use 'None' to
-            update to latest version.
 
     Returns:
-        Optional[int]: Version to update to, '-1' for latest version or
-            'None' if there is no version to update to.
-
-    """
-    if step is None:
-        if version_item.is_hero or not version_item.is_latest:
-            return -1
-        return None
-
-    current_version = abs(version_item.version)
-    versions = sorted(
-        item.version
-        for item in version_items_by_id.values()
-        if not item.is_hero
-    )
-    if step > 0:
-        return next((v for v in versions if v > current_version), None)
-    return next(
-        (v for v in reversed(versions) if v < current_version), None
-    )
-
-
-def _get_update_versions(version_item, version_items_by_id):
-    """Get version to update to for each version action of an item.
-
-    Args:
-        version_item (VersionItem): Current version.
-        version_items_by_id (dict[str, VersionItem]): All versions of
-            the product.
-
-    Returns:
-        dict[str, Union[int, HeroVersionType]]: Version to update to by
-            action key. Actions that have no version to update to are
-            not included.
+        _UpdateVersions: Version to update to by each version action.
 
     """
     version_items = version_items_by_id.values()
-    versions = {
-        "latest": _get_stepped_version(
-            version_item, version_items_by_id, None
+    current_version = abs(version_item.version)
+    versions = sorted(
+        item.version
+        for item in version_items
+        if not item.is_hero
+    )
+
+    latest = None
+    if version_item.is_hero or not version_item.is_latest:
+        latest = -1
+
+    hero = None
+    versioned = None
+    if not version_item.is_hero:
+        if any(item.is_hero for item in version_items):
+            hero = HeroVersionType(-1)
+
+    # Versioned item of the hero version must exist
+    elif current_version in versions:
+        versioned = current_version
+
+    return _UpdateVersions(
+        latest=latest,
+        version_up=next((v for v in versions if v > current_version), None),
+        version_down=next(
+            (v for v in reversed(versions) if v < current_version), None
         ),
-        "version_up": _get_stepped_version(
-            version_item, version_items_by_id, 1
-        ),
-        "version_down": _get_stepped_version(
-            version_item, version_items_by_id, -1
-        ),
-        "approved": next(
+        approved=next(
             (
                 item.version
                 for item in version_items
@@ -119,20 +144,9 @@ def _get_update_versions(version_item, version_items_by_id):
             ),
             None
         ),
-    }
-    if not version_item.is_hero:
-        if any(item.is_hero for item in version_items):
-            versions["hero"] = HeroVersionType(-1)
-
-    # Versioned item of the hero version must exist
-    elif any(item.version == -version_item.version for item in version_items):
-        versions["versioned"] = -version_item.version
-
-    return {
-        action_key: version
-        for action_key, version in versions.items()
-        if version is not None
-    }
+        hero=hero,
+        versioned=versioned,
+    )
 
 
 class SceneInventoryView(QtWidgets.QTreeView):
@@ -356,9 +370,15 @@ class SceneInventoryView(QtWidgets.QTreeView):
             if version_item is None:
                 continue
 
-            new_version = _get_stepped_version(
-                version_item, version_items_by_id, step
+            item_versions = _get_update_versions(
+                version_item, version_items_by_id
             )
+            if step is None:
+                new_version = item_versions.latest
+            elif step > 0:
+                new_version = item_versions.version_up
+            else:
+                new_version = item_versions.version_down
             if new_version is None:
                 continue
 
@@ -504,10 +524,10 @@ class SceneInventoryView(QtWidgets.QTreeView):
             for project_name, product_ids in product_ids_by_project.items()
         }
 
-        # Version to update to by item id for each version action. Items
-        #   an action can't update are missing. Actions without items are
-        #   disabled and explain why in their tooltip.
-        versions_by_action = collections.defaultdict(dict)
+        # Versions to update to by item id. Actions without a version to
+        #   update to for any item are disabled and explain why in their
+        #   tooltip.
+        update_versions_by_item_id = {}
         updatable_item_ids = []
         has_loaded_hero_versions = False
         has_available_hero_version = False
@@ -545,10 +565,9 @@ class SceneInventoryView(QtWidgets.QTreeView):
 
             item_id = container_item.item_id
             updatable_item_ids.append(item_id)
-            for action_key, version in _get_update_versions(
+            update_versions_by_item_id[item_id] = _get_update_versions(
                 version_item, version_items_by_id
-            ).items():
-                versions_by_action[action_key][item_id] = version
+            )
 
         def disable_action(action, reason=None):
             # Reason of the action is valid only for updatable items
@@ -568,7 +587,13 @@ class SceneInventoryView(QtWidgets.QTreeView):
             action = QtWidgets.QAction(
                 qtawesome.icon(icon_name, color=color), label, menu
             )
-            versions_by_item_id = versions_by_action[action_key]
+            versions_by_item_id = {}
+            for item_id, update_versions in (
+                update_versions_by_item_id.items()
+            ):
+                version = getattr(update_versions, action_key)
+                if version is not None:
+                    versions_by_item_id[item_id] = version
             action.triggered.connect(
                 lambda: self._update_containers(
                     list(versions_by_item_id.keys()),

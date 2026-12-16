@@ -503,3 +503,37 @@ def test_switch_to_versioned_skips_not_found_containers(
     _trigger_menu_action(view, "Switch to versioned")
 
     assert sorted(update_calls) == [("chair_CON", 2), ("table_CON", 2)]
+
+
+@pytest.mark.parametrize(
+    "step, expected",
+    [
+        (1, [("chair_CON", 2)]),
+        (-1, [("lamp_CON", 1), ("table_CON", 1)]),
+        (None, [("chair_CON", -1), ("lamp_CON", -1)]),
+    ],
+)
+def test_version_shortcuts_step_from_current_version(
+    qtbot, update_calls, step, expected
+):
+    """Version shortcuts step each item from its own current version.
+
+    Hero version is stepped from the version it represents. Items without
+    a version to step to are not updated.
+    """
+    _controller, view = _create_view(
+        qtbot,
+        [
+            _product("chair", 1),
+            _product("table", 2),
+            _product("lamp", -2),
+        ],
+    )
+    view.selectAll()
+
+    if step is None:
+        view._on_version_latest_shortcut()
+    else:
+        view._on_version_step_shortcut(step)
+
+    assert sorted(update_calls) == expected
