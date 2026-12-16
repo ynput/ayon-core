@@ -332,20 +332,36 @@ class PlaceholderGuideWidget(AYContainer):
         self._preset_buttons: list[AYButton] = []
         self._guide_active = False
 
-    def set_preset_items(
-        self, preset_items: list[PlaceholderPresetItem]
-    ) -> None:
-        """Show quick-pick preset buttons for the current context folder."""
+    def clear_presets(self) -> None:
+        """Remove preset buttons and break style context reference cycles."""
         layout = self._presets_flow.layout()
         while layout.count():
             item = layout.takeAt(0)
             widget = item.widget()
             if widget is not None:
+                style_data = getattr(widget, "_style_data", None)
+                if style_data is not None and hasattr(
+                    style_data, "set_context"
+                ):
+                    style_data.set_context(None)
                 widget.setParent(None)
                 widget.deleteLater()
-
-        self._preset_items = list(preset_items[:12])
         self._preset_buttons = []
+        self._preset_items = []
+
+    def set_preset_items(
+        self, preset_items: list[PlaceholderPresetItem]
+    ) -> None:
+        """Show quick-pick preset buttons for the current context folder."""
+        new_items = list(preset_items[:12])
+        if new_items == self._preset_items:
+            self._presets_section.setVisible(
+                self._guide_active and bool(self._preset_items)
+            )
+            return
+
+        self.clear_presets()
+        self._preset_items = new_items
         for preset in self._preset_items:
             icon_name = (
                 preset.icon.get("name")

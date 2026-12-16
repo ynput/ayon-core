@@ -1158,3 +1158,29 @@ class TestPlaceholderPresets:
             controller._get_plugin("fake"), "get_placeholder_presets", boom
         )
         assert controller.get_placeholder_preset_items() == []
+
+    def test_caches_presets_and_invalidates_on_context_or_reset(
+        self, controller, monkeypatch
+    ):
+        calls = []
+
+        def fake_presets(self):
+            calls.append(1)
+            return [PlaceholderPreset(label="model (abc)")]
+
+        monkeypatch.setattr(_Plugin, "get_placeholder_presets", fake_presets)
+        monkeypatch.setattr(
+            _ReadOnlyPlugin, "get_placeholder_presets", lambda self: []
+        )
+
+        assert len(controller.get_placeholder_preset_items()) == 1
+        assert len(controller.get_placeholder_preset_items()) == 1
+        assert len(calls) == 1
+
+        controller.set_build_context("/shots/sh010", "animation")
+        controller.get_placeholder_preset_items()
+        assert len(calls) == 2
+
+        controller.reset()
+        controller.get_placeholder_preset_items()
+        assert len(calls) == 3

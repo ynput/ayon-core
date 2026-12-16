@@ -1720,7 +1720,7 @@ class TestDynamicEnumItems:
 
 class TestCurrentFolderPresets:
     def test_guide_shows_presets_and_opens_prefilled_create_mode(
-        self, window, monkeypatch
+        self, window, monkeypatch, qtbot
     ):
         preset = PlaceholderPreset(
             label="model (abc)",
@@ -1730,9 +1730,11 @@ class TestCurrentFolderPresets:
         monkeypatch.setattr(
             _Plugin, "get_placeholder_presets", lambda self: [preset]
         )
+        window._controller._preset_items_cache = None
         window._update_presets()
 
         guide = window._hint_widget
+        qtbot.waitUntil(lambda: len(guide._preset_buttons) == 1)
         assert not guide._presets_section.isHidden()
         assert [b.text() for b in guide._preset_buttons] == ["model (abc)"]
         assert window._placeholders_widget._create_btn._preset_items == [
@@ -1755,13 +1757,15 @@ class TestCurrentFolderPresets:
         }
 
     def test_guide_hides_presets_when_empty_and_refreshes_with_context(
-        self, window, monkeypatch
+        self, window, monkeypatch, qtbot
     ):
         presets = []
         monkeypatch.setattr(
             _Plugin, "get_placeholder_presets", lambda self: list(presets)
         )
+        window._controller._preset_items_cache = None
         window._update_presets()
+        qtbot.waitUntil(lambda: window._preset_worker is None)
         assert window._hint_widget._presets_section.isHidden()
 
         presets.append(
@@ -1769,7 +1773,30 @@ class TestCurrentFolderPresets:
         )
         window._controller.set_build_context("/shots/sh010", "rigging")
 
+        qtbot.waitUntil(lambda: len(window._hint_widget._preset_buttons) == 1)
         assert not window._hint_widget._presets_section.isHidden()
         assert [b.text() for b in window._hint_widget._preset_buttons] == [
             "rig (ma)"
         ]
+
+    def test_guide_reuses_unchanged_buttons_and_clears_style_context(
+        self, window
+    ):
+        guide = window._hint_widget
+        guide.set_guide(False)
+        item = PlaceholderPresetItem(
+            plugin_identifier="fake",
+            plugin_label="Fake",
+            label="model (abc)",
+            data={"name": "preset_model"},
+        )
+        guide.set_preset_items([item])
+        first_buttons = list(guide._preset_buttons)
+        assert len(first_buttons) == 1
+
+        guide.set_preset_items([item])
+        assert guide._preset_buttons == first_buttons
+
+        guide.clear_presets()
+        assert guide._preset_buttons == []
+        assert first_buttons[0]._style_data._context is None

@@ -66,3 +66,42 @@ def create_preview_worker(
 ) -> PreviewWorker:
     """Create a preview worker."""
     return PreviewWorker(controller, plugin_identifier, values, generation)
+
+
+class PresetWorkerSignals(QtCore.QObject):
+    """Signals emitted from the preset worker thread."""
+
+    finished = QtCore.Signal(int, object)
+
+
+class PresetWorker(QtCore.QRunnable):
+    """Collect current-folder presets without blocking the GUI thread."""
+
+    def __init__(
+        self,
+        controller: WorkfileTemplateBuilderController,
+        generation: int,
+    ):
+        super().__init__()
+        self.signals = PresetWorkerSignals()
+        self._controller = controller
+        self._generation = generation
+        self.setAutoDelete(True)
+
+    def run(self) -> None:
+        try:
+            presets = self._controller.get_placeholder_preset_items()
+        except Exception:
+            presets = []
+        try:
+            self.signals.finished.emit(self._generation, presets)
+        except RuntimeError:
+            pass
+
+
+def create_preset_worker(
+    controller: WorkfileTemplateBuilderController,
+    generation: int,
+) -> PresetWorker:
+    """Create a preset discovery worker."""
+    return PresetWorker(controller, generation)

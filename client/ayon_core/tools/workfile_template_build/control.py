@@ -20,6 +20,7 @@ from ayon_core.pipeline import (
 from ayon_core.pipeline.workfile.workfile_template_builder import (
     AbstractTemplateBuilder,
     PlaceholderItem,
+    PlaceholderLoadMixin,
     PlaceholderPlugin,
     PlaceholderPreview,
     TemplatePreset,
@@ -79,6 +80,14 @@ class WorkfileTemplateBuilderController(BuildResultsMixin):
         # Last error while reading template settings, shown instead of
         #   pretending no template is configured.
         self._template_preset_error: Optional[str] = None
+        self._template_preset_cache_set = False
+        self._template_preset_cache: Optional[TemplatePreset] = None
+        self._preset_items_cache: Optional[
+            tuple[
+                tuple[Optional[str], Optional[str]],
+                list[PlaceholderPresetItem],
+            ]
+        ] = None
         # Optional callback used by the UI to show progress while the
         #   (blocking) build runs.
         self._progress_callback = None
@@ -248,11 +257,15 @@ class WorkfileTemplateBuilderController(BuildResultsMixin):
                     error_detail=validation_error,
                 )
 
+        self._preset_items_cache = None
+        self._template_preset_cache_set = False
         self.emit_event(BUILD_CONTEXT_CHANGED_TOPIC)
         return ActionResult(success=True)
 
     def reset(self) -> None:
         self._invalidate_placeholders()
+        self._preset_items_cache = None
+        self._template_preset_cache_set = False
         if self._builder is not None:
             self._builder.refresh()
             self._bind_builder_events()
@@ -382,6 +395,16 @@ class WorkfileTemplateBuilderController(BuildResultsMixin):
 
     def get_placeholder_preset_items(self) -> list[PlaceholderPresetItem]:
         """Collect default presets suggested for the current context."""
+        cache_key = (
+            self.get_project_name(),
+            self.get_build_context().folder_path,
+        )
+        if (
+            self._preset_items_cache is not None
+            and self._preset_items_cache[0] == cache_key
+        ):
+            return list(self._preset_items_cache[1])
+
         preset_items: list[PlaceholderPresetItem] = []
         for identifier, plugin in self._get_plugins().items():
             try:
@@ -406,6 +429,7 @@ class WorkfileTemplateBuilderController(BuildResultsMixin):
         preset_items.sort(
             key=lambda item: (item.plugin_label.lower(), item.label.lower())
         )
+        self._preset_items_cache = (cache_key, list(preset_items))
         return preset_items
 
     def get_placeholder_dynamic_data(
@@ -421,6 +445,26 @@ class WorkfileTemplateBuilderController(BuildResultsMixin):
             PlaceholderDynamicData: Preview, completions, and enum items.
 
         """
+        plugin = self._get_plugin(plugin_identifier)
+        if (
+            isinstance(plugin, PlaceholderLoadMixin)
+            and type(plugin).get_placeholder_preview
+            is PlaceholderPlugin.get_placeholder_preview
+            and type(plugin).get_placeholder_completions
+            is PlaceholderPlugin.get_placeholder_completions
+            and type(plugin).get_placeholder_enum_items
+            is PlaceholderPlugin.get_placeholder_enum_items
+        ):
+            completions, enum_items, preview = (
+                plugin.get_load_placeholder_dynamic_data(placeholder_data)
+            )
+            return PlaceholderDynamicData(
+                completions=completions,
+                completions_error=None,
+                enum_items=enum_items,
+                preview=preview,
+            )
+
         completions = {}
         completions_error = None
         try:
@@ -879,15 +923,21 @@ class WorkfileTemplateBuilderController(BuildResultsMixin):
     def _get_template_preset(self) -> Optional[TemplatePreset]:
         if self._builder is None:
             return None
+        if self._template_preset_cache_set:
+            return self._template_preset_cache
         try:
             preset = self._builder.get_template_preset()
         except Exception:
             self._template_preset_error = traceback.format_exc()
+            self._template_preset_cache = None
+            self._template_preset_cache_set = True
             self._log.warning(
                 "Failed to get template preset.", exc_info=True
             )
             return None
         self._template_preset_error = None
+        self._template_preset_cache = preset
+        self._template_preset_cache_set = True
         return preset
 
     def _get_valid_template_preset(

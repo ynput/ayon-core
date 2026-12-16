@@ -162,7 +162,10 @@ def load_plugin(monkeypatch):
         }
 
     def get_representations(
-        project_name, representation_names=None, version_ids=None
+        project_name,
+        representation_names=None,
+        version_ids=None,
+        fields=None,
     ):
         return [
             repre_entity
@@ -1304,3 +1307,101 @@ class TestLoadPlaceholderPresets:
     def test_create_plugin_has_no_presets(self):
         plugin = _CreatePlugin(_Builder(None))
         assert plugin.get_placeholder_presets() == []
+
+    def test_presets_cache_reuses_scan_and_clears_on_context_change(
+        self, load_plugin, monkeypatch
+    ):
+        repre_calls = []
+        product_calls = []
+
+        def fake_get_products(project_name, folder_ids=None, **kw):
+            product_calls.append(folder_ids)
+            return [
+                {
+                    "id": "p1",
+                    "name": "modelMain",
+                    "folderId": "f1",
+                    "productBaseType": "model",
+                }
+            ]
+
+        def fake_get_repres(
+            project_name,
+            representation_names=None,
+            version_ids=None,
+            fields=None,
+        ):
+            repre_calls.append(fields)
+            return [
+                {
+                    "id": "r1",
+                    "name": "abc",
+                    "versionId": "v1",
+                    "context": {"ext": "abc"},
+                }
+            ]
+
+        monkeypatch.setattr(wtb, "get_products", fake_get_products)
+        monkeypatch.setattr(wtb, "get_representations", fake_get_repres)
+        monkeypatch.setattr(
+            wtb,
+            "get_folder_by_path",
+            lambda project, path: {"id": "f2", "path": path},
+        )
+        loaders = {
+            "AbcLoader": TestRepresentationAndLoaderFiltering._make_loader(
+                "AbcLoader", "Alembic Loader", {"abc"}, {"model"}
+            ),
+        }
+        monkeypatch.setattr(
+            load_plugin.builder, "get_loaders_by_name", lambda: loaders
+        )
+
+        first = load_plugin.get_placeholder_presets()
+        second = load_plugin.get_placeholder_presets()
+        assert first == second
+        assert len(product_calls) == 1
+        assert repre_calls == [wtb._LOAD_PREVIEW_REPRE_FIELDS]
+
+        load_plugin.builder.set_context_override("/assets/jim", "modeling")
+        load_plugin.get_placeholder_presets()
+        assert len(product_calls) == 2
+
+    def test_dynamic_data_runs_single_query(self, load_plugin, monkeypatch):
+        query_calls = []
+        orig_query = load_plugin._query_load_options
+
+        def tracked_query(*args, **kwargs):
+            query_calls.append(kwargs)
+            return orig_query(*args, **kwargs)
+
+        monkeypatch.setattr(load_plugin, "_query_load_options", tracked_query)
+        loaders = {
+            "MaLoader": TestRepresentationAndLoaderFiltering._make_loader(
+                "MaLoader", "Ma Loader", {"ma"}, {"model"}
+            ),
+        }
+        monkeypatch.setattr(
+            load_plugin.builder, "get_loaders_by_name", lambda: loaders
+        )
+
+        completions, enum_items, preview = (
+            load_plugin.get_load_placeholder_dynamic_data({
+                "builder_type": "context_folder",
+                "product_base_type": "model",
+                "representation": "ma",
+                "product_name": "modelP.*",
+                "loader": "MaLoader",
+            })
+        )
+
+        assert len(query_calls) == 1
+        assert query_calls[0]["representation_fields"] == (
+            wtb._LOAD_PREVIEW_REPRE_FIELDS
+        )
+        assert completions["representation"] == ["abc", "ma"]
+        assert enum_items["loader"] == [
+            {"value": "MaLoader", "label": "Ma Loader"}
+        ]
+        assert len(preview.items) == 1
+        assert preview.items[0].label == "/assets/bob/modelProxy"

@@ -344,6 +344,14 @@ class PlaceholderEditorWidget(AYContainer):
         """Stop pending and in-flight preview/completions calculations."""
         self._dynamic_timer.stop()
         self._invalidate_dynamic_request()
+        if self._preview_worker is not None:
+            try:
+                self._preview_worker.signals.finished.disconnect(
+                    self._on_dynamic_data
+                )
+            except (RuntimeError, TypeError):
+                pass
+            self._preview_worker = None
 
     def is_create_mode(self) -> bool:
         """The editor shows a placeholder that is not created yet."""

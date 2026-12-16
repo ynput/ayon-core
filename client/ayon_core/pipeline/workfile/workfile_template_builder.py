@@ -2273,6 +2273,9 @@ class PlaceholderItem(object):
         return self._errors
 
 
+_LOAD_PREVIEW_REPRE_FIELDS = {"id", "name", "versionId", "context", "attrib"}
+
+
 @dataclass
 class _LoadQueryResult:
     """Entities matching options of a load placeholder.
@@ -2299,6 +2302,44 @@ class _LoadQueryResult:
     )
     representation_entities: list[dict[str, Any]] = field(
         default_factory=list
+    )
+
+
+def _filter_load_query_result(
+    result: _LoadQueryResult, placeholder_data: dict[str, Any]
+) -> _LoadQueryResult:
+    """Filter an unfiltered ``_LoadQueryResult`` by product & repre."""
+    product_name_value = placeholder_data.get("product_name")
+    if product_name_value:
+        product_regex = re.compile(product_name_value)
+        product_entities_by_id = {
+            pid: p
+            for pid, p in result.product_entities_by_id.items()
+            if product_regex.match(p["name"])
+        }
+    else:
+        product_entities_by_id = dict(result.product_entities_by_id)
+
+    version_entities_by_id = {
+        vid: v
+        for vid, v in result.version_entities_by_id.items()
+        if v.get("productId") in product_entities_by_id
+    }
+    representation_name = placeholder_data.get("representation")
+    representation_entities = [
+        repre
+        for repre in result.representation_entities
+        if repre.get("versionId") in version_entities_by_id
+        and (
+            not representation_name
+            or repre.get("name") == representation_name
+        )
+    ]
+    return _LoadQueryResult(
+        folder_entities_by_id=result.folder_entities_by_id,
+        product_entities_by_id=product_entities_by_id,
+        version_entities_by_id=version_entities_by_id,
+        representation_entities=representation_entities,
     )
 
 
@@ -2783,6 +2824,7 @@ class PlaceholderLoadMixin(object):
         filter_representation_name=True,
         filter_product_name=True,
         placeholder=None,
+        representation_fields=None,
     ):
         """Query entities matching load options of a placeholder.
 
@@ -2882,10 +2924,15 @@ class PlaceholderLoadMixin(object):
             if representation_name:
                 representation_names = [representation_name]
 
+        repre_kwargs = {}
+        if representation_fields is not None:
+            repre_kwargs["fields"] = representation_fields
+
         representation_entities = list(get_representations(
             project_name,
             representation_names=representation_names,
-            version_ids=set(version_entities_by_id)
+            version_ids=set(version_entities_by_id),
+            **repre_kwargs,
         ))
         return _LoadQueryResult(
             folder_entities_by_id=folder_entities_by_id,
@@ -2924,7 +2971,9 @@ class PlaceholderLoadMixin(object):
             placeholder.data, placeholder=placeholder
         ).representation_entities
 
-    def get_load_placeholder_preview(self, placeholder_data):
+    def get_load_placeholder_preview(
+        self, placeholder_data, query_result=None
+    ):
         """Products that would be loaded with current load options.
 
         Use it in 'get_placeholder_preview'. Default implementation of
@@ -2932,6 +2981,8 @@ class PlaceholderLoadMixin(object):
 
         Args:
             placeholder_data (dict[str, Any]): Placeholder options.
+            query_result (Optional[_LoadQueryResult]): Pre-fetched unfiltered
+                query result to reuse instead of querying again.
 
         Returns:
             PlaceholderPreview: Products matching the options.
@@ -2972,7 +3023,16 @@ class PlaceholderLoadMixin(object):
             )
 
         try:
-            result = self._query_load_options(placeholder_data)
+            if query_result is not None:
+                self._validate_load_option_regexes(placeholder_data)
+                result = _filter_load_query_result(
+                    query_result, placeholder_data
+                )
+            else:
+                result = self._query_load_options(
+                    placeholder_data,
+                    representation_fields=_LOAD_PREVIEW_REPRE_FIELDS,
+                )
         except Exception as exc:
             return PlaceholderPreview(
                 title="Preview failed",
@@ -3061,7 +3121,9 @@ class PlaceholderLoadMixin(object):
             folder["path"] for folder in folders if folder.get("path")
         })
 
-    def get_load_placeholder_completions(self, placeholder_data):
+    def get_load_placeholder_completions(
+        self, placeholder_data, query_result=None
+    ):
         """Representation and product names available for load options.
 
         Use it in 'get_placeholder_completions'. Default implementation of
@@ -3070,13 +3132,25 @@ class PlaceholderLoadMixin(object):
 
         Args:
             placeholder_data (dict[str, Any]): Placeholder options.
+            query_result (Optional[_LoadQueryResult]): Pre-fetched unfiltered
+                query result to reuse instead of querying again.
 
         Returns:
             dict[str, list[str]]: Suggestions by option key.
 
         """
         output = {}
-        folder_paths = self._get_folder_path_completions(placeholder_data)
+        if (
+            query_result is not None
+            and not placeholder_data.get("folder_path")
+        ):
+            folder_paths = sorted({
+                folder["path"]
+                for folder in query_result.folder_entities_by_id.values()
+                if folder.get("path")
+            })
+        else:
+            folder_paths = self._get_folder_path_completions(placeholder_data)
         if folder_paths:
             output["folder_path"] = folder_paths
 
@@ -3091,17 +3165,21 @@ class PlaceholderLoadMixin(object):
             # Avoid querying the whole project for suggestions.
             return output
 
-        try:
-            result = self._query_load_options(
-                placeholder_data,
-                filter_representation_name=False,
-                filter_product_name=False,
-            )
-        except Exception:
-            self.log.debug(
-                "Failed to collect placeholder completions.", exc_info=True
-            )
-            return output
+        if query_result is not None:
+            result = query_result
+        else:
+            try:
+                result = self._query_load_options(
+                    placeholder_data,
+                    filter_representation_name=False,
+                    filter_product_name=False,
+                    representation_fields=_LOAD_PREVIEW_REPRE_FIELDS,
+                )
+            except Exception:
+                self.log.debug(
+                    "Failed to collect placeholder completions.", exc_info=True
+                )
+                return output
 
         output["representation"] = sorted({
             repre_entity["name"]
@@ -3114,23 +3192,27 @@ class PlaceholderLoadMixin(object):
         return output
 
     def _query_representation_extensions(
-        self, placeholder_data: dict[str, Any]
+        self, placeholder_data: dict[str, Any], query_result=None
     ) -> dict[str, set[str]]:
         """Query extensions grouped by representation name for load options."""
         if not _get_product_base_type(placeholder_data):
             return {}
 
-        try:
-            result = self._query_load_options(
-                placeholder_data,
-                filter_representation_name=False,
-                filter_product_name=False,
-            )
-        except Exception:
-            self.log.debug(
-                "Failed to query representation extensions.", exc_info=True
-            )
-            return {}
+        if query_result is not None:
+            result = query_result
+        else:
+            try:
+                result = self._query_load_options(
+                    placeholder_data,
+                    filter_representation_name=False,
+                    filter_product_name=False,
+                    representation_fields=_LOAD_PREVIEW_REPRE_FIELDS,
+                )
+            except Exception:
+                self.log.debug(
+                    "Failed to query representation extensions.", exc_info=True
+                )
+                return {}
 
         exts_by_repre: dict[str, set[str]] = {}
         for repre_entity in result.representation_entities:
@@ -3143,12 +3225,22 @@ class PlaceholderLoadMixin(object):
                 exts.add(ext)
         return exts_by_repre
 
-    def get_load_placeholder_presets(self) -> list[PlaceholderPreset]:
-        """Suggest load presets from products in the current folder."""
+    def _get_current_folder_repre_groups(
+        self,
+    ) -> dict[tuple[str, str], dict[str, set[str]]]:
+        """Collect and cache ``(product_base_type, repre)`` stats."""
         folder_entity = self.builder.current_folder_entity
         if not folder_entity:
-            return []
+            return {}
         project_name = self.builder.project_name
+        cache_key = (
+            "_load_preset_repre_groups",
+            project_name,
+            folder_entity["id"],
+        )
+        cached = self.builder.get_shared_data(cache_key)
+        if cached is not None:
+            return cached
 
         product_type_field = (
             "productType"
@@ -3162,7 +3254,8 @@ class PlaceholderLoadMixin(object):
                 fields={"id", "name", product_type_field},
             ))
             if not products:
-                return []
+                self.builder.set_shared_data(cache_key, {})
+                return {}
 
             product_by_id = {p["id"]: p for p in products}
             versions_by_product = get_last_versions(
@@ -3176,17 +3269,19 @@ class PlaceholderLoadMixin(object):
                 if v is not None
             }
             if not version_by_id:
-                return []
+                self.builder.set_shared_data(cache_key, {})
+                return {}
 
             repre_entities = list(get_representations(
                 project_name,
                 version_ids=set(version_by_id),
+                fields=_LOAD_PREVIEW_REPRE_FIELDS,
             ))
         except Exception:
             self.log.debug(
                 "Failed to collect load placeholder presets.", exc_info=True
             )
-            return []
+            return {}
 
         grouped: dict[tuple[str, str], dict[str, set[str]]] = {}
         for repre_entity in repre_entities:
@@ -3214,6 +3309,15 @@ class PlaceholderLoadMixin(object):
             ext = _get_representation_extension(repre_entity)
             if ext:
                 entry["exts"].add(ext)
+
+        self.builder.set_shared_data(cache_key, grouped)
+        return grouped
+
+    def get_load_placeholder_presets(self) -> list[PlaceholderPreset]:
+        """Suggest load presets from products in the current folder."""
+        grouped = self._get_current_folder_repre_groups()
+        if not grouped:
+            return []
 
         sorted_loaders = self._iter_sorted_loaders()
         presets: list[PlaceholderPreset] = []
@@ -3254,10 +3358,12 @@ class PlaceholderLoadMixin(object):
         return presets
 
     def get_load_placeholder_enum_items(
-        self, placeholder_data: dict[str, Any]
+        self, placeholder_data: dict[str, Any], query_result=None
     ) -> dict[str, list[dict[str, Any]]]:
         """Synchronize ``representation`` and ``loader`` dropdown items."""
-        exts_by_repre = self._query_representation_extensions(placeholder_data)
+        exts_by_repre = self._query_representation_extensions(
+            placeholder_data, query_result=query_result
+        )
         repre_items: list[dict[str, Any]] = [{"label": "<Any>", "value": ""}]
         for name in sorted(exts_by_repre):
             exts = sorted(exts_by_repre[name])
@@ -3277,6 +3383,59 @@ class PlaceholderLoadMixin(object):
             extensions=exts_by_repre.get(selected),
         )
         return {"representation": repre_items, "loader": loader_items}
+
+    def get_load_placeholder_dynamic_data(
+        self, placeholder_data: dict[str, Any]
+    ) -> tuple[
+        dict[str, list[str]],
+        dict[str, list[dict[str, Any]]],
+        PlaceholderPreview,
+    ]:
+        """Collect completions, enum items, and preview in one query."""
+        unfiltered_all = (
+            placeholder_data.get("builder_type") == "all_folders"
+            and not placeholder_data.get("folder_path")
+        )
+        if not _get_product_base_type(placeholder_data) or unfiltered_all:
+            return (
+                self.get_load_placeholder_completions(placeholder_data),
+                self.get_load_placeholder_enum_items(placeholder_data),
+                self.get_load_placeholder_preview(placeholder_data),
+            )
+
+        query_result = None
+        query_error: Optional[Exception] = None
+        try:
+            query_result = self._query_load_options(
+                placeholder_data,
+                filter_representation_name=False,
+                filter_product_name=False,
+                representation_fields=_LOAD_PREVIEW_REPRE_FIELDS,
+            )
+        except Exception as exc:
+            query_error = exc
+            self.log.debug(
+                "Failed to query load placeholder dynamic data.",
+                exc_info=True,
+            )
+
+        completions = self.get_load_placeholder_completions(
+            placeholder_data, query_result=query_result
+        )
+        enum_items = self.get_load_placeholder_enum_items(
+            placeholder_data, query_result=query_result
+        )
+        if query_error is not None and "asset" not in placeholder_data:
+            preview = PlaceholderPreview(
+                title="Preview failed",
+                hint=str(query_error),
+                is_error=True,
+            )
+        else:
+            preview = self.get_load_placeholder_preview(
+                placeholder_data, query_result=query_result
+            )
+        return completions, enum_items, preview
 
     def _before_placeholder_load(self, placeholder):
         """Can be overridden. It's called before placeholder representations

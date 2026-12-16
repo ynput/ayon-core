@@ -33,6 +33,7 @@ from .editor_widget import (
 )
 from .guide_widget import PlaceholderGuideWidget
 from .placeholders_widget import PlaceholdersWidget
+from .preview_worker import create_preset_worker
 from .template_build_page import TemplateBuildPage
 from .utils import (
     DIVIDER_COLOR,
@@ -63,6 +64,18 @@ OPTION_INPUT_TYPES = (
     "QTextEdit",
     "QComboBox",
 )
+
+_CACHED_WINDOW_STYLESHEET: Optional[str] = None
+
+
+def _get_cached_stylesheet() -> str:
+    """Return the combined AYON and window stylesheet cached in process."""
+    global _CACHED_WINDOW_STYLESHEET
+    if _CACHED_WINDOW_STYLESHEET is None:
+        _CACHED_WINDOW_STYLESHEET = (
+            style.load_stylesheet() + _get_window_stylesheet()
+        )
+    return _CACHED_WINDOW_STYLESHEET
 
 
 def _get_window_stylesheet() -> str:
@@ -314,6 +327,9 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         self._busy = False
         self._busy_previous_status = ("", False)
         self._last_host_selection: Optional[tuple[str, ...]] = None
+        self._preset_generation = 0
+        self._preset_worker = None
+        self._preset_thread_pool = QtCore.QThreadPool.globalInstance()
 
         self._setup_shortcuts()
         self._setup_tab_order()
@@ -365,9 +381,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         self._selection_sync_timer.start()
         if self._first_show:
             self._first_show = False
-            self.setStyleSheet(
-                style.load_stylesheet() + _get_window_stylesheet()
-            )
+            self.setStyleSheet(_get_cached_stylesheet())
             self._refresh_guarded()
         elif (
             not self._editor_widget.has_unsaved_changes()
@@ -382,7 +396,9 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
             return
 
         self._editor_widget.stop_dynamic_timer()
+        self._stop_preset_worker()
         self._selection_sync_timer.stop()
+        self._hint_widget.clear_presets()
         for callback in self._event_callbacks:
             deregister = getattr(callback, "deregister", None)
             if deregister is not None:
@@ -394,6 +410,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         # Do not keep a preview/completion timer running while hidden.
         self._selection_sync_timer.stop()
         self._editor_widget.stop_dynamic_timer()
+        self._stop_preset_worker()
         super().hideEvent(event)
 
     # --- Public API ---------------------------------------------------
@@ -439,6 +456,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
             )
             self._update_template_path()
             self._update_placeholders()
+            self._update_presets()
         except Exception:
             self._show_unexpected_error(
                 "Failed to update the placeholder list"
@@ -484,7 +502,6 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
 
         self._ignore_selection_change = True
         self._placeholders_widget.set_plugin_items(self._plugin_items)
-        self._update_presets()
         self._placeholders_widget.set_placeholder_items(placeholder_items)
         self._placeholders_widget.set_error(
             self._controller.get_placeholders_error()
@@ -685,8 +702,34 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         if restore_focus:
             self._editor_widget.focus_first_option()
 
+    def _stop_preset_worker(self) -> None:
+        self._preset_generation += 1
+        if self._preset_worker is not None:
+            try:
+                self._preset_worker.signals.finished.disconnect(
+                    self._on_presets_loaded
+                )
+            except (RuntimeError, TypeError):
+                pass
+            self._preset_worker = None
+
     def _update_presets(self) -> None:
-        preset_items = self._controller.get_placeholder_preset_items()
+        self._stop_preset_worker()
+        if not self._controller.is_builder_available():
+            self._placeholders_widget.set_preset_items([])
+            self._hint_widget.set_preset_items([])
+            return
+        worker = create_preset_worker(
+            self._controller, self._preset_generation
+        )
+        worker.signals.finished.connect(self._on_presets_loaded)
+        self._preset_worker = worker
+        self._preset_thread_pool.start(worker)
+
+    def _on_presets_loaded(self, generation: int, preset_items) -> None:
+        self._preset_worker = None
+        if generation != self._preset_generation:
+            return
         self._placeholders_widget.set_preset_items(preset_items)
         self._hint_widget.set_preset_items(preset_items)
 
