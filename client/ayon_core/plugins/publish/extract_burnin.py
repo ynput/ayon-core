@@ -463,8 +463,8 @@ class ExtractBurnin(publish.Extractor):
         if handle_end is None:
             handle_end = context.data.get("handleEnd") or 0
 
-        frame_start_handle = frame_start - handle_start
-        frame_end_handle = frame_end + handle_end
+        frame_start_handle = frame_start - int(handle_start)
+        frame_end_handle = frame_end + int(handle_end)
 
         burnin_data = copy.deepcopy(instance.data["anatomyData"])
 
