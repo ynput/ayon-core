@@ -10,11 +10,10 @@ from .widgets import (
     ValidateBtn,
     PublishBtn,
     CreateNextPageOverlay,
+    CommentInput,
+    ContextBreadcrumb,
 )
-from .help_widget import (
-    HelpButton,
-    HelpDialog,
-)
+from .help_widget import HelpDialog
 from .publish_frame import PublishFrame
 from .tabs_widget import PublisherTabsWidget
 from .overview_widget import OverviewWidget
@@ -32,8 +31,9 @@ __all__ = (
     "ValidateBtn",
     "PublishBtn",
     "CreateNextPageOverlay",
+    "CommentInput",
+    "ContextBreadcrumb",
 
-    "HelpButton",
     "HelpDialog",
 
     "PublishFrame",

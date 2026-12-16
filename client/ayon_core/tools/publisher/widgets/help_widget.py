@@ -10,15 +10,6 @@ from qtpy import QtWidgets, QtCore
 from ayon_core.tools.publisher.abstract import AbstractPublisherFrontend
 
 
-class HelpButton(QtWidgets.QPushButton):
-    """Button used to trigger help dialog."""
-
-    def __init__(self, parent: QtWidgets.QWidget) -> None:
-        super().__init__(parent)
-        self.setObjectName("CreateDialogHelpButton")
-        self.setText("?")
-
-
 class HelpWidget(QtWidgets.QWidget):
     """Widget showing help for single functionality."""
 
@@ -41,9 +32,16 @@ class HelpWidget(QtWidgets.QWidget):
 
         self.set_detailed_text()
 
-    def set_detailed_text(self, text: str | None = None) -> None:
+    def set_detailed_text(
+        self, text: str | None = None, creator_label: str | None = None
+    ) -> None:
         if not text:
-            text = "We didn't prepare help for this part..."
+            placeholder = "No help available."
+            if creator_label:
+                placeholder = f"No help available for {creator_label} creator."
+            self._detail_description_input.clear()
+            self._detail_description_input.setPlaceholderText(placeholder)
+            return
 
         if commonmark:
             html = commonmark.commonmark(text)
@@ -81,11 +79,14 @@ class HelpDialog(QtWidgets.QDialog):
         self._help_content = help_content
 
     def _on_help_request(self, event) -> None:
-        message = event.get("message")
-        self.set_detailed_text(message)
+        self.set_detailed_text(
+            event.get("message"), event.get("creator_label")
+        )
 
-    def set_detailed_text(self, text: str | None = None) -> None:
-        self._help_content.set_detailed_text(text)
+    def set_detailed_text(
+        self, text: str | None = None, creator_label: str | None = None
+    ) -> None:
+        self._help_content.set_detailed_text(text, creator_label)
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
