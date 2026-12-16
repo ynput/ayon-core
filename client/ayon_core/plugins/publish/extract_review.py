@@ -318,7 +318,7 @@ class ExtractReview(pyblish.api.InstancePlugin):
             if not outputs:
                 self.log.info((
                     "Skipped representation. All output definitions from"
-                    " selected profile does not match to representation's"
+                    " selected profile match the representation's"
                     " custom tags. \"{}\""
                 ).format(str(custom_tags)))
                 continue
@@ -515,7 +515,7 @@ class ExtractReview(pyblish.api.InstancePlugin):
             temp_data = self.prepare_temp_data(instance, repre, output_def)
             new_frame_files = {}
             if temp_data.input_is_sequence:
-                self.log.debug("Checking sequence to fill gaps in sequence..")
+                self.log.debug("Checking sequence to fill gaps in sequence...")
 
                 files = temp_data.origin_repre["files"]
                 collections, _ = get_file_collections(files)
@@ -623,7 +623,7 @@ class ExtractReview(pyblish.api.InstancePlugin):
                     self.log.warning(
                         (
                             "Unsupported compression on input files."
-                            " Skipping!!!"
+                            " Skipping."
                         ),
                         exc_info=True
                     )
@@ -972,8 +972,8 @@ class ExtractReview(pyblish.api.InstancePlugin):
         if bg_alpha > 0.0:
             if not temp_data.input_allow_bg:
                 self.log.info((
-                    "Output definition has defined BG color input was"
-                    " resolved as does not support adding BG."
+                    "Output definition has a BG color defined, but the input"
+                    " does not support adding BG."
                 ))
             else:
                 bg_color_hex = "#{0:0>2X}{1:0>2X}{2:0>2X}".format(
@@ -1591,8 +1591,8 @@ class ExtractReview(pyblish.api.InstancePlugin):
         pixel_aspect = temp_data.pixel_aspect
         if reformat_in_baking:
             self.log.debug((
-                "Using resolution from input. It is already "
-                "reformatted from upstream process"
+                "Using resolution from input. It was already "
+                "reformatted by an upstream process."
             ))
             pixel_aspect = 1
             output_width = input_width
@@ -2045,7 +2045,7 @@ class PercentValueRelativeSource(_OverscanValue):
         self._value = float(value)
         if source_sign not in ("-", "+"):
             raise ValueError(
-                "Invalid sign value \"{}\" expected \"-\" or \"+\"".format(
+                "Invalid sign value \"{}\". Expected \"-\" or \"+\".".format(
                     source_sign
                 )
             )

@@ -179,13 +179,13 @@ class ExtractReviewSlate(publish.Extractor):
 
             # scaling none square pixels and 1920 width
             if resolution_ratio_test < delivery_ratio_test:
-                self.log.debug("lower then delivery")
+                self.log.debug("lower than delivery")
                 width_scale = int(slate_width * scale_factor_by_height)
                 width_half_pad = int((to_width - width_scale) / 2)
                 height_scale = to_height
                 height_half_pad = 0
             else:
-                self.log.debug("heigher then delivery")
+                self.log.debug("higher than delivery")
                 width_scale = to_width
                 width_half_pad = 0
                 height_scale = int(slate_height * scale_factor_by_width)

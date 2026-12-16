@@ -287,7 +287,7 @@ class IntegrateVersionToList(pyblish.api.ContextPlugin):
                 ]
                 if existing_labels != candidate_labels:
                     self.log.warning(
-                        "Configuration does contain different folders from"
+                        "Configuration contains different folders than"
                         f" existing list '{list_label}'. Keeping existing list"
                         f" folders. Existing: {existing_labels}"
                         f" vs Candidate: {candidate_labels}"
