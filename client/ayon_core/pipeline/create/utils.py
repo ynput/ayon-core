@@ -114,17 +114,13 @@ def get_last_versions_for_instances(
 
 
 def get_next_versions_for_instances(
-    project_name: str,
-    instances: list[CreatedInstance],
-    folder_entities: Iterable[dict[str, Any]] | None = None,
+    project_name: str, instances: list[CreatedInstance]
 ) -> dict[str, int | None]:
     """Get next versions for instances by their folder path and product name.
 
     Args:
         project_name (str): Project name.
         instances (list[CreatedInstance]): Instances to get next versions for.
-        folder_entities (Iterable[dict[str, Any]] | None): Folder entities
-            of the instances with 'id' and 'path'. Queried if not passed.
 
     Returns:
         dict[str, int | None]: Next versions by instance id. Version is
@@ -132,7 +128,7 @@ def get_next_versions_for_instances(
     """
 
     last_versions = get_last_versions_for_instances(
-        project_name, instances, True, folder_entities=folder_entities)
+        project_name, instances, True)
 
     output: dict[str, int | None] = {}
     for instance_id, version in last_versions.items():

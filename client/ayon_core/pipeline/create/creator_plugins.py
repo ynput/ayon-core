@@ -26,10 +26,11 @@ from ayon_core.pipeline.staging_dir import (
     get_staging_dir_config,
     get_staging_dir_info,
 )
+from ayon_core.pipeline.version_start import get_versioning_start
 
 from .constants import DEFAULT_VARIANT_VALUE
 from .product_name import get_product_name
-from .utils import get_next_versions_for_instances
+from .utils import get_last_versions_for_instances
 from .structures import CreatedInstance, ProductTypeItem
 
 if TYPE_CHECKING:
@@ -744,7 +745,8 @@ class BaseCreator(ABC):
         It is using context information on instance to receive them,
         'folderPath' and 'product'.
 
-        Output will contain version by each instance id.
+        Output will contain version by each instance id. Products without
+        a version get the version start from settings.
 
         Args:
             instances (list[CreatedInstance]): Instances for which to get next
@@ -755,18 +757,49 @@ class BaseCreator(ABC):
                 is 'None' if instance has no folder path or product name.
         """
         create_context = self.create_context
+        project_name = create_context.project_name
+        project_settings = create_context.get_current_project_settings()
         folder_entities_by_path = create_context.get_folder_entities(
             {instance.get("folderPath") for instance in instances}
         )
-        return get_next_versions_for_instances(
-            create_context.project_name,
+        last_versions = get_last_versions_for_instances(
+            project_name,
             instances,
+            use_value_for_missing=True,
             folder_entities=[
                 folder_entity
                 for folder_entity in folder_entities_by_path.values()
                 if folder_entity
             ],
         )
+        output: dict[str, int | None] = {}
+        for instance in instances:
+            last_version = last_versions[instance.id]
+            if last_version == -2:
+                output[instance.id] = None
+                continue
+
+            if last_version >= 0:
+                output[instance.id] = last_version + 1
+                continue
+
+            task_entity = create_context.get_task_entity(
+                instance.get("folderPath"), instance.get("task")
+            )
+            task_name = task_type = None
+            if task_entity:
+                task_name = task_entity["name"]
+                task_type = task_entity["taskType"]
+            output[instance.id] = get_versioning_start(
+                project_name,
+                create_context.host_name,
+                task_name=task_name,
+                task_type=task_type,
+                product_base_type=instance.product_base_type,
+                product_name=instance.product_name,
+                project_settings=project_settings,
+            )
+        return output
 
     def get_product_type_items(self) -> list[ProductTypeItem]:
         """Get product type the Creator can work with.

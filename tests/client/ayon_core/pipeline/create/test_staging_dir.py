@@ -29,12 +29,13 @@ class _StagingCreator(Creator):
         pass
 
 
-def _create_instance(staging_templates):
+def _create_instance(staging_templates, version_start=1):
     """Create instance with staging dir profile per template.
 
     Args:
         staging_templates (dict[str, str]): Staging directory templates
             by name. Each one gets its own profile, no profile if empty.
+        version_start (int): Version start of products without a version.
 
     """
     profiles = [
@@ -60,6 +61,18 @@ def _create_instance(staging_templates):
                     "follow_workfile_version": False,
                 },
                 "CollectSceneVersion": {"hosts": []},
+            },
+            "version_start_category": {
+                "profiles": [
+                    {
+                        "host_names": [],
+                        "task_types": [],
+                        "task_names": [],
+                        "product_base_types": [],
+                        "product_names": [],
+                        "version_start": version_start,
+                    }
+                ],
             },
         },
     }
@@ -159,3 +172,16 @@ def test_template_with_version_uses_next_version(server):
     server.get_last_versions.assert_called_once()
     # Folder comes from the CreateContext cache
     server.get_folders.assert_not_called()
+
+
+def test_template_with_version_uses_version_start(server):
+    """Product without a version uses the version start from settings."""
+    server.get_products.return_value = []
+    creator, instance = _create_instance(
+        {"staging": "staging/{product[name]}/v{version:0>3}"},
+        version_start=101,
+    )
+
+    staging_dir = creator.get_staging_dir(instance)
+
+    assert staging_dir.directory == "staging/modelMain/v101"
