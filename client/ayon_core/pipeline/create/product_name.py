@@ -239,7 +239,7 @@ def _backwards_compatibility_product_name(
 @overload
 def get_product_name(
     project_name: str,
-    folder_entity: dict[str, Any],
+    folder_entity: dict[str, Any] | None,
     task_entity: dict[str, Any] | None,
     product_base_type: str,
     product_type: str,
@@ -265,7 +265,7 @@ def get_product_name(
 
     Args:
         project_name (str): Project name.
-        folder_entity (dict[str, Any]): Folder entity.
+        folder_entity (dict[str, Any] | None): Folder entity.
         task_entity (dict[str, Any] | None): Task entity.
         host_name (str): Host name.
         product_base_type (str): Product base type.
@@ -354,7 +354,7 @@ def get_product_name(
 @_backwards_compatibility_product_name
 def get_product_name(
     project_name: str,
-    folder_entity: dict[str, Any],
+    folder_entity: dict[str, Any] | None,
     task_entity: dict[str, Any] | None,
     product_base_type: str,
     product_type: str,
@@ -381,7 +381,7 @@ def get_product_name(
 
     Args:
         project_name (str): Project name.
-        folder_entity (dict[str, Any]): Folder entity.
+        folder_entity (dict[str, Any] | None): Folder entity.
         task_entity (dict[str, Any] | None): Task entity.
         host_name (str): Host name.
         product_base_type (str): Product base type.

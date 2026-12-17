@@ -596,7 +596,7 @@ class BaseCreator(ABC):
     def get_product_name(
         self,
         project_name: str,
-        folder_entity: dict[str, Any],
+        folder_entity: dict[str, Any] | None,
         task_entity: dict[str, Any] | None,
         variant: str,
         host_name: str | None = None,
@@ -611,8 +611,8 @@ class BaseCreator(ABC):
 
         Args:
             project_name (str): Project name.
-            folder_entity (dict): Folder entity.
-            task_entity (dict | None): Task entity.
+            folder_entity (dict[str, Any] | None): Folder entity.
+            task_entity (dict[str, Any] | None): Task entity.
             variant (str): Product name variant. In most of cases user input.
             host_name (str | None): Which host creates product. Defaults
                 to host name on create context.

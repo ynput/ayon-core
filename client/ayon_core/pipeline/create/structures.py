@@ -624,14 +624,24 @@ class PublishAttributes:
 
         """
         # TODO what if 'attr_defs' is 'None'?
+        origin_value = None
         if value is None:
-            value = self._data.get(plugin_name)
+            current_value = self._data.get(plugin_name)
+            # Keep current values and origin data when attribute
+            #   definitions are set again
+            if isinstance(current_value, AttributeValues):
+                origin_value = current_value.origin_data
+                current_value = current_value.data_to_store()
+            value = current_value
 
         if value is None:
             value = {}
 
+        if origin_value is None:
+            origin_value = value
+
         self._data[plugin_name] = PublishAttributeValues(
-            self, plugin_name, attr_defs, value, value
+            self, plugin_name, attr_defs, value, origin_value
         )
 
     def serialize_attributes(self) -> dict[str, dict[str, Any]]:
