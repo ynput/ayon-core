@@ -227,7 +227,8 @@ def save_workfile_info(
             If not provided, current user is used.
         data (Optional[dict[str, Any]]): Additional workfile entity data.
         workfile_entities (Optional[list[dict[str, Any]]]): Pre-fetched
-            workfile entities related to task.
+            workfile entities related to task. A created workfile entity
+            is added to the list.
 
     Returns:
         dict[str, Any]: Workfile info entity.
@@ -264,7 +265,7 @@ def save_workfile_info(
         data = {}
 
     if not workfile_entity:
-        return _create_workfile_info_entity(
+        workfile_entity = _create_workfile_info_entity(
             project_name,
             task_id,
             host_name,
@@ -275,6 +276,8 @@ def save_workfile_info(
             attrib,
             data,
         )
+        workfile_entities.append(workfile_entity)
+        return workfile_entity
 
     for key, value in (
         ("host_name", host_name),

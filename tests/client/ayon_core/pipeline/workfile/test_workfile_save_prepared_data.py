@@ -234,3 +234,22 @@ def test_copied_workfile_opens_with_context_data(mocker, tmp_path):
     assert open_data.project_entity is copy_context.project_entity
     assert open_data.anatomy is copy_context.anatomy
     assert open_data.project_settings is PROJECT_SETTINGS
+
+
+def test_save_workfile_info_adds_created_entity(mocker):
+    mocker.patch.object(workfile_utils, "OperationsSession")
+    workfile_entities = list(WORKFILE_ENTITIES)
+    rootless_path = "{root[work]}/test/sh010_fx_v002.ma"
+
+    workfile_entity = workfile_utils.save_workfile_info(
+        "test",
+        TASK_ENTITY["id"],
+        rootless_path,
+        "maya",
+        version=2,
+        username="artist",
+        workfile_entities=workfile_entities,
+    )
+
+    assert workfile_entity["path"] == rootless_path
+    assert workfile_entities == [*WORKFILE_ENTITIES, workfile_entity]
