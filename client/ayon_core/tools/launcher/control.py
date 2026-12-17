@@ -62,6 +62,7 @@ class BaseLauncherController(
         self._users_model = UsersModel(self)
         self._published_versions_model = PublishedVersionsModel(self)
         self._ws_events_model = WSEventsModel(self)
+        self._server_callbacks_registered = False
 
     @property
     def log(self):
@@ -99,6 +100,14 @@ class BaseLauncherController(
         self.event_system.add_callback(topic, callback)
 
     def process_server_events(self) -> None:
+        if not self._server_callbacks_registered:
+            self._server_callbacks_registered = True
+            self._ws_events_model.register_ayon_event_callback(
+                "settings.changed", self._on_server_settings_changed
+            )
+            self._ws_events_model.register_ayon_event_callback(
+                "entity.project.*", self._on_server_project_changed
+            )
         self._ws_events_model.process_events()
 
     def check_server_available(self) -> bool:
@@ -315,20 +324,6 @@ class BaseLauncherController(
 
         self._emit_event("controller.refresh.finished")
 
-    def refresh_actions(self):
-        self._emit_event("controller.refresh.actions.started")
-
-        # Refresh project settings (used for actions discovery)
-        self._settings_model.reset()
-        # Refresh projects - they define applications
-        self._projects_model.reset()
-        # Refresh actions
-        self._actions_model.refresh()
-        # Reset workfiles model
-        self._workfiles_model.reset()
-
-        self._emit_event("controller.refresh.actions.finished")
-
     def get_my_tasks_entity_ids(
         self, project_name: str
     ) -> dict[str, list[str]]:
@@ -339,6 +334,12 @@ class BaseLauncherController(
         return self._hierarchy_model.get_entity_ids_for_assignees(
             project_name, assignees
         )
+
+    def _on_server_settings_changed(self, event) -> None:
+        self._settings_model.reset()
+
+    def _on_server_project_changed(self, event) -> None:
+        self._projects_model.reset()
 
     def _emit_event(self, topic, data=None):
         self.emit_event(topic, data, "controller")

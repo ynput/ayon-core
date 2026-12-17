@@ -241,7 +241,7 @@ class LauncherWindow(AYContainer):
             return
         # Stop timer if widget is not visible
         if self._window_is_active:
-            self._controller.refresh_actions()
+            self._actions_widget.refresh()
         else:
             self._refresh_on_activate = True
 
