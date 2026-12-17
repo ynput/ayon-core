@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import collections
 import typing
+from typing import Any, Iterable
 
 import ayon_api
 
@@ -13,6 +14,7 @@ def get_last_versions_for_instances(
     project_name: str,
     instances: list[CreatedInstance],
     use_value_for_missing: bool = False,
+    folder_entities: Iterable[dict[str, Any]] | None = None,
 ) -> dict[str, int | None]:
     """Get last versions for instances by their folder path and product name.
 
@@ -23,6 +25,8 @@ def get_last_versions_for_instances(
             with negative value if True. Otherwise None is used. -2 is used
             for instances without filled folder or product name. -1 is used
             for missing entities.
+        folder_entities (Iterable[dict[str, Any]] | None): Folder entities
+            of the instances with 'id' and 'path'. Queried if not passed.
 
     Returns:
         dict[str, int | None]: Last versions by instance id.
@@ -57,11 +61,12 @@ def get_last_versions_for_instances(
     if not product_names:
         return output
 
-    folder_entities = ayon_api.get_folders(
-        project_name,
-        folder_paths=product_names_by_folder_path.keys(),
-        fields={"id", "path"}
-    )
+    if folder_entities is None:
+        folder_entities = ayon_api.get_folders(
+            project_name,
+            folder_paths=product_names_by_folder_path.keys(),
+            fields={"id", "path"}
+        )
     folder_paths_by_id = {
         folder_entity["id"]: folder_entity["path"]
         for folder_entity in folder_entities
@@ -109,13 +114,17 @@ def get_last_versions_for_instances(
 
 
 def get_next_versions_for_instances(
-    project_name: str, instances: list[CreatedInstance]
+    project_name: str,
+    instances: list[CreatedInstance],
+    folder_entities: Iterable[dict[str, Any]] | None = None,
 ) -> dict[str, int | None]:
     """Get next versions for instances by their folder path and product name.
 
     Args:
         project_name (str): Project name.
         instances (list[CreatedInstance]): Instances to get next versions for.
+        folder_entities (Iterable[dict[str, Any]] | None): Folder entities
+            of the instances with 'id' and 'path'. Queried if not passed.
 
     Returns:
         dict[str, int | None]: Next versions by instance id. Version is
@@ -123,7 +132,7 @@ def get_next_versions_for_instances(
     """
 
     last_versions = get_last_versions_for_instances(
-        project_name, instances, True)
+        project_name, instances, True, folder_entities=folder_entities)
 
     output: dict[str, int | None] = {}
     for instance_id, version in last_versions.items():

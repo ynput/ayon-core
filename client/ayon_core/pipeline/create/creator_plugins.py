@@ -754,9 +754,18 @@ class BaseCreator(ABC):
             dict[str, int | None]: Next versions by instance id. Version
                 is 'None' if instance has no folder path or product name.
         """
-
+        create_context = self.create_context
+        folder_entities_by_path = create_context.get_folder_entities(
+            {instance.get("folderPath") for instance in instances}
+        )
         return get_next_versions_for_instances(
-            self.create_context.project_name, instances
+            create_context.project_name,
+            instances,
+            folder_entities=[
+                folder_entity
+                for folder_entity in folder_entities_by_path.values()
+                if folder_entity
+            ],
         )
 
     def get_product_type_items(self) -> list[ProductTypeItem]:

@@ -157,3 +157,5 @@ def test_template_with_version_uses_next_version(server):
 
     assert staging_dir.directory == "staging/modelMain/v005"
     server.get_last_versions.assert_called_once()
+    # Folder comes from the CreateContext cache
+    server.get_folders.assert_not_called()
