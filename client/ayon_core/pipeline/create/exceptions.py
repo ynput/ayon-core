@@ -1,5 +1,8 @@
+from __future__ import annotations
+
 import os
 import inspect
+from typing import Any, Iterable
 
 
 class UnavailableSharedData(Exception):
@@ -10,7 +13,7 @@ class UnavailableSharedData(Exception):
 class ImmutableKeyError(TypeError):
     """Accessed key is immutable so does not allow changes or removals."""
 
-    def __init__(self, key, msg=None):
+    def __init__(self, key: str, msg: str | None = None) -> None:
         self.immutable_key = key
         if not msg:
             msg = "Key \"{}\" is immutable and does not allow changes.".format(
@@ -22,7 +25,7 @@ class ImmutableKeyError(TypeError):
 class HostMissRequiredMethod(Exception):
     """Host does not have implemented required functions for creation."""
 
-    def __init__(self, host, missing_methods):
+    def __init__(self, host: Any, missing_methods: Iterable[str]) -> None:
         self.missing_methods = missing_methods
         self.host = host
         joined_methods = ", ".join(
@@ -43,19 +46,21 @@ class HostMissRequiredMethod(Exception):
 
 
 class ConvertorsOperationFailed(Exception):
-    def __init__(self, msg, failed_info):
+    def __init__(
+        self, msg: str, failed_info: list[dict[str, Any]]
+    ) -> None:
         super().__init__(msg)
         self.failed_info = failed_info
 
 
 class ConvertorsFindFailed(ConvertorsOperationFailed):
-    def __init__(self, failed_info):
+    def __init__(self, failed_info: list[dict[str, Any]]) -> None:
         msg = "Failed to find incompatible products"
         super().__init__(msg, failed_info)
 
 
 class ConvertorsConversionFailed(ConvertorsOperationFailed):
-    def __init__(self, failed_info):
+    def __init__(self, failed_info: list[dict[str, Any]]) -> None:
         msg = "Failed to convert incompatible products"
         super().__init__(msg, failed_info)
 
@@ -84,37 +89,39 @@ class CreatorsOperationFailed(Exception):
             exception message and optionally formatted traceback.
     """
 
-    def __init__(self, msg, failed_info):
+    def __init__(
+        self, msg: str, failed_info: list[dict[str, Any]]
+    ) -> None:
         super().__init__(msg)
         self.failed_info = failed_info
 
 
 class CreatorsCollectionFailed(CreatorsOperationFailed):
-    def __init__(self, failed_info):
+    def __init__(self, failed_info: list[dict[str, Any]]) -> None:
         msg = "Failed to collect instances"
         super().__init__(msg, failed_info)
 
 
 class CreatorsSaveFailed(CreatorsOperationFailed):
-    def __init__(self, failed_info):
+    def __init__(self, failed_info: list[dict[str, Any]]) -> None:
         msg = "Failed update instance changes"
         super().__init__(msg, failed_info)
 
 
 class CreatorsRemoveFailed(CreatorsOperationFailed):
-    def __init__(self, failed_info):
+    def __init__(self, failed_info: list[dict[str, Any]]) -> None:
         msg = "Failed to remove instances"
         super().__init__(msg, failed_info)
 
 
 class CreatorsCreateFailed(CreatorsOperationFailed):
-    def __init__(self, failed_info):
+    def __init__(self, failed_info: list[dict[str, Any]]) -> None:
         msg = "Failed to create instances"
         super().__init__(msg, failed_info)
 
 
 class TaskNotSetError(KeyError):
-    def __init__(self, msg=None):
+    def __init__(self, msg: str | None = None) -> None:
         if not msg:
             msg = "Creator's product name template requires task name."
         super().__init__(msg)
