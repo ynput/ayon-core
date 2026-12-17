@@ -728,6 +728,73 @@ class TestRepresentationAndLoaderFiltering:
         ]
         assert no_match["loader"] == [{"label": "<No loaders>", "value": None}]
 
+    def test_reset_invalid_representation_on_base_type_change(
+        self, load_plugin, monkeypatch
+    ):
+        monkeypatch.setattr(
+            wtb,
+            "get_representations",
+            lambda *a, **kw: [
+                {
+                    "id": "r10",
+                    "name": "beauty",
+                    "versionId": "v1",
+                    "context": {"ext": "exr"},
+                },
+            ],
+        )
+        self._set_loaders(
+            load_plugin,
+            monkeypatch,
+            {"exr_loader": {"exr"}, "abc_loader": {"abc"}},
+        )
+
+        # Previous representation ("abc") does not exist -> drops stale
+        # entry and falls back to <Any> ("") for loader filtering.
+        switched = load_plugin.get_placeholder_enum_items(
+            {
+                "builder_type": "context_folder",
+                "product_base_type": "render",
+                "representation": "abc",
+            },
+            reset_invalid_representation=True,
+        )
+        assert switched["representation"] == [
+            {"label": "<Any>", "value": ""},
+            {"label": "beauty (exr)", "value": "beauty"},
+        ]
+        assert sorted(i["value"] for i in switched["loader"]) == [
+            "abc_loader",
+            "exr_loader",
+        ]
+
+        # Valid representation ("beauty") is kept.
+        kept = load_plugin.get_placeholder_enum_items(
+            {
+                "builder_type": "context_folder",
+                "product_base_type": "render",
+                "representation": "beauty",
+            },
+            reset_invalid_representation=True,
+        )
+        assert [i["value"] for i in kept["loader"]] == ["exr_loader"]
+
+        # No representations at all -> loader filtering falls back to <Any>.
+        monkeypatch.setattr(wtb, "get_products", lambda *a, **kw: [])
+        empty = load_plugin.get_placeholder_enum_items(
+            {
+                "builder_type": "context_folder",
+                "product_base_type": "other",
+                "representation": "abc",
+            },
+            reset_invalid_representation=True,
+        )
+        assert empty["representation"] == [{"label": "<Any>", "value": ""}]
+        assert sorted(i["value"] for i in empty["loader"]) == [
+            "abc_loader",
+            "exr_loader",
+        ]
+
     def test_linked_and_all_folders_filtering(self, load_plugin, monkeypatch):
         monkeypatch.setattr(
             wtb.ayon_api,
@@ -789,3 +856,170 @@ class TestRepresentationAndLoaderFiltering:
             {"label": "usd", "value": "usd"},
         ]
         assert [i["value"] for i in unfiltered["loader"]] == ["usd_loader"]
+
+
+class _PlainLoader:
+    label = "Plain Loader"
+    product_base_types = {"model"}
+    product_types = {"model"}
+    options = []
+
+
+class _AttrLoader:
+    label = "Attr Loader"
+    product_base_types = {"model"}
+    product_types = {"model"}
+    options = [
+        attribute_definitions.EnumDef(
+            "mode",
+            label="Texture Mode",
+            items={"texture": "Texture", "projection": "Projection"},
+            default="texture",
+        ),
+        attribute_definitions.BoolDef(
+            "clean_import", label="Clean import", default=False
+        ),
+    ]
+
+
+class _DynamicLoader:
+    label = "Dynamic Loader"
+    product_base_types = {"model"}
+    product_types = {"model"}
+    options = [attribute_definitions.BoolDef("fallback", default=True)]
+
+    @classmethod
+    def get_options(cls, contexts):
+        if not contexts:
+            raise RuntimeError("needs contexts")
+        return []
+
+
+class TestLoaderOptionsDiscovery:
+    def test_loader_option_defs_and_disabled_state(
+        self, load_plugin, monkeypatch
+    ):
+        class Choice:
+            name = "depth"
+            label = "Depth"
+            items = ["shallow", "deep"]
+            default = "shallow"
+            help = "Load depth"
+
+        class Boolean:
+            name = "recurse"
+            label = "Recurse"
+            default = True
+
+        class Integer:
+            name = "count"
+            default = 2
+
+        class String:
+            name = "tag"
+            default = "hero"
+
+        class _LegacyLoader:
+            label = "Legacy Loader"
+            product_base_types = {"model"}
+            product_types = {"model"}
+            options = [Choice(), Boolean(), Integer(), String()]
+
+        monkeypatch.setattr(
+            load_plugin.builder,
+            "get_loaders_by_name",
+            lambda: {
+                "PlainLoader": _PlainLoader,
+                "AttrLoader": _AttrLoader,
+                "DynamicLoader": _DynamicLoader,
+                "LegacyLoader": _LegacyLoader,
+            },
+        )
+        monkeypatch.setattr(wtb.ayon_api, "get_link_types", lambda _p: [])
+
+        assert load_plugin.get_placeholder_loader_args_items(
+            {"loader": "PlainLoader"}
+        ) == [{"label": "<No options>", "value": ""}]
+
+        plain_opts = {
+            opt.key: opt
+            for opt in load_plugin.get_placeholder_options(
+                {"loader": "PlainLoader"}
+            )
+            if opt.is_value_def
+        }
+        plain_args = plain_opts["loader_args"]
+        assert isinstance(plain_args, attribute_definitions.EnumDef)
+        assert not plain_args.enabled
+        assert plain_args.items == [{"label": "<No options>", "value": ""}]
+
+        attr_opts = {
+            opt.key: opt
+            for opt in load_plugin.get_placeholder_options({
+                "loader": "AttrLoader",
+                "loader_args": '{"mode": "projection"}',
+            })
+            if opt.is_value_def
+        }
+        attr_args = attr_opts["loader_args"]
+        assert isinstance(attr_args, attribute_definitions.EnumDef)
+        assert attr_args.enabled
+        assert attr_args.default == "{'mode': 'projection'}"
+        assert attr_args.items == [
+            {"label": "<Default>", "value": ""},
+            {"label": "Texture Mode: Texture", "value": "{'mode': 'texture'}"},
+            {
+                "label": "Texture Mode: Projection",
+                "value": "{'mode': 'projection'}",
+            },
+            {"label": "Clean import: True", "value": "{'clean_import': True}"},
+            {
+                "label": "Clean import: False",
+                "value": "{'clean_import': False}",
+            },
+        ]
+
+        # Custom legacy loader_args are preserved on initial open
+        custom_opts = {
+            opt.key: opt
+            for opt in load_plugin.get_placeholder_options(
+                {"loader": "PlainLoader", "loader_args": "{'custom': 1}"}
+            )
+            if opt.is_value_def
+        }
+        assert custom_opts["loader_args"].enabled
+        assert custom_opts["loader_args"].default == "{'custom': 1}"
+        assert custom_opts["loader_args"].items[-1] == {
+            "label": "{'custom': 1}",
+            "value": "{'custom': 1}",
+        }
+
+        fallback_items = load_plugin.get_placeholder_loader_args_items(
+            {"loader": "DynamicLoader"}
+        )
+        assert fallback_items == [
+            {"label": "<Default>", "value": ""},
+            {"label": "fallback: True", "value": "{'fallback': True}"},
+            {"label": "fallback: False", "value": "{'fallback': False}"},
+        ]
+
+        legacy_items = load_plugin.get_placeholder_loader_args_items(
+            {"loader": "LegacyLoader"}
+        )
+        assert legacy_items == [
+            {"label": "<Default>", "value": ""},
+            {"label": "Depth: shallow", "value": "{'depth': 'shallow'}"},
+            {"label": "Depth: deep", "value": "{'depth': 'deep'}"},
+            {"label": "Recurse: True", "value": "{'recurse': True}"},
+            {"label": "Recurse: False", "value": "{'recurse': False}"},
+            {"label": "count: 2", "value": "{'count': 2}"},
+            {"label": "tag: hero", "value": "{'tag': 'hero'}"},
+        ]
+
+        assert load_plugin.parse_loader_args("") == {}
+        assert load_plugin.parse_loader_args({"mode": "projection"}) == {
+            "mode": "projection"
+        }
+        assert load_plugin.parse_loader_args("{'mode': 'projection'}") == {
+            "mode": "projection"
+        }

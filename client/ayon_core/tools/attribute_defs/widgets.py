@@ -244,6 +244,8 @@ class AttributeDefinitionsWidget(QtWidgets.QWidget):
                 label_widget.revert_to_default_requested.connect(
                     self._on_revert_request
                 )
+                if not attr_def.enabled:
+                    label_widget.setEnabled(False)
                 self._labels_by_id[attr_def.id] = label_widget
                 tooltip = attr_def.tooltip
                 if tooltip:
@@ -315,6 +317,21 @@ class AttributeDefinitionsWidget(QtWidgets.QWidget):
             widget = self._widgets_by_key.get(key)
             if widget is not None:
                 widget.set_items(items)
+
+    def get_attr_widget(self, key):
+        """Return input widget for attribute key, or None."""
+        return self._widgets_by_key.get(key)
+
+    def set_enabled(self, enabled_by_key):
+        """Enable or disable input widgets and labels by attribute key."""
+        for key, enabled in enabled_by_key.items():
+            widget = self._widgets_by_key.get(key)
+            if widget is None:
+                continue
+            widget.setEnabled(bool(enabled))
+            label = self._labels_by_id.get(widget.attr_def.id)
+            if label is not None:
+                label.setEnabled(bool(enabled))
 
     def _on_value_change(self, value, attr_id):
         widget = self._widgets_by_id.get(attr_id)

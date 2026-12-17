@@ -84,6 +84,7 @@ class PreviewWorker(QtCore.QRunnable):
         plugin_identifier: str,
         values: dict[str, Any],
         generation: int,
+        reset_invalid_representation: bool = False,
     ):
         super().__init__()
         self.signals = PreviewWorkerSignals()
@@ -91,12 +92,16 @@ class PreviewWorker(QtCore.QRunnable):
         self._plugin_identifier = plugin_identifier
         self._values = values
         self._generation = generation
+        self._reset_invalid_representation = reset_invalid_representation
         self.setAutoDelete(True)
 
     def run(self) -> None:
         try:
+            kwargs = {}
+            if self._reset_invalid_representation:
+                kwargs["reset_invalid_representation"] = True
             data = self._controller.get_placeholder_dynamic_data(
-                self._plugin_identifier, self._values
+                self._plugin_identifier, self._values, **kwargs
             )
         except Exception:
             data = PlaceholderDynamicData(
@@ -118,9 +123,16 @@ def create_preview_worker(
     plugin_identifier: str,
     values: dict[str, Any],
     generation: int,
+    reset_invalid_representation: bool = False,
 ) -> PreviewWorker:
     """Create a preview worker."""
-    return PreviewWorker(controller, plugin_identifier, values, generation)
+    return PreviewWorker(
+        controller,
+        plugin_identifier,
+        values,
+        generation,
+        reset_invalid_representation=reset_invalid_representation,
+    )
 
 
 class PlaceholderEditorWidget(AYContainer):
@@ -315,6 +327,10 @@ class PlaceholderEditorWidget(AYContainer):
         self._last_dynamic_values: Optional[dict[str, Any]] = None
         self._had_unsaved_changes = False
         self._options_source_data: Optional[dict[str, Any]] = None
+        self._active_loader_name: Optional[str] = None
+        self._active_product_base_type: Optional[str] = None
+        self._product_base_type_changed = False
+        self._syncing_loader_args = False
 
         # Preview/completions run in a worker; generation drops stale
         #   results when the options change again while a query is running.
@@ -420,7 +436,14 @@ class PlaceholderEditorWidget(AYContainer):
             if self._mode == CREATE_MODE
             else self._original_values
         )
-        self._attrs_widget.set_value(copy.deepcopy(values))
+        self._syncing_loader_args = True
+        try:
+            self._sync_loader_args(values, preserve_existing=True)
+            self._attrs_widget.set_value(copy.deepcopy(values))
+        finally:
+            self._syncing_loader_args = False
+        self._active_product_base_type = values.get("product_base_type")
+        self._product_base_type_changed = False
         self._last_dynamic_values = None
         self._update_confirm_state()
         self._request_dynamic_update()
@@ -579,6 +602,11 @@ class PlaceholderEditorWidget(AYContainer):
 
         self._attrs_widget = attrs_widget
         current_values = attrs_widget.current_value()
+        self._active_loader_name = current_values.get("loader")
+        self._active_product_base_type = current_values.get(
+            "product_base_type"
+        )
+        self._product_base_type_changed = False
         if self._mode == CREATE_MODE:
             self._default_values = copy.deepcopy(current_values)
         else:
@@ -609,6 +637,9 @@ class PlaceholderEditorWidget(AYContainer):
 
     def _remove_attrs_widget(self) -> None:
         self._hide_options_error()
+        self._active_loader_name = None
+        self._active_product_base_type = None
+        self._product_base_type_changed = False
         if self._attrs_widget is None:
             return
         self._attrs_wrapper_layout.removeWidget(self._attrs_widget)
@@ -642,8 +673,57 @@ class PlaceholderEditorWidget(AYContainer):
         self._dynamic_timer.start()
 
     def _on_value_change(self, value=None, attr_id=None) -> None:
+        if not self._syncing_loader_args and self._attrs_widget is not None:
+            values = self._attrs_widget.current_value()
+            if (
+                "loader_args" in values
+                and values.get("loader") != self._active_loader_name
+            ):
+                self._sync_loader_args(values, preserve_existing=False)
+            if (
+                "product_base_type" in values
+                and values.get("product_base_type")
+                != self._active_product_base_type
+            ):
+                self._active_product_base_type = values.get(
+                    "product_base_type"
+                )
+                self._product_base_type_changed = True
         self._update_confirm_state()
         self._request_dynamic_update()
+
+    def _sync_loader_args(
+        self,
+        values: dict[str, Any],
+        preserve_existing: bool = False,
+    ) -> None:
+        """Refresh loader_args enum items and enabled state for loader."""
+        if (
+            self._attrs_widget is None
+            or self._plugin_identifier is None
+            or self._attrs_widget.get_attr_widget("loader_args") is None
+        ):
+            return
+
+        self._active_loader_name = values.get("loader")
+        items = self._controller.get_placeholder_loader_args_items(
+            self._plugin_identifier,
+            values,
+            preserve_existing=preserve_existing,
+        )
+        if items is None:
+            return
+
+        has_options = any(
+            item.get("value") not in (None, "") for item in items
+        )
+        prev = self._syncing_loader_args
+        self._syncing_loader_args = True
+        try:
+            self._attrs_widget.set_enum_items({"loader_args": items})
+            self._attrs_widget.set_enabled({"loader_args": has_options})
+        finally:
+            self._syncing_loader_args = prev
 
     def _on_dynamic_timer(self) -> None:
         if self._attrs_widget is None or self._plugin_identifier is None:
@@ -653,20 +733,31 @@ class PlaceholderEditorWidget(AYContainer):
         if values == self._last_dynamic_values:
             return
         self._last_dynamic_values = copy.deepcopy(values)
+        reset_repre = self._product_base_type_changed
+        self._product_base_type_changed = False
 
         self._preview_widget.set_calculating()
         if self._preview_worker is not None:
             # Keep only the newest request; starting it when the active
             #   query finishes avoids piling up slow server queries.
+            prev_reset = (
+                self._pending_dynamic_request[3]
+                if self._pending_dynamic_request is not None
+                else False
+            )
             self._pending_dynamic_request = (
                 self._preview_generation,
                 self._plugin_identifier,
                 copy.deepcopy(values),
+                reset_repre or prev_reset,
             )
             return
 
         self._start_dynamic_worker(
-            self._preview_generation, self._plugin_identifier, values
+            self._preview_generation,
+            self._plugin_identifier,
+            values,
+            reset_invalid_representation=reset_repre,
         )
 
     def _start_dynamic_worker(
@@ -674,9 +765,14 @@ class PlaceholderEditorWidget(AYContainer):
         generation: int,
         plugin_identifier: str,
         values: dict[str, Any],
+        reset_invalid_representation: bool = False,
     ) -> None:
         worker = create_preview_worker(
-            self._controller, plugin_identifier, values, generation
+            self._controller,
+            plugin_identifier,
+            values,
+            generation,
+            reset_invalid_representation=reset_invalid_representation,
         )
         worker.signals.finished.connect(self._on_dynamic_data)
         self._preview_worker = worker
@@ -691,9 +787,17 @@ class PlaceholderEditorWidget(AYContainer):
         pending = self._pending_dynamic_request
         self._pending_dynamic_request = None
         if pending is not None:
-            pending_generation, plugin_identifier, values = pending
+            (
+                pending_generation,
+                plugin_identifier,
+                values,
+                reset_repre,
+            ) = pending
             self._start_dynamic_worker(
-                pending_generation, plugin_identifier, values
+                pending_generation,
+                plugin_identifier,
+                values,
+                reset_invalid_representation=reset_repre,
             )
 
     def _apply_dynamic_data(self, data: PlaceholderDynamicData) -> None:
@@ -703,6 +807,13 @@ class PlaceholderEditorWidget(AYContainer):
         if self._attrs_widget is not None:
             if data.enum_items:
                 self._attrs_widget.set_enum_items(data.enum_items)
+            if data.enum_values:
+                self._attrs_widget.set_value(data.enum_values)
+            if data.enum_items or data.enum_values:
+                self._last_dynamic_values = copy.deepcopy(
+                    self._attrs_widget.current_value()
+                )
+                self._dynamic_timer.stop()
             self._attrs_widget.set_completions(data.completions or {})
 
         preview = data.preview

@@ -711,3 +711,249 @@ class TestDynamicEnumItems:
             editor._attrs_widget._widgets_by_key["representation"]._input_widget
         )
         assert [combo.itemData(i) for i in range(combo.count())] == ["", "abc"]
+
+    def test_switching_product_base_type_switches_representation(
+        self, window, qtbot, monkeypatch
+    ):
+        repres_by_type = {
+            "model": ["abc"],
+            "render": ["beauty"],
+            "shared": ["beauty", "exr"],
+            "empty": [],
+        }
+
+        def get_options(self, options=None):
+            options = options or {}
+            base_type = options.get("product_base_type", "model")
+            repres = repres_by_type.get(base_type, [])
+            return [
+                attribute_definitions.EnumDef(
+                    "product_base_type",
+                    label="Product base type",
+                    default=base_type,
+                    items=["model", "render", "shared", "empty"],
+                ),
+                attribute_definitions.EnumDef(
+                    "representation",
+                    label="Representation name",
+                    default=options.get("representation") or "abc",
+                    items=[{"label": "<Any>", "value": ""}]
+                    + [{"label": r, "value": r} for r in repres],
+                ),
+                attribute_definitions.EnumDef(
+                    "loader",
+                    label="Loader",
+                    default="abc_loader",
+                    items=["abc_loader", "exr_loader"],
+                ),
+            ]
+
+        def get_enum_items(self, data, reset_invalid_representation=False):
+            base_type = data.get("product_base_type") or "model"
+            repres = repres_by_type.get(base_type, [])
+            items = [{"label": "<Any>", "value": ""}] + [
+                {"label": r, "value": r} for r in repres
+            ]
+            selected = data.get("representation") or ""
+            if not reset_invalid_representation and selected and (
+                selected not in repres
+            ):
+                items.append({"label": selected, "value": selected})
+            eff = selected if selected in repres else ""
+            if eff in ("beauty", "exr"):
+                loaders = [{"label": "exr_loader", "value": "exr_loader"}]
+            elif eff == "abc":
+                loaders = [{"label": "abc_loader", "value": "abc_loader"}]
+            else:
+                loaders = [
+                    {"label": "abc_loader", "value": "abc_loader"},
+                    {"label": "exr_loader", "value": "exr_loader"},
+                ]
+            return {"representation": items, "loader": loaders}
+
+        monkeypatch.setattr(_Plugin, "get_placeholder_options", get_options)
+        monkeypatch.setattr(
+            _Plugin, "get_placeholder_enum_items", get_enum_items
+        )
+        monkeypatch.setattr(
+            _Plugin,
+            "get_placeholder_preview",
+            lambda self, data: PlaceholderPreview(
+                title="Preview {}".format(
+                    data.get("representation") or "<Any>"
+                )
+            ),
+        )
+
+        window._on_create_request()
+        editor = window._editor_widget
+        assert editor._attrs_widget.current_value()["representation"] == "abc"
+
+        # Switching to "render" drops invalid "abc" and defaults to <Any>.
+        editor._attrs_widget.set_value({"product_base_type": "render"})
+        editor._on_dynamic_timer()
+        _wait_for_dynamic_preview(qtbot, editor)
+        assert editor._attrs_widget.current_value()["representation"] == ""
+        repre_combo = (
+            editor._attrs_widget.get_attr_widget("representation")._input_widget
+        )
+        assert [
+            repre_combo.itemData(i) for i in range(repre_combo.count())
+        ] == ["", "beauty"]
+        assert editor._preview_widget._title_label.text() == "Preview <Any>"
+
+        # Selecting "beauty" and switching to "shared" keeps valid "beauty".
+        editor._attrs_widget.set_value({"representation": "beauty"})
+        editor._attrs_widget.set_value({"product_base_type": "shared"})
+        editor._on_dynamic_timer()
+        _wait_for_dynamic_preview(qtbot, editor)
+        assert (
+            editor._attrs_widget.current_value()["representation"] == "beauty"
+        )
+        assert (
+            editor._attrs_widget.current_value()["loader"] == "exr_loader"
+        )
+        assert editor._preview_widget._title_label.text() == "Preview beauty"
+
+        # Switching to "empty" resets invalid "beauty" back to "<Any>" ("").
+        editor._attrs_widget.set_value({"product_base_type": "empty"})
+        editor._on_dynamic_timer()
+        _wait_for_dynamic_preview(qtbot, editor)
+        assert editor._attrs_widget.current_value()["representation"] == ""
+        assert editor._preview_widget._title_label.text() == "Preview <Any>"
+
+
+class TestDynamicLoaderOptions:
+    def test_editor_toggles_and_updates_loader_args_dropdown(
+        self, window, builder, qtbot, monkeypatch
+    ):
+        loader_items = {
+            "NoOptsLoader": [{"label": "<No options>", "value": ""}],
+            "RichLoader": [
+                {"label": "<Default>", "value": ""},
+                {
+                    "label": "Texture Mode: Texture",
+                    "value": "{'mode': 'texture'}",
+                },
+                {
+                    "label": "Texture Mode: Projection",
+                    "value": "{'mode': 'projection'}",
+                },
+                {
+                    "label": "Clean import: True",
+                    "value": "{'clean_import': True}",
+                },
+            ],
+        }
+
+        def get_args_items(self, data, preserve_existing=False):
+            loader_name = data.get("loader") or "NoOptsLoader"
+            items = list(loader_items.get(loader_name, []))
+            existing = data.get("loader_args") if preserve_existing else ""
+            if existing and not any(i["value"] == existing for i in items):
+                items.append({"label": existing, "value": existing})
+            return items
+
+        def get_options(self, options=None):
+            options = options or {}
+            loader_name = options.get("loader") or "NoOptsLoader"
+            items = get_args_items(self, options, preserve_existing=True)
+            has_opts = any(i["value"] for i in items)
+            return [
+                attribute_definitions.EnumDef(
+                    "loader",
+                    label="Loader",
+                    default=loader_name,
+                    items=[
+                        {"label": "No Opts", "value": "NoOptsLoader"},
+                        {"label": "Rich", "value": "RichLoader"},
+                    ],
+                ),
+                attribute_definitions.EnumDef(
+                    "loader_args",
+                    label="Loader Arguments",
+                    default=options.get("loader_args") or "",
+                    items=items,
+                    enabled=has_opts,
+                ),
+            ]
+
+        monkeypatch.setattr(_Plugin, "get_placeholder_options", get_options)
+        monkeypatch.setattr(
+            _Plugin, "get_placeholder_loader_args_items", get_args_items
+        )
+
+        # 1. Loader with cls.options = [] disables loader_args dropdown/label.
+        window._on_create_request()
+        editor = window._editor_widget
+        args_widget = editor._attrs_widget.get_attr_widget("loader_args")
+        args_label = editor._attrs_widget._labels_by_id[
+            args_widget.attr_def.id
+        ]
+        combo = args_widget._input_widget
+        assert not args_widget.isEnabled()
+        assert not args_label.isEnabled()
+        assert [combo.itemText(i) for i in range(combo.count())] == [
+            "<No options>"
+        ]
+
+        # 2. Switching to a loader with options populates & enables dropdown.
+        editor._attrs_widget.set_value({"loader": "RichLoader"})
+        assert args_widget.isEnabled()
+        assert args_label.isEnabled()
+        assert [combo.itemData(i) for i in range(combo.count())] == [
+            "",
+            "{'mode': 'texture'}",
+            "{'mode': 'projection'}",
+            "{'clean_import': True}",
+        ]
+
+        editor._attrs_widget.set_value(
+            {"loader_args": "{'mode': 'projection'}"}
+        )
+        assert editor.has_unsaved_changes()
+        assert (
+            wtb.PlaceholderLoadMixin.parse_loader_args(
+                None, editor._attrs_widget.current_value()["loader_args"]
+            )
+            == {"mode": "projection"}
+        )
+
+        # Switching back to NoOptsLoader resets & disables dropdown.
+        editor._attrs_widget.set_value({"loader": "NoOptsLoader"})
+        assert not args_widget.isEnabled()
+        assert not args_label.isEnabled()
+        assert editor._attrs_widget.current_value()["loader_args"] == ""
+        assert [combo.itemText(i) for i in range(combo.count())] == [
+            "<No options>"
+        ]
+
+        # 3. Saved placeholder opens on its option and reverts cleanly.
+        builder.nodes["node_saved"] = {
+            "loader": "RichLoader",
+            "loader_args": "{'mode': 'projection'}",
+        }
+        window.refresh()
+        window._placeholders_widget.select_identifier("node_saved")
+        args_widget = editor._attrs_widget.get_attr_widget("loader_args")
+        args_label = editor._attrs_widget._labels_by_id[
+            args_widget.attr_def.id
+        ]
+        assert args_widget.isEnabled()
+        assert args_label.isEnabled()
+        assert not editor.has_unsaved_changes()
+        assert (
+            editor._attrs_widget.current_value()["loader_args"]
+            == "{'mode': 'projection'}"
+        )
+
+        editor._attrs_widget.set_value({"loader": "NoOptsLoader"})
+        assert not args_widget.isEnabled()
+        assert editor.has_unsaved_changes()
+        editor.revert_to_original()
+        assert not editor.has_unsaved_changes()
+        assert args_widget.isEnabled()
+        assert editor._attrs_widget.current_value() == {
+            "loader": "RichLoader",
+            "loader_args": "{'mode': 'projection'}",
+        }
