@@ -23,6 +23,7 @@ TASK_ENTITY = {"id": "task-1", "name": "fx", "taskType": "FX"}
 WORKFILE_ENTITIES = [
     {"id": "workfile-1", "path": "{root[work]}/test/sh010_fx_v001.ma"},
 ]
+PROJECT_SETTINGS = {"core": {}}
 
 
 class _TemplateResult(str):
@@ -98,7 +99,7 @@ def test_save_next_version_reuses_workfile_entities(
         prepared_data=SaveWorkfileOptionalData(
             project_entity={"name": "test"},
             anatomy=_get_anatomy(),
-            project_settings={},
+            project_settings=PROJECT_SETTINGS,
         )
     )
 
@@ -109,6 +110,10 @@ def test_save_next_version_reuses_workfile_entities(
     ]
     assert list_data.workfile_entities == WORKFILE_ENTITIES
     assert save_data.workfile_entities is list_data.workfile_entities
+    versioning_start_call = workfile_utils.get_versioning_start.call_args
+    assert versioning_start_call.kwargs["project_settings"] is (
+        PROJECT_SETTINGS
+    )
 
 
 def test_copy_workfile_to_context_reuses_workfile_entities(
@@ -125,7 +130,7 @@ def test_copy_workfile_to_context_reuses_workfile_entities(
         prepared_data=CopyWorkfileOptionalData(
             project_entity={"name": "test"},
             anatomy=anatomy,
-            project_settings={},
+            project_settings=PROJECT_SETTINGS,
         ),
     )
 
@@ -134,3 +139,7 @@ def test_copy_workfile_to_context_reuses_workfile_entities(
     copy_data = host.copy_workfile.call_args.kwargs["prepared_data"]
     assert list_data.workfile_entities == WORKFILE_ENTITIES
     assert copy_data.workfile_entities is list_data.workfile_entities
+    versioning_start_call = workfile_utils.get_versioning_start.call_args
+    assert versioning_start_call.kwargs["project_settings"] is (
+        PROJECT_SETTINGS
+    )

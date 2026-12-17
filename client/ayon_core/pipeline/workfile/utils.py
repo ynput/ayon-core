@@ -561,6 +561,7 @@ def save_next_version(
             task_name=task_entity["name"],
             task_type=task_entity["taskType"],
             product_base_type="workfile",
+            project_settings=project_settings,
         )
 
     # Re-use comment from the current workfile if is not passed in
@@ -699,6 +700,7 @@ def copy_workfile_to_context(
                 task_name=task_entity["name"],
                 task_type=task_entity["taskType"],
                 product_base_type="workfile",
+                project_settings=project_settings,
             )
 
     task_type = task_entity["taskType"]
