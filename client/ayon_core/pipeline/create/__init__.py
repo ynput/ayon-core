@@ -1,3 +1,7 @@
+import warnings
+
+from ayon_core.lib import Logger, TemplateUnsolved
+
 from .constants import (
     PRODUCT_NAME_ALLOWED_SYMBOLS,
     DEFAULT_PRODUCT_TEMPLATE,
@@ -18,7 +22,6 @@ from .exceptions import (
     CreatorsRemoveFailed,
     CreatorsOperationFailed,
     TaskNotSetError,
-    TemplateFillError,
 )
 from .structures import (
     ParentFlags,
@@ -79,7 +82,6 @@ __all__ = (
     "CreatorsRemoveFailed",
     "CreatorsOperationFailed",
     "TaskNotSetError",
-    "TemplateFillError",
 
     "ParentFlags",
     "ProductTypeItem",
@@ -115,3 +117,16 @@ __all__ = (
 
     "CreateContext",
 )
+
+
+def __getattr__(name: str):
+    if name == "TemplateFillError":
+        # TODO remove after 2027/03/16 (deprecated since 2026/12/16)
+        msg = (
+            "'ayon_core.pipeline.create.TemplateFillError' is deprecated."
+            " Please use 'ayon_core.lib.TemplateUnsolved' instead."
+        )
+        Logger.get_logger(__name__).warning(msg)
+        warnings.warn(msg, DeprecationWarning, stacklevel=2)
+        return TemplateUnsolved
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

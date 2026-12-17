@@ -95,7 +95,7 @@ class ExtractThumbnailFromSource(pyblish.api.InstancePlugin):
 
         if not os.path.exists(thumbnail_source):
             self.log.debug((
-                "Thumbnail source is set but file was not found {}. Skipping."
+                "Thumbnail source is set but file was not found: {}. Skipping."
             ).format(thumbnail_source))
             return
 

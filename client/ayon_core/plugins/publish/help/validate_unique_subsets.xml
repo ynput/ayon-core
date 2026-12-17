@@ -5,7 +5,7 @@
 <description>
 ## Clashing product names found
 
-Multiples instances from your scene are set to publish into the same folder > product.
+Multiple instances from your scene are set to publish into the same folder > product.
 
     Non unique product names: '{non_unique}'
 
@@ -13,7 +13,7 @@ Multiples instances from your scene are set to publish into the same folder > pr
 
 Remove the offending instances or rename to have a unique name. Also, please
     check your product name templates to ensure that resolved names are
-    sufficiently unique. You can find that settings:
+    sufficiently unique. You can find those settings at:
 
     ayon+settings://core/tools/creator/product_name_profiles
 </description>
