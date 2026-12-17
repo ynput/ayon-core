@@ -84,3 +84,22 @@ def test_attribute_values_do_not_mutate_passed_attr_defs():
         MagicMock(), "creator_attributes", attr_defs, {"unknown": 1}
     )
     assert [attr_def.key for attr_def in attr_defs] == ["known"]
+
+
+def test_publish_attr_defs_set_again_keep_values_and_origin_data():
+    creator = _CreatorA({}, MagicMock())
+    instance_data = _instance_data(creator)
+    instance_data["publish_attributes"] = {"PluginA": {"enabled": True}}
+    instance = CreatedInstance.from_existing(instance_data, creator)
+
+    instance.set_publish_plugin_attr_defs(
+        "PluginA", [BoolDef("enabled", default=False)]
+    )
+    instance.publish_attributes["PluginA"]["enabled"] = False
+    instance.set_publish_plugin_attr_defs(
+        "PluginA", [BoolDef("enabled", default=False)]
+    )
+
+    plugin_values = instance.publish_attributes["PluginA"]
+    assert plugin_values["enabled"] is False
+    assert plugin_values.origin_data == {"enabled": True}

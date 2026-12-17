@@ -1,4 +1,7 @@
+from __future__ import annotations
+
 import warnings
+from typing import Any
 
 from ayon_core.lib import Logger, TemplateUnsolved
 
@@ -119,7 +122,7 @@ __all__ = (
 )
 
 
-def __getattr__(name: str):
+def __getattr__(name: str) -> Any:
     if name == "TemplateFillError":
         # TODO remove after 2027/03/16 (deprecated since 2026/12/16)
         msg = (
