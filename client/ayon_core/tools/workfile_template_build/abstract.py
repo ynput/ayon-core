@@ -33,6 +33,7 @@ class PlaceholderDynamicData:
     completions: dict[str, list[str]] = field(default_factory=dict)
     completions_error: Optional[str] = None
     enum_items: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    enum_values: dict[str, Any] = field(default_factory=dict)
     preview: Optional[PlaceholderPreview] = None
 
 

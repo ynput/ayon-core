@@ -377,13 +377,27 @@ class WorkfileTemplateBuilderController(BuildResultsMixin):
             ) from exc
 
     def get_placeholder_enum_items(
-        self, plugin_identifier: str, placeholder_data: dict[str, Any]
+        self,
+        plugin_identifier: str,
+        placeholder_data: dict[str, Any],
+        reset_invalid_representation: bool = False,
     ) -> dict[str, list[dict[str, Any]]]:
         plugin = self._get_plugin(plugin_identifier)
         if plugin is None:
             return {}
 
         try:
+            if reset_invalid_representation:
+                try:
+                    return (
+                        plugin.get_placeholder_enum_items(
+                            placeholder_data,
+                            reset_invalid_representation=True,
+                        )
+                        or {}
+                    )
+                except TypeError:
+                    pass
             return plugin.get_placeholder_enum_items(placeholder_data) or {}
         except Exception:
             self._log.warning(
@@ -432,14 +446,42 @@ class WorkfileTemplateBuilderController(BuildResultsMixin):
         self._preset_items_cache = (cache_key, list(preset_items))
         return preset_items
 
+    def get_placeholder_loader_args_items(
+        self,
+        plugin_identifier: str,
+        placeholder_data: dict[str, Any],
+        preserve_existing: bool = False,
+    ) -> Optional[list[dict[str, Any]]]:
+        """Return loader_args enum items exposed by the selected loader."""
+        plugin = self._get_plugin(plugin_identifier)
+        if plugin is None:
+            return None
+
+        try:
+            return plugin.get_placeholder_loader_args_items(
+                placeholder_data, preserve_existing=preserve_existing
+            )
+        except Exception:
+            self._log.warning(
+                "Failed to collect loader arguments of placeholder plugin"
+                f" '{plugin_identifier}'.",
+                exc_info=True,
+            )
+            return None
+
     def get_placeholder_dynamic_data(
-        self, plugin_identifier: str, placeholder_data: dict[str, Any]
+        self,
+        plugin_identifier: str,
+        placeholder_data: dict[str, Any],
+        reset_invalid_representation: bool = False,
     ) -> PlaceholderDynamicData:
         """Collect preview, completions, and enum items in one call.
 
         Args:
             plugin_identifier (str): Placeholder plugin identifier.
             placeholder_data (dict[str, Any]): Current option values.
+            reset_invalid_representation (bool): When True, replace an
+                invalid representation selection with the first valid one.
 
         Returns:
             PlaceholderDynamicData: Preview, completions, and enum items.
@@ -456,12 +498,29 @@ class WorkfileTemplateBuilderController(BuildResultsMixin):
             is PlaceholderPlugin.get_placeholder_enum_items
         ):
             completions, enum_items, preview = (
-                plugin.get_load_placeholder_dynamic_data(placeholder_data)
+                plugin.get_load_placeholder_dynamic_data(
+                    placeholder_data,
+                    reset_invalid_representation=reset_invalid_representation,
+                )
             )
+            enum_values: dict[str, Any] = {}
+            if (
+                reset_invalid_representation
+                and "representation" in enum_items
+            ):
+                valid_repres = {
+                    item["value"]
+                    for item in enum_items["representation"]
+                    if item.get("value")
+                }
+                current_repre = placeholder_data.get("representation") or ""
+                if current_repre and current_repre not in valid_repres:
+                    enum_values["representation"] = ""
             return PlaceholderDynamicData(
                 completions=completions,
                 completions_error=None,
                 enum_items=enum_items,
+                enum_values=enum_values,
                 preview=preview,
             )
 
@@ -475,15 +534,31 @@ class WorkfileTemplateBuilderController(BuildResultsMixin):
             completions_error = str(exc)
 
         enum_items = self.get_placeholder_enum_items(
-            plugin_identifier, placeholder_data
+            plugin_identifier,
+            placeholder_data,
+            reset_invalid_representation=reset_invalid_representation,
         )
+        enum_values: dict[str, Any] = {}
+        effective_data = placeholder_data
+        if reset_invalid_representation and "representation" in enum_items:
+            valid_repres = {
+                item["value"]
+                for item in enum_items["representation"]
+                if item.get("value")
+            }
+            current_repre = placeholder_data.get("representation") or ""
+            if current_repre and current_repre not in valid_repres:
+                enum_values["representation"] = ""
+                effective_data = dict(placeholder_data, representation="")
+
         preview = self.get_placeholder_preview(
-            plugin_identifier, placeholder_data
+            plugin_identifier, effective_data
         )
         return PlaceholderDynamicData(
             completions=completions,
             completions_error=completions_error,
             enum_items=enum_items,
+            enum_values=enum_values,
             preview=preview,
         )
 
