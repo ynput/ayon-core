@@ -6,6 +6,7 @@ data that the UI can consume.
 
 from __future__ import annotations
 
+import copy
 import os
 import traceback
 from typing import Any, Callable, Optional
@@ -196,10 +197,24 @@ class WorkfileTemplateBuilderController(BuildResultsMixin):
     def get_build_context(self) -> BuildContextItem:
         if self._builder is None:
             return BuildContextItem()
+        folder_type = None
+        task_type = None
+        try:
+            folder_entity = self._builder.current_folder_entity
+            if folder_entity:
+                folder_type = folder_entity.get("folderType")
+        except Exception:
+            self._log.debug("Failed to read folder type.", exc_info=True)
+        try:
+            task_type = self._builder.current_task_type
+        except Exception:
+            self._log.debug("Failed to read task type.", exc_info=True)
         return BuildContextItem(
             folder_path=self._builder.current_folder_path,
             task_name=self._builder.current_task_name,
             is_override=self._builder.get_context_override() is not None,
+            folder_type=folder_type,
+            task_type=task_type,
         )
 
     def set_build_context(
@@ -439,12 +454,42 @@ class WorkfileTemplateBuilderController(BuildResultsMixin):
                     data=dict(preset.data),
                     description=preset.description,
                     icon=plugin.icon,
+                    group=preset.group,
                 ))
         preset_items.sort(
             key=lambda item: (item.plugin_label.lower(), item.label.lower())
         )
         self._preset_items_cache = (cache_key, list(preset_items))
         return preset_items
+
+    def get_default_preset_items(self) -> list[PlaceholderPresetItem]:
+        """Collect host-supported default presets for all plugins."""
+        items: list[PlaceholderPresetItem] = []
+        for identifier, plugin in self._get_plugins().items():
+            try:
+                presets = plugin.get_default_placeholder_presets() or []
+            except Exception:
+                self._log.warning(
+                    "Failed to collect default presets of placeholder plugin"
+                    f" '{identifier}'.",
+                    exc_info=True,
+                )
+                continue
+            plugin_label = plugin.label or identifier
+            for preset in presets:
+                items.append(PlaceholderPresetItem(
+                    plugin_identifier=identifier,
+                    plugin_label=plugin_label,
+                    label=preset.label,
+                    data=dict(preset.data),
+                    description=preset.description,
+                    icon=plugin.icon,
+                    group=preset.group,
+                ))
+        items.sort(
+            key=lambda item: (item.plugin_label.lower(), item.label.lower())
+        )
+        return items
 
     def get_placeholder_loader_args_items(
         self,
@@ -602,6 +647,42 @@ class WorkfileTemplateBuilderController(BuildResultsMixin):
             {"scene_identifier": scene_identifier},
         )
         return ActionResult(success=True, scene_identifier=scene_identifier)
+
+    def create_placeholder_from_preset(
+        self, preset_item: PlaceholderPresetItem
+    ) -> ActionResult:
+        """Create a placeholder using default option values + preset."""
+        plugin = self._get_plugin(preset_item.plugin_identifier)
+        if plugin is None:
+            return ActionResult(
+                success=False,
+                error_title=(
+                    f"Placeholder plugin '{preset_item.plugin_identifier}'"
+                    " is not available."
+                ),
+            )
+
+        data: dict[str, Any] = {}
+        try:
+            attr_defs = list(
+                plugin.get_placeholder_options(dict(preset_item.data)) or ()
+            )
+            data = {
+                attr_def.key: copy.deepcopy(attr_def.default)
+                for attr_def in attr_defs
+                if getattr(attr_def, "is_value_def", False)
+            }
+        except Exception:
+            self._log.debug(
+                "Failed to resolve option defaults for preset '%s'.",
+                preset_item.label,
+                exc_info=True,
+            )
+
+        for key, value in preset_item.data.items():
+            if value is not None or key not in data:
+                data[key] = copy.deepcopy(value)
+        return self.create_placeholder(preset_item.plugin_identifier, data)
 
     def update_placeholder(
         self, scene_identifier: str, placeholder_data: dict[str, Any]
@@ -860,6 +941,100 @@ class WorkfileTemplateBuilderController(BuildResultsMixin):
         self.emit_event(PLACEHOLDERS_REFRESHED_TOPIC)
         if error is not None:
             return error
+        return ActionResult(success=True)
+
+    def _get_host(self):
+        if self._builder is not None and self._builder.host is not None:
+            return self._builder.host
+        from ayon_core.pipeline import registered_host
+
+        return registered_host()
+
+    def supports_remove_loaded_assets(self) -> bool:
+        """Whether the active host exposes loaded containers for removal."""
+        try:
+            host = self._get_host()
+        except Exception:
+            return False
+        return host is not None and callable(
+            getattr(host, "get_containers", None)
+        )
+
+    def get_loaded_containers_count(self) -> Optional[int]:
+        """Return number of loaded containers in the current scene, or None."""
+        try:
+            host = self._get_host()
+        except Exception:
+            return None
+        get_containers = getattr(host, "get_containers", None)
+        if not callable(get_containers):
+            return None
+        try:
+            return len(list(get_containers() or ()))
+        except Exception:
+            self._log.debug(
+                "Failed to count loaded containers.", exc_info=True
+            )
+            return None
+
+    def remove_loaded_assets(self) -> ActionResult:
+        """Remove all loaded containers from the current scene."""
+        try:
+            host = self._get_host()
+        except Exception:
+            return self._action_failed("Host integration is not available.")
+
+        get_containers = getattr(host, "get_containers", None)
+        if not callable(get_containers):
+            return ActionResult(
+                success=False,
+                error_title="Removing loaded assets is not supported.",
+                error_detail=(
+                    f"Host '{self.get_host_name()}' does not expose loaded"
+                    " containers."
+                ),
+            )
+
+        from ayon_core.pipeline.load import remove_container
+
+        try:
+            containers = list(get_containers() or ())
+        except Exception:
+            return self._action_failed(
+                "Failed to list loaded containers in the scene."
+            )
+
+        failures: list[str] = []
+        for container in containers:
+            try:
+                remove_container(container)
+            except Exception:
+                name = (
+                    container.get("objectName")
+                    or container.get("name")
+                    or repr(container)
+                    if isinstance(container, dict)
+                    else repr(container)
+                )
+                self._log.warning(
+                    "Failed to remove loaded container '%s'.",
+                    name,
+                    exc_info=True,
+                )
+                failures.append(
+                    f"{name}:{os.linesep}{traceback.format_exc()}"
+                )
+
+        self._invalidate_placeholders()
+        self.emit_event(PLACEHOLDERS_REFRESHED_TOPIC)
+        if failures:
+            return ActionResult(
+                success=False,
+                error_title=(
+                    f"Failed to remove {len(failures)} loaded asset(s)."
+                ),
+                error_detail="\n".join(failures),
+            )
         return ActionResult(success=True)
 
     def _get_plugins(self) -> dict[str, PlaceholderPlugin]:

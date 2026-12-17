@@ -206,6 +206,7 @@ class PlaceholderPreset:
     label: str
     data: dict[str, Any] = field(default_factory=dict)
     description: str = ""
+    group: str = ""
 
 
 class AbstractTemplateBuilder(ABC):
@@ -1860,6 +1861,20 @@ class PlaceholderPlugin(ABC):
 
         return []
 
+    def get_default_placeholder_presets(self) -> list[PlaceholderPreset]:
+        """Host-supported default presets independent of scene context."""
+        if isinstance(self, PlaceholderLoadMixin):
+            return self.get_load_default_presets()
+
+        return [
+            PlaceholderPreset(
+                label=self.label or self.identifier,
+                description="Create with default settings",
+                group="Default",
+                data={},
+            )
+        ]
+
     def get_placeholder_loader_args_items(
         self, placeholder_data, preserve_existing=False
     ):
@@ -2445,7 +2460,7 @@ class PlaceholderLoadMixin(object):
 
         def loader_sort_key(item):
             loader_name, loader = item
-            label = loader.label or loader_name
+            label = getattr(loader, "label", None) or loader_name
             hosts = getattr(loader, "hosts", None) or []
             if isinstance(hosts, str):
                 hosts = [hosts]
@@ -3201,18 +3216,19 @@ class PlaceholderLoadMixin(object):
                 exts.add(ext)
         return exts_by_repre
 
-    def _get_current_folder_repre_groups(
+    def _get_folder_repre_groups(
         self,
-    ) -> dict[tuple[str, str], dict[str, set[str]]]:
+        folder_ids: set[str],
+        cache_suffix: Any,
+    ) -> dict[tuple[str, str], dict[str, Any]]:
         """Collect and cache ``(product_base_type, repre)`` stats."""
-        folder_entity = self.builder.current_folder_entity
-        if not folder_entity:
+        if not folder_ids:
             return {}
         project_name = self.builder.project_name
         cache_key = (
             "_load_preset_repre_groups",
             project_name,
-            folder_entity["id"],
+            cache_suffix,
         )
         cached = self.builder.get_shared_data(cache_key)
         if cached is not None:
@@ -3226,7 +3242,7 @@ class PlaceholderLoadMixin(object):
         try:
             products = list(get_products(
                 project_name,
-                folder_ids={folder_entity["id"]},
+                folder_ids=folder_ids,
                 fields={"id", "name", product_type_field},
             ))
             if not products:
@@ -3259,7 +3275,7 @@ class PlaceholderLoadMixin(object):
             )
             return {}
 
-        grouped: dict[tuple[str, str], dict[str, set[str]]] = {}
+        grouped: dict[tuple[str, str], dict[str, Any]] = {}
         for repre_entity in repre_entities:
             repre_name = repre_entity.get("name")
             version = version_by_id.get(repre_entity.get("versionId"))
@@ -3289,13 +3305,75 @@ class PlaceholderLoadMixin(object):
         self.builder.set_shared_data(cache_key, grouped)
         return grouped
 
-    def get_load_placeholder_presets(self) -> list[PlaceholderPreset]:
-        """Suggest load presets from products in the current folder."""
-        grouped = self._get_current_folder_repre_groups()
-        if not grouped:
-            return []
+    def _get_current_folder_repre_groups(
+        self,
+    ) -> dict[tuple[str, str], dict[str, Any]]:
+        """Collect and cache current folder ``(product_base_type, repre)``."""
+        folder_entity = self.builder.current_folder_entity
+        if not folder_entity:
+            return {}
+        return self._get_folder_repre_groups(
+            {folder_entity["id"]}, folder_entity["id"]
+        )
 
-        sorted_loaders = self._iter_sorted_loaders()
+    def _get_folder_link_types(self) -> list[dict[str, Any]]:
+        """Return folder-to-folder link types, or [] when unavailable."""
+        try:
+            link_types = self.builder.get_link_types() or []
+        except Exception:
+            self.log.debug("Failed to query link types.", exc_info=True)
+            return []
+        return [
+            link_type
+            for link_type in link_types
+            if (
+                link_type.get("inputType") == "folder"
+                and link_type.get("outputType") == "folder"
+            )
+        ]
+
+    def _get_linked_folder_ids_for_type(
+        self, folder_id: str, link_type_value: str
+    ) -> set[str]:
+        """Collect and cache linked input folder ids for one link type."""
+        project_name = self.builder.project_name
+        cache_key = ("_load_preset_linked_ids", project_name, folder_id,
+                     link_type_value)
+        cached = self.builder.get_shared_data(cache_key)
+        if cached is not None:
+            return cached
+
+        try:
+            links = get_folder_links(
+                project_name,
+                folder_id,
+                link_types=[link_type_value],
+                link_direction="in",
+            )
+        except Exception:
+            self.log.debug(
+                "Failed to query linked folders for preset discovery.",
+                exc_info=True,
+            )
+            return set()
+
+        folder_ids = {
+            link["entityId"]
+            for link in (links or ())
+            if link.get("entityType") == "folder" and link.get("entityId")
+        }
+        self.builder.set_shared_data(cache_key, folder_ids)
+        return folder_ids
+
+    def _presets_from_repre_groups(
+        self,
+        grouped: dict[tuple[str, str], dict[str, Any]],
+        sorted_loaders: list[tuple[str, Any]],
+        builder_type: str,
+        group: str,
+        link_type: Optional[str] = None,
+        description_suffix: str = "",
+    ) -> list[PlaceholderPreset]:
         presets: list[PlaceholderPreset] = []
         for product_base_type, repre_name in sorted(grouped):
             entry = grouped[(product_base_type, repre_name)]
@@ -3318,13 +3396,116 @@ class PlaceholderLoadMixin(object):
             loader_label = getattr(loader, "label", None) or loader_name
             count = len(entry["product_ids"])
             suffix = "" if count == 1 else "s"
+            data: dict[str, Any] = {
+                "builder_type": builder_type,
+                "product_base_type": product_base_type,
+                "representation": repre_name,
+                "version": "latest",
+                "loader": loader_name,
+                "folder_path": "",
+                "product_name": "",
+            }
+            if link_type is not None:
+                data["link_type"] = link_type
             presets.append(PlaceholderPreset(
                 label=f"{product_base_type} ({repre_name})",
-                description=f"{loader_label} \u00b7 {count} product{suffix}",
+                description=(
+                    f"{loader_label} \u00b7 {count} product{suffix}"
+                    f"{description_suffix}"
+                ),
+                group=group,
+                data=data,
+            ))
+        return presets
+
+    def get_load_placeholder_presets(self) -> list[PlaceholderPreset]:
+        """Suggest load presets from current and linked folder products."""
+        folder_entity = self.builder.current_folder_entity
+        if not folder_entity:
+            return []
+
+        current_grouped = self._get_current_folder_repre_groups()
+        linked_entries = []
+        folder_id = folder_entity["id"]
+        for link_type in self._get_folder_link_types():
+            link_value = link_type.get("linkType")
+            if not link_value:
+                continue
+            link_label = link_type.get("name") or link_value
+            linked_ids = self._get_linked_folder_ids_for_type(
+                folder_id, link_value
+            )
+            if not linked_ids:
+                continue
+            linked_grouped = self._get_folder_repre_groups(
+                linked_ids, ("linked", link_value, tuple(sorted(linked_ids)))
+            )
+            if linked_grouped:
+                linked_entries.append((link_value, link_label, linked_grouped))
+
+        if not current_grouped and not linked_entries:
+            return []
+
+        sorted_loaders = self._iter_sorted_loaders()
+        presets = self._presets_from_repre_groups(
+            current_grouped,
+            sorted_loaders,
+            builder_type="context_folder",
+            group="Current folder",
+        )
+        for link_value, link_label, linked_grouped in linked_entries:
+            presets.extend(self._presets_from_repre_groups(
+                linked_grouped,
+                sorted_loaders,
+                builder_type="linked_folders",
+                group=f"Linked folders ({link_label})",
+                link_type=link_value,
+                description_suffix=f" \u00b7 Linked ({link_label})",
+            ))
+        return presets
+
+    def get_load_default_presets(self) -> list[PlaceholderPreset]:
+        """Return default load presets from loaders registered in the host."""
+        sorted_loaders = self._iter_sorted_loaders()
+        if not sorted_loaders:
+            return []
+
+        product_base_types: set[str] = set()
+        for _name, loader in sorted_loaders:
+            raw_types = getattr(loader, "product_base_types", None)
+            if raw_types is None:
+                raw_types = getattr(loader, "product_types", None)
+            if raw_types:
+                product_base_types.update(raw_types)
+        product_base_types.discard("*")
+
+        folder_link_types = self._get_folder_link_types()
+        first_link = folder_link_types[0] if folder_link_types else None
+        presets: list[PlaceholderPreset] = []
+        for pbt in sorted(product_base_types):
+            chosen = next(
+                (
+                    (name, loader)
+                    for name, loader in sorted_loaders
+                    if _is_loader_compatible_with_product_base_type(
+                        loader, pbt
+                    )
+                ),
+                None,
+            )
+            if chosen is None:
+                continue
+            loader_name, loader = chosen
+            loader_label = getattr(loader, "label", None) or loader_name
+            presets.append(
+                PlaceholderPreset(
+                label=f"{pbt} (Current folder)",
+                description=f"{loader_label} \u00b7 Current folder",
+                group="Current folder",
                 data={
                     "builder_type": "context_folder",
-                    "product_base_type": product_base_type,
-                    "representation": repre_name,
+                    "product_base_type": pbt,
+                    "representation": "",
                     "version": "latest",
                     "loader": loader_name,
                     "folder_path": "",

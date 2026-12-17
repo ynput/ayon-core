@@ -1042,6 +1042,106 @@ class TestLoadPlaceholderPresets:
         assert len(preview.items) == 1
         assert preview.items[0].label == "/assets/bob/modelProxy"
 
+    def test_discovers_linked_folder_and_default_presets(
+        self, load_plugin, monkeypatch
+    ):
+        monkeypatch.setattr(
+            wtb.ayon_api,
+            "get_link_types",
+            lambda _p: [{
+                "name": "Generative",
+                "linkType": "generative",
+                "inputType": "folder",
+                "outputType": "folder",
+            }],
+        )
+        monkeypatch.setattr(
+            wtb,
+            "get_folder_links",
+            lambda _p, fid, link_types=None, **kw: (
+                [{"entityId": "f2", "entityType": "folder"}]
+                if fid == "f1" and link_types == ["generative"]
+                else []
+            ),
+        )
+        monkeypatch.setattr(
+            wtb,
+            "get_products",
+            lambda project_name, folder_ids=None, **kw: [
+                {
+                    "id": "p1",
+                    "name": "modelMain",
+                    "folderId": "f1",
+                    "productBaseType": "model",
+                }
+                for _ in [1] if "f1" in folder_ids
+            ] + [
+                {
+                    "id": "p3",
+                    "name": "animMain",
+                    "folderId": "f2",
+                    "productBaseType": "animation",
+                }
+                for _ in [1] if "f2" in folder_ids
+            ],
+        )
+        monkeypatch.setattr(
+            wtb,
+            "get_last_versions",
+            lambda project_name, product_ids, **kw: {
+                pid: {"id": f"v_{pid}", "productId": pid}
+                for pid in product_ids
+            },
+        )
+        monkeypatch.setattr(
+            wtb,
+            "get_representations",
+            lambda project_name, version_ids=None, **kw: [
+                {
+                    "id": f"r_{vid}",
+                    "name": "abc",
+                    "versionId": vid,
+                    "context": {"ext": "abc"},
+                }
+                for vid in version_ids
+            ],
+        )
+        loaders = {
+            "AbcLoader": TestRepresentationAndLoaderFiltering._make_loader(
+                "AbcLoader", "Alembic Loader", {"abc"}, {"model", "animation"}
+            ),
+        }
+        monkeypatch.setattr(
+            load_plugin.builder, "get_loaders_by_name", lambda: loaders
+        )
+
+        presets = load_plugin.get_placeholder_presets()
+        preset_summary = [
+            (p.label, p.group, p.data["builder_type"]) for p in presets
+        ]
+        assert preset_summary == [
+            ("model (abc)", "Current folder", "context_folder"),
+            (
+                "animation (abc)",
+                "Linked folders (Generative)",
+                "linked_folders",
+            ),
+        ]
+        assert presets[1].data["link_type"] == "generative"
+
+        defaults = load_plugin.get_default_placeholder_presets()
+        assert [(d.label, d.group) for d in defaults] == [
+            ("animation (Current folder)", "Current folder"),
+            ("animation (Linked folders)", "Linked folders (Generative)"),
+            ("model (Current folder)", "Current folder"),
+            ("model (Linked folders)", "Linked folders (Generative)"),
+        ]
+
+        create_plugin = _CreatePlugin(_Builder(None))
+        create_defaults = create_plugin.get_default_placeholder_presets()
+        assert len(create_defaults) == 1
+        assert create_defaults[0].group == "Default"
+
 
 class _PlainLoader:
     label = "Plain Loader"

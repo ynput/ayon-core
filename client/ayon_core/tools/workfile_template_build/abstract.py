@@ -71,6 +71,7 @@ class PlaceholderPresetItem:
     data: dict[str, Any] = field(default_factory=dict)
     description: str = ""
     icon: Optional[dict[str, Any]] = None
+    group: str = ""
 
 
 @dataclass
@@ -102,6 +103,8 @@ class BuildContextItem:
     folder_path: Optional[str] = None
     task_name: Optional[str] = None
     is_override: bool = False
+    folder_type: Optional[str] = None
+    task_type: Optional[str] = None
 
     @property
     def label(self) -> str:

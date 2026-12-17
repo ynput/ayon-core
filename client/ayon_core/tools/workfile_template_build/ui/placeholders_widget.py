@@ -184,8 +184,15 @@ class PlaceholdersWidget(AYContainer):
     run_requested = QtCore.Signal(str)
     delete_requested = QtCore.Signal(str)
     refresh_requested = QtCore.Signal()
+    item_double_clicked = QtCore.Signal(str)
 
-    def __init__(self, parent: Optional[QtWidgets.QWidget] = None):
+    def __init__(
+        self,
+        parent: Optional[QtWidgets.QWidget] = None,
+        show_add_button: bool = True,
+        title: str = "Placeholders",
+        double_click_to_select: bool = True,
+    ):
         super().__init__(
             parent,
             layout=AYContainer.Layout.VBox,
@@ -198,9 +205,10 @@ class PlaceholdersWidget(AYContainer):
             layout=AYContainer.Layout.HBox,
             layout_spacing=6,
         )
-        title_label = AYLabel("Placeholders", parent=header_widget, bold=True)
+        title_label = AYLabel(title, parent=header_widget, bold=True)
         count_label = AYLabel(parent=header_widget, dim=True)
         create_btn = AddPlaceholderButton("Add", parent=header_widget)
+        create_btn.setVisible(show_add_button)
         header_widget.add_widget(title_label)
         header_widget.add_widget(count_label)
         header_widget.addStretch(1)
@@ -406,6 +414,7 @@ class PlaceholdersWidget(AYContainer):
         self._error_message: Optional[str] = None
         self._ignore_selection_change = False
         self._filtered_selection_identifier: Optional[str] = None
+        self._double_click_to_select = double_click_to_select
 
     def set_placeholder_items(
         self, placeholder_items: list[PlaceholderItemInfo]
@@ -758,7 +767,13 @@ class PlaceholdersWidget(AYContainer):
         if index.data(PENDING_ROLE):
             return
         scene_identifier = index.data(SCENE_IDENTIFIER_ROLE)
-        if self._select_support.get(index.data(PLUGIN_IDENTIFIER_ROLE)):
+        if not scene_identifier:
+            return
+        self.item_double_clicked.emit(scene_identifier)
+        if (
+            self._double_click_to_select
+            and self._select_support.get(index.data(PLUGIN_IDENTIFIER_ROLE))
+        ):
             self.select_in_scene_requested.emit(scene_identifier)
 
     def _on_context_menu(self, point: QtCore.QPoint) -> None:
