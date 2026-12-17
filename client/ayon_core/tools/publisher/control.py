@@ -556,7 +556,7 @@ class PublisherController(
             variant,
             folder_path,
             task_name,
-            instance_id=None
+            instance_id=instance_id
         )
 
     def trigger_convertor_items(self, convertor_identifiers):
