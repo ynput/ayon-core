@@ -518,6 +518,7 @@ class ExtractReview(pyblish.api.InstancePlugin):
                 self.log.debug("Checking sequence to fill gaps in sequence..")
 
                 files = temp_data.origin_repre["files"]
+                staging_dir = temp_data.origin_repre["stagingDir"]
                 collections, _ = get_file_collections(files)
                 if len(collections) != 1:
                     raise PublishError(
@@ -531,14 +532,14 @@ class ExtractReview(pyblish.api.InstancePlugin):
                 if fill_missing_frames == "closest_existing":
                     new_frame_files = self.fill_sequence_gaps_from_existing(
                         collection=collection,
-                        staging_dir=new_repre["stagingDir"],
+                        staging_dir=staging_dir,
                         start_frame=temp_data.frame_start,
                         end_frame=temp_data.frame_end,
                     )
                 elif fill_missing_frames == "blank":
                     new_frame_files = self.fill_sequence_gaps_with_blanks(
                         collection=collection,
-                        staging_dir=new_repre["stagingDir"],
+                        staging_dir=staging_dir,
                         start_frame=temp_data.frame_start,
                         end_frame=temp_data.frame_end,
                         resolution_width=temp_data.resolution_width,
@@ -549,7 +550,7 @@ class ExtractReview(pyblish.api.InstancePlugin):
                 elif fill_missing_frames == "previous_version":
                     fill_output = fill_sequence_gaps_with_previous_version(
                         collection=collection,
-                        staging_dir=new_repre["stagingDir"],
+                        staging_dir=staging_dir,
                         instance=instance,
                         current_repre_name=repre["name"],
                         start_frame=temp_data.frame_start,
@@ -565,14 +566,14 @@ class ExtractReview(pyblish.api.InstancePlugin):
                         new_frame_files = (
                             self.fill_sequence_gaps_from_existing(
                             collection=collection,
-                            staging_dir=new_repre["stagingDir"],
+                            staging_dir=staging_dir,
                             start_frame=temp_data.frame_start,
                             end_frame=temp_data.frame_end,
                         ))
                 elif fill_missing_frames == "only_rendered":
                     temp_data.explicit_input_paths = [
                         os.path.join(
-                            new_repre["stagingDir"], file
+                            staging_dir, file
                         ).replace("\\", "/")
                         for file in collection
                     ]
