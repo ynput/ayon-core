@@ -194,8 +194,8 @@ class IntegrateHeroVersion(
 
         if hero_template is None:
             self.log.warning((
-                "!!! Anatomy of project \"{}\" does not have set"
-                " \"{}\" template key!"
+                "!!! Anatomy of project \"{}\" does not have"
+                " \"{}\" template key set!"
             ).format(project_name, template_key))
             return
 
@@ -393,7 +393,7 @@ class IntegrateHeroVersion(
                     if remainders or not collections or len(collections) > 1:
                         raise Exception((
                             "Integrity error. Files of published"
-                            " representation is combination of frame"
+                            " representation are a combination of frame"
                             " collections and single files. Collections:"
                             " `{}` Single files: `{}`"
                         ).format(str(collections), str(remainders)))
@@ -514,7 +514,7 @@ class IntegrateHeroVersion(
         if src_version_entity is None:
             msg = (
                 f"Instance '{instance.name}' does not have 'versionEntity' "
-                "data. It has to go first through product integrator."
+                "data. It has to go through the product integrator first."
             )
             self.log.error(msg)
             raise PublishError(msg)
@@ -760,7 +760,7 @@ class IntegrateHeroVersion(
                 os.rename(backup_hero_publish_dir, hero_publish_dir)
             self.log.error((
                 "!!! Creating of hero version failed."
-                " Previous hero version maybe lost some data!"
+                " Previous hero version may have lost some data!"
             ))
             raise
 

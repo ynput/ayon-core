@@ -725,7 +725,7 @@ class ExtractBurnin(publish.Extractor):
             if not repre_burnin_defs:
                 self.log.debug(
                     "Skipped representation. All burnin definitions from"
-                    " selected profile do not match to representation's"
+                    " selected profile match the representation's"
                     " tags. \"{}\"".format(repre["tags"])
                 )
                 continue
@@ -1103,7 +1103,7 @@ class ExtractBurnin(publish.Extractor):
 
         if not repre.get("files"):
             self.log.warning((
-                "Representation \"{}\" have empty files. Skipped."
+                "Representation \"{}\" has empty files. Skipped."
             ).format(repre["name"]))
             return False
         return True
@@ -1325,7 +1325,7 @@ class ExtractBurnin(publish.Extractor):
             ):
                 self.log.debug(
                     f"Skipped burnin definition \"{filename_suffix}\"."
-                    f" Family filters ({families_filters}) does not match"
+                    f" Family filters ({families_filters}) do not match"
                     f" current instance families: {families}"
                 )
                 continue
