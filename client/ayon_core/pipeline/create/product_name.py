@@ -160,7 +160,7 @@ def _get_product_name_old(
             DeprecationWarning,
             stacklevel=2)
 
-    fill_pairs: dict[str, str | dict[str, str]] = {
+    fill_pairs: dict[str, str | dict[str, str | None] | None] = {
         "variant": variant,
         "family": product_type,
         "task": task_value,

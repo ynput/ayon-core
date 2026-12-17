@@ -870,7 +870,8 @@ class Creator(BaseCreator):
         Can be detailed with markdown or html tags.
 
         Returns:
-            str: Detailed description of product base type for artist.
+            str | None: Detailed description of product base type for
+                artist.
 
         """
         return self.detailed_description
