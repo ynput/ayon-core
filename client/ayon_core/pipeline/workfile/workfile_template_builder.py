@@ -52,7 +52,7 @@ from ayon_core.pipeline.workfile.path_resolving import (
 )
 
 from ayon_core.lib.attribute_definitions import get_attributes_keys
-from ayon_core.pipeline import Anatomy, context_tools
+from ayon_core.pipeline import Anatomy
 from ayon_core.pipeline.load import (
     get_loaders_by_name,
     get_representation_contexts,
@@ -266,6 +266,8 @@ class AbstractTemplateBuilder(ABC):
     def project_name(self):
         if isinstance(self._host, AbstractHost):
             return self._host.get_current_project_name()
+        from ayon_core.pipeline import context_tools
+
         return context_tools.get_current_project_name()
 
     @property
@@ -296,6 +298,8 @@ class AbstractTemplateBuilder(ABC):
         if isinstance(self._host, AbstractHost):
             context = self._host.get_current_context()
         else:
+            from ayon_core.pipeline import context_tools
+
             context = context_tools.get_current_context()
         if self._context_override is not None:
             folder_path, task_name = self._context_override
