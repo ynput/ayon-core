@@ -6,6 +6,7 @@ import copy
 import logging
 import traceback
 import collections
+import enum
 import inspect
 from contextlib import contextmanager
 import typing
@@ -82,7 +83,14 @@ from .structures import (
 
 # Changes of instances and context are send as tuple of 2 information
 UpdateData = collections.namedtuple("UpdateData", ["instance", "changes"])
-_NOT_SET = object()
+
+
+class _NotSet(enum.Enum):
+    """Sentinel for values that were not resolved yet."""
+    NOT_SET = enum.auto()
+
+
+_NOT_SET = _NotSet.NOT_SET
 
 INSTANCE_ADDED_TOPIC = "instances.added"
 INSTANCE_REMOVED_TOPIC = "instances.removed"
@@ -217,10 +225,10 @@ class CreateContext:
         self._current_workfile_path: str | None = None
         self._current_project_settings: dict[str, Any] | None = None
 
-        self._current_project_entity: EntityType | type[_NOT_SET] = _NOT_SET
-        self._current_folder_entity: EntityType | type[_NOT_SET] = _NOT_SET
-        self._current_task_entity: EntityType | type[_NOT_SET] = _NOT_SET
-        self._current_task_type: str | None | type[_NOT_SET] = _NOT_SET
+        self._current_project_entity: EntityType | _NotSet = _NOT_SET
+        self._current_folder_entity: EntityType | _NotSet = _NOT_SET
+        self._current_task_entity: EntityType | _NotSet = _NOT_SET
+        self._current_task_type: str | None | _NotSet = _NOT_SET
 
         self._current_project_anatomy: Anatomy | None = None
 
