@@ -195,7 +195,12 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             return
 
         self._fill_check = False
+        try:
+            self._refresh(init_refresh)
+        finally:
+            self._fill_check = True
 
+    def _refresh(self, init_refresh):
         validation_state = ValidationState()
         self._folders_field.refresh()
 
@@ -234,8 +239,6 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             self._folders_field.set_selected_item(self._init_folder_id)
             self._products_combox.set_valid_value(self._init_product_name)
             self._representations_box.set_valid_value(self._init_repre_name)
-
-        self._fill_check = True
 
     def set_labels(self):
         project_label = self._projects_combox.get_valid_value()
@@ -281,12 +284,23 @@ class SwitchAssetDialog(QtWidgets.QDialog):
         self._set_style_property(self._accept_btn, "state", accept_state)
 
     def find_last_versions(self, product_ids):
+        """Last active versions by product id.
+
+        Products without an active version are not in the output.
+        """
         project_name = self._project_name
-        return ayon_api.get_last_versions(
+        last_versions_by_product_id = ayon_api.get_last_versions(
             project_name,
             product_ids,
             fields={"id", "productId", "version"}
         )
+        return {
+            product_id: version_entity
+            for product_id, version_entity in (
+                last_versions_by_product_id.items()
+            )
+            if version_entity is not None
+        }
 
     def _on_show_timer(self):
         if self._show_counter == 2:
@@ -948,6 +962,8 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             product_id = product_entity["id"]
             last_versions_by_product_id = self.find_last_versions([product_id])
             version_entity = last_versions_by_product_id.get(product_id)
+            if not version_entity:
+                return []
             repre_entities = ayon_api.get_representations(
                 project_name,
                 version_ids={version_entity["id"]},
