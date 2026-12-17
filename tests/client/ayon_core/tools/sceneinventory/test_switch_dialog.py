@@ -250,6 +250,17 @@ def switched_repre_ids(monkeypatch) -> list[str]:
 
 
 @pytest.fixture
+def error_messages(monkeypatch) -> list[str]:
+    messages = []
+
+    def _exec(message_box):
+        messages.append(message_box.text())
+
+    monkeypatch.setattr(QtWidgets.QMessageBox, "exec_", _exec, raising=False)
+    return messages
+
+
+@pytest.fixture
 def make_dialog(qtbot, server):
     def _make_dialog(repre_ids: list[str]):
         containers = [
@@ -366,3 +377,131 @@ def test_refresh_error_does_not_freeze_dialog(
     _select_folder(dialog, server, maya_id)
 
     assert dialog._folder_label.text() == "/apps/maya"
+
+
+def test_switch_with_missing_representation(
+    server, make_dialog, switched_repre_ids, error_messages
+):
+    """Container of a deleted representation switches to the selection."""
+    maya_id = server.add_folder("/apps/maya")
+    product_id = server.add_product(maya_id, "modelMain")
+    repre_id = server.add_representation(
+        server.add_version(product_id, 1), "abc"
+    )
+    latest_repre_id = server.add_representation(
+        server.add_version(product_id, 2), "abc"
+    )
+    deleted_repre_id = _new_id()
+
+    dialog = make_dialog([repre_id, deleted_repre_id])
+
+    assert dialog._folder_label.text() == "*Please select"
+    assert not dialog._accept_btn.isEnabled()
+
+    _select_folder(dialog, server, maya_id)
+
+    assert dialog._product_label.text() == "*Please select"
+    assert not dialog._accept_btn.isEnabled()
+
+    _select_value(dialog._products_combox, "modelMain")
+
+    assert dialog._repre_label.text() == "*Please select"
+    assert not dialog._accept_btn.isEnabled()
+
+    _select_value(dialog._representations_box, "abc")
+
+    assert dialog._accept_btn.isEnabled()
+
+    dialog._on_accept()
+
+    assert error_messages == []
+    assert switched_repre_ids == [repre_id, latest_repre_id]
+
+
+def test_switch_from_inactive_representation(
+    server, make_dialog, switched_repre_ids
+):
+    """Container of an inactive hero representation can be switched."""
+    maya_id = server.add_folder("/apps/maya")
+    product_id = server.add_product(maya_id, "modelMain")
+    version_id = server.add_version(product_id, 1)
+    server.add_representation(version_id, "ma")
+    hero_version_id = server.add_version(product_id, -1)
+    inactive_repre_id = server.add_representation(
+        hero_version_id, "abc", active=False
+    )
+    hero_repre_id = server.add_representation(hero_version_id, "ma")
+
+    dialog = make_dialog([inactive_repre_id])
+
+    assert dialog._folder_label.text() == "*No changes"
+    assert dialog._repre_label.text() == "*Please select"
+    assert not dialog._accept_btn.isEnabled()
+
+    _select_value(dialog._representations_box, "ma")
+
+    assert dialog._accept_btn.isEnabled()
+
+    dialog._on_accept()
+
+    assert switched_repre_ids == [hero_repre_id]
+
+
+def test_switch_representation_missing_in_kept_version(
+    server, make_dialog, switched_repre_ids, error_messages
+):
+    """Latest version is used when the kept one lacks the representation."""
+    maya_id = server.add_folder("/apps/maya")
+    product_id = server.add_product(maya_id, "modelMain")
+    repre_id = server.add_representation(
+        server.add_version(product_id, 1), "abc"
+    )
+    latest_version_id = server.add_version(product_id, 2)
+    server.add_representation(latest_version_id, "abc")
+    latest_repre_id = server.add_representation(latest_version_id, "ma")
+
+    dialog = make_dialog([repre_id])
+    _select_value(dialog._products_combox, "")
+    _select_value(dialog._representations_box, "ma")
+
+    assert dialog._accept_btn.isEnabled()
+
+    dialog._on_accept()
+
+    assert error_messages == []
+    assert switched_repre_ids == [latest_repre_id]
+
+
+def test_switch_error_does_not_abort_other_containers(
+    server, make_dialog, switched_repre_ids, error_messages
+):
+    """Container without a switch target reports an error, others switch."""
+    maya_id = server.add_folder("/apps/maya")
+    maya_repre_id = server.add_representation(
+        server.add_version(server.add_product(maya_id, "modelMain"), 1),
+        "abc",
+    )
+    maya_render_repre_id = server.add_representation(
+        server.add_version(server.add_product(maya_id, "renderMain"), 1),
+        "exr",
+    )
+    nuke_id = server.add_folder("/apps/nuke")
+    nuke_repre_id = server.add_representation(
+        server.add_version(server.add_product(nuke_id, "modelMain"), 1),
+        "abc",
+    )
+    server.add_product(nuke_id, "renderMain")
+
+    dialog = make_dialog([nuke_repre_id, maya_repre_id])
+    switched = []
+    dialog.switched.connect(lambda: switched.append(True))
+    _select_value(dialog._products_combox, "renderMain")
+    _select_value(dialog._representations_box, "exr")
+
+    assert dialog._accept_btn.isEnabled()
+
+    dialog._on_accept()
+
+    assert switched_repre_ids == [maya_render_repre_id]
+    assert len(error_messages) == 1
+    assert switched == [True]
