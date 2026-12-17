@@ -1121,6 +1121,7 @@ class IWorkfileHost(AbstractHost):
             folder_entity,
             task_entity,
             host_name=self.name,
+            settings=list_workfiles_context.project_settings,
         )
         workdir = get_workdir_with_workdir_data(
             workdir_data,
