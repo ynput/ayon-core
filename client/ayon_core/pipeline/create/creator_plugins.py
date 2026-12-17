@@ -21,7 +21,11 @@ from ayon_core.pipeline.plugin_discover import (
     register_plugin,
     register_plugin_path,
 )
-from ayon_core.pipeline.staging_dir import StagingDir, get_staging_dir_info
+from ayon_core.pipeline.staging_dir import (
+    StagingDir,
+    get_staging_dir_config,
+    get_staging_dir_info,
+)
 
 from .constants import DEFAULT_VARIANT_VALUE
 from .product_name import get_product_name
@@ -992,6 +996,60 @@ class Creator(BaseCreator):
         if not product_name or not folder_path:
             return None
 
+        task_entity = create_ctx.get_task_entity(
+            folder_path, instance.get("task")
+        )
+        task_name = task_type = None
+        if task_entity:
+            task_name = task_entity["name"]
+            task_type = task_entity["taskType"]
+
+        anatomy = create_ctx.get_current_project_anatomy()
+        project_settings = create_ctx.get_current_project_settings()
+        staging_dir_config = get_staging_dir_config(
+            create_ctx.project_name,
+            task_type,
+            task_name,
+            product_base_type=product_base_type,
+            product_type=product_type,
+            product_name=product_name,
+            host_name=create_ctx.host_name,
+            project_settings=project_settings,
+            anatomy=anatomy,
+            logger=self.log,
+        )
+        if not staging_dir_config:
+            return None
+
+        template_data = {}
+        if "{version" in staging_dir_config["template"]["directory"]:
+            template_data["version"] = self._get_staging_dir_version(
+                instance
+            )
+
+        staging_dir_info = get_staging_dir_info(
+            create_ctx.get_current_project_entity(),
+            create_ctx.get_folder_entity(folder_path),
+            task_entity,
+            product_base_type=product_base_type,
+            product_type=product_type,
+            product_name=product_name,
+            host_name=create_ctx.host_name,
+            anatomy=anatomy,
+            project_settings=project_settings,
+            always_return_path=False,
+            logger=self.log,
+            template_data=template_data,
+        )
+
+        return staging_dir_info or None
+
+    def _get_staging_dir_version(self, instance: CreatedInstance) -> int:
+        version = instance.get("version")
+        if version is not None:
+            return version
+
+        create_ctx = self.create_context
         publish_settings = self.project_settings["core"]["publish"]
         follow_workfile_version = (
             publish_settings
@@ -1010,41 +1068,18 @@ class Creator(BaseCreator):
             current_host in follow_version_hosts
         )
 
-        # Gather version number provided from the instance.
-        current_workfile = create_ctx.get_current_workfile_path()
-        version = instance.get("version")
-
         # If follow workfile, gather version from workfile path.
-        if version is None and follow_workfile_version and current_workfile:
-            workfile_version = get_version_from_path(current_workfile)
-            if workfile_version is not None:
-                version = int(workfile_version)
+        if follow_workfile_version:
+            current_workfile = create_ctx.get_current_workfile_path()
+            if current_workfile:
+                workfile_version = get_version_from_path(current_workfile)
+                if workfile_version is not None:
+                    return int(workfile_version)
 
         # Fill-up version with next version available.
-        if version is None:
-            versions = self.get_next_versions_for_instances(
-                [instance]
-            )
-            version, = tuple(versions.values())
-
-        template_data = {"version": version}
-
-        staging_dir_info = get_staging_dir_info(
-            create_ctx.get_current_project_entity(),
-            create_ctx.get_folder_entity(folder_path),
-            create_ctx.get_task_entity(folder_path, instance.get("task")),
-            product_base_type=product_base_type,
-            product_type=product_type,
-            product_name=product_name,
-            host_name=create_ctx.host_name,
-            anatomy=create_ctx.get_current_project_anatomy(),
-            project_settings=create_ctx.get_current_project_settings(),
-            always_return_path=False,
-            logger=self.log,
-            template_data=template_data,
-        )
-
-        return staging_dir_info or None
+        versions = self.get_next_versions_for_instances([instance])
+        version, = tuple(versions.values())
+        return version
 
     def apply_staging_dir(
         self, instance: CreatedInstance
