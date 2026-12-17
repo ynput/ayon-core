@@ -662,8 +662,8 @@ class ExtractThumbnail(pyblish.api.ContextPlugin):
             return []
 
         log.info(
-            "Instance has representation with tag `need_thumbnail`. "
-            "Using only this representations for thumbnail creation. "
+            "Instance has representations tagged `need_thumbnail`. "
+            "Creating a thumbnail only for each of those representations."
         )
         log.debug(
             "Representations: {}".format(need_thumb_repres)
