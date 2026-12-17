@@ -20,16 +20,19 @@ from ..abstract import (
 from ..control import WorkfileTemplateBuilderController
 from .window_actions import WindowActionsMixin
 from .constants import (
+    BUILD_VIEW_PAGE,
+    CREATE_VIEW_PAGE,
     EDITOR_PAGE,
     HINT_PAGE,
-    PLACEHOLDERS_VIEW_PAGE,
-    TEMPLATE_BUILD_VIEW_PAGE,
+    SETTINGS_VIEW_PAGE,
 )
 from .context_bar import ContextBarWidget
+from .create_page import CreatePlaceholdersPage
 from .editor_widget import (
     OPTIONS_CONTENT_OBJECT_NAME,
     OPTIONS_SCROLL_OBJECT_NAME,
     PlaceholderEditorWidget,
+    create_preset_worker,
 )
 from .guide_widget import PlaceholderGuideWidget
 from .placeholders_widget import PlaceholdersWidget
@@ -63,6 +66,18 @@ OPTION_INPUT_TYPES = (
     "QTextEdit",
     "QComboBox",
 )
+
+_CACHED_WINDOW_STYLESHEET: Optional[str] = None
+
+
+def _get_cached_stylesheet() -> str:
+    """Return the combined AYON and window stylesheet cached in process."""
+    global _CACHED_WINDOW_STYLESHEET
+    if _CACHED_WINDOW_STYLESHEET is None:
+        _CACHED_WINDOW_STYLESHEET = (
+            style.load_stylesheet() + _get_window_stylesheet()
+        )
+    return _CACHED_WINDOW_STYLESHEET
 
 
 def _get_window_stylesheet() -> str:
@@ -165,7 +180,9 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
             layout_margin=PANEL_MARGIN,
             layout_spacing=8,
         )
-        placeholders_widget = PlaceholdersWidget(placeholders_panel)
+        placeholders_widget = PlaceholdersWidget(
+            placeholders_panel, show_add_button=False
+        )
         build_status_btn = AYButton(
             "",
             parent=placeholders_panel,
@@ -192,10 +209,11 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         )
         pages_widget = QtWidgets.QStackedWidget(editor_panel)
         pages_widget.setObjectName(PAGES_OBJECT_NAME)
-        hint_widget = PlaceholderGuideWidget(pages_widget)
+        hint_widget = PlaceholderGuideWidget(
+            pages_widget, show_add_pointer=False
+        )
         editor_widget = PlaceholderEditorWidget(controller, pages_widget)
-        # The guide has no left margin, so its arrow gets closer to the
-        #   "Add" button. The editor keeps the margin of the panel.
+        # Keep the editor top-aligned with the placeholders list.
         editor_panel.layout().setContentsMargins(
             0, PANEL_MARGIN, PANEL_MARGIN, PANEL_MARGIN
         )
@@ -226,7 +244,13 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
 
         view_stack = QtWidgets.QStackedWidget(self)
         view_stack.setObjectName(VIEW_STACK_OBJECT_NAME)
+        create_page = CreatePlaceholdersPage(
+            view_stack,
+            margin=PANEL_MARGIN,
+            splitter_width=SPLITTER_HANDLE_WIDTH,
+        )
         template_build_page = TemplateBuildPage(view_stack)
+        view_stack.addWidget(create_page)
         view_stack.addWidget(splitter)
         view_stack.addWidget(template_build_page)
 
@@ -234,26 +258,51 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         self.add_widget(divider_widget)
         self.add_widget(view_stack, stretch=1)
 
-        context_bar.context_change_requested.connect(
-            self._on_context_change_request
-        )
-        context_bar.context_reset_requested.connect(
-            self._on_context_reset_request
-        )
         context_bar.execute_build_requested.connect(
             self._on_execute_build_request
         )
         context_bar.page_changed.connect(self.set_current_page)
+        create_page.preset_create_requested.connect(
+            self._on_create_preset_immediate
+        )
+        create_page.preset_configure_requested.connect(
+            self._on_preset_create_request
+        )
+        create_page.custom_create_requested.connect(self._on_create_request)
+        create_page.edit_placeholder_requested.connect(
+            self.select_placeholder
+        )
+        create_page.select_in_scene_requested.connect(
+            self._on_select_in_scene_request
+        )
+        create_page.run_requested.connect(self._on_run_request)
+        create_page.delete_requested.connect(self._on_remove_request)
+        create_page.refresh_requested.connect(self._on_refresh_request)
+        template_build_page.context_change_requested.connect(
+            self._on_context_change_request
+        )
+        template_build_page.context_reset_requested.connect(
+            self._on_context_reset_request
+        )
         template_build_page.open_template_requested.connect(
             self._on_open_template_request
         )
         template_build_page.build_from_template_requested.connect(
             self._on_build_from_template_request
         )
+        template_build_page.remove_loaded_assets_requested.connect(
+            self._on_remove_loaded_assets_request
+        )
         placeholders_widget.selection_changed.connect(
             self._on_selection_change
         )
         placeholders_widget.create_requested.connect(self._on_create_request)
+        placeholders_widget.preset_create_requested.connect(
+            self._on_preset_create_request
+        )
+        hint_widget.go_to_create_requested.connect(
+            lambda: self.set_current_page(CREATE_VIEW_PAGE)
+        )
         placeholders_widget.select_in_scene_requested.connect(
             self._on_select_in_scene_request
         )
@@ -288,6 +337,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
 
         self._controller = controller
         self._context_bar = context_bar
+        self._create_page = create_page
         self._placeholders_widget = placeholders_widget
         self._pages_widget = pages_widget
         self._hint_widget = hint_widget
@@ -308,6 +358,10 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         self._busy = False
         self._busy_previous_status = ("", False)
         self._last_host_selection: Optional[tuple[str, ...]] = None
+        self._preset_generation = 0
+        self._preset_worker = None
+        self._preset_thread_pool = QtCore.QThreadPool.globalInstance()
+        self._context_preset_items: list = []
 
         self._setup_shortcuts()
         self._setup_tab_order()
@@ -318,9 +372,10 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         self._editor_widget._confirm_btn.setAutoDefault(True)
         self._editor_widget._confirm_btn.setDefault(True)
         self._update_build_state()
+        self._update_loaded_assets_state()
         self._update_build_context()
         self._update_preview_pane()
-        self.set_current_page(PLACEHOLDERS_VIEW_PAGE)
+        self.set_current_page(CREATE_VIEW_PAGE)
         self.resize(1250, 720)
 
     def _setup_shortcuts(self):
@@ -359,9 +414,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         self._selection_sync_timer.start()
         if self._first_show:
             self._first_show = False
-            self.setStyleSheet(
-                style.load_stylesheet() + _get_window_stylesheet()
-            )
+            self.setStyleSheet(_get_cached_stylesheet())
             self._refresh_guarded()
         elif (
             not self._editor_widget.has_unsaved_changes()
@@ -376,6 +429,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
             return
 
         self._editor_widget.stop_dynamic_timer()
+        self._stop_preset_worker()
         self._selection_sync_timer.stop()
         for callback in self._event_callbacks:
             deregister = getattr(callback, "deregister", None)
@@ -388,6 +442,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         # Do not keep a preview/completion timer running while hidden.
         self._selection_sync_timer.stop()
         self._editor_widget.stop_dynamic_timer()
+        self._stop_preset_worker()
         super().hideEvent(event)
 
     # --- Public API ---------------------------------------------------
@@ -396,10 +451,11 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         self._controller.reset()
 
     def set_current_page(self, page_index: int) -> None:
-        """Switch between Placeholders and Workfile Template Build pages."""
+        """Switch between Create, Settings, and Build pages."""
         if page_index not in (
-            PLACEHOLDERS_VIEW_PAGE,
-            TEMPLATE_BUILD_VIEW_PAGE,
+            CREATE_VIEW_PAGE,
+            SETTINGS_VIEW_PAGE,
+            BUILD_VIEW_PAGE,
         ):
             return
         self._view_stack.setCurrentIndex(page_index)
@@ -420,7 +476,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         """
         if scene_identifier not in self._placeholder_items_by_id:
             return False
-        self.set_current_page(PLACEHOLDERS_VIEW_PAGE)
+        self.set_current_page(SETTINGS_VIEW_PAGE)
         self._placeholders_widget.select_identifier(scene_identifier)
         return self._current_identifier == scene_identifier
 
@@ -433,6 +489,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
             )
             self._update_template_path()
             self._update_placeholders()
+            self._update_presets()
         except Exception:
             self._show_unexpected_error(
                 "Failed to update the placeholder list"
@@ -441,6 +498,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
     def _on_build_context_changed(self):
         try:
             self._update_build_context()
+            self._update_presets()
             if self._pages_widget.currentIndex() == EDITOR_PAGE:
                 self._editor_widget.refresh_preview()
         except Exception:
@@ -448,13 +506,20 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
 
     def _update_build_context(self):
         context_item = self._controller.get_build_context()
-        self._context_bar.set_build_context(context_item)
-        self._context_bar.set_context_enabled(
-            self._controller.is_builder_available()
-        )
+        builder_available = self._controller.is_builder_available()
         self._template_build_page.set_build_context(context_item)
+        self._template_build_page.set_context_enabled(builder_available)
         self._editor_widget.set_build_context_label(context_item.label)
         self._update_template_path()
+
+    def _update_loaded_assets_state(self):
+        supported = self._controller.supports_remove_loaded_assets()
+        count = (
+            self._controller.get_loaded_containers_count()
+            if supported
+            else None
+        )
+        self._template_build_page.set_loaded_assets_state(supported, count)
 
     def _update_template_path(self):
         self._template_build_page.set_template_path(
@@ -470,19 +535,27 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
     def _update_placeholders_impl(self):
         self._plugin_items = self._controller.get_placeholder_plugin_items()
         placeholder_items = self._controller.get_placeholder_items()
+        placeholders_error = self._controller.get_placeholders_error()
         self._placeholder_items_by_id = {
             item.scene_identifier: item for item in placeholder_items
         }
         self._update_build_state()
+        self._update_loaded_assets_state()
 
         self._ignore_selection_change = True
         self._placeholders_widget.set_plugin_items(self._plugin_items)
         self._placeholders_widget.set_placeholder_items(placeholder_items)
-        self._placeholders_widget.set_error(
-            self._controller.get_placeholders_error()
-        )
+        self._placeholders_widget.set_error(placeholders_error)
         self._placeholders_widget.select_identifier(self._current_identifier)
         self._ignore_selection_change = False
+
+        self._create_page.set_builder_available(
+            self._controller.is_builder_available()
+        )
+        self._create_page.set_plugin_items(self._plugin_items)
+        self._create_page.set_placeholder_items(placeholder_items)
+        self._create_page.set_error(placeholders_error)
+        self._sync_create_page_presets()
 
         # Placeholder that was edited may be gone from the scene
         if self._current_identifier not in self._placeholder_items_by_id:
@@ -602,7 +675,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         if (
             self._busy
             or not self.isVisible()
-            or self._view_stack.currentIndex() != PLACEHOLDERS_VIEW_PAGE
+            or self._view_stack.currentIndex() != SETTINGS_VIEW_PAGE
             or (
                 self._pages_widget.currentIndex() == EDITOR_PAGE
                 and self._editor_widget.is_create_mode()
@@ -677,11 +750,83 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         if restore_focus:
             self._editor_widget.focus_first_option()
 
-    def _show_create_page(self, plugin_item: PlaceholderPluginItem):
+    def _stop_preset_worker(self) -> None:
+        self._preset_generation += 1
+        if self._preset_worker is not None:
+            try:
+                self._preset_worker.signals.finished.disconnect(
+                    self._on_presets_loaded
+                )
+            except (RuntimeError, TypeError):
+                pass
+            self._preset_worker = None
+
+    def _sync_create_page_presets(self) -> None:
+        """Merge context-discovered presets with host-supported defaults."""
+        if not self._controller.is_builder_available():
+            self._create_page.set_preset_items([])
+            return
+        combined = list(self._context_preset_items)
+        seen = {
+            (
+                item.plugin_identifier,
+                item.data.get("builder_type"),
+                item.data.get("link_type"),
+                item.data.get("product_base_type"),
+                item.data.get("representation"),
+            )
+            for item in combined
+        }
+        for item in self._controller.get_default_preset_items():
+            key = (
+                item.plugin_identifier,
+                item.data.get("builder_type"),
+                item.data.get("link_type"),
+                item.data.get("product_base_type"),
+                item.data.get("representation"),
+            )
+            if key not in seen:
+                seen.add(key)
+                combined.append(item)
+        self._create_page.set_preset_items(combined)
+
+    def _update_presets(self) -> None:
+        self._stop_preset_worker()
+        self._context_preset_items = []
+        if not self._controller.is_builder_available():
+            self._placeholders_widget.set_preset_items([])
+            self._create_page.set_preset_items([])
+            return
+        self._sync_create_page_presets()
+        worker = create_preset_worker(
+            self._controller, self._preset_generation
+        )
+        worker.signals.finished.connect(self._on_presets_loaded)
+        self._preset_worker = worker
+        self._preset_thread_pool.start(worker)
+
+    def _on_presets_loaded(self, generation: int, preset_items) -> None:
+        self._preset_worker = None
+        if generation != self._preset_generation:
+            return
+        self._context_preset_items = list(preset_items)
+        self._placeholders_widget.set_preset_items(preset_items)
+        self._sync_create_page_presets()
+
+    def _show_create_page(
+        self,
+        plugin_item: PlaceholderPluginItem,
+        initial_data: Optional[dict] = None,
+        preset_label: Optional[str] = None,
+    ):
         self._hint_notice = None
         self._current_identifier = None
         self._set_pending_item(plugin_item)
-        self._editor_widget.set_create_mode(plugin_item)
+        self._editor_widget.set_create_mode(
+            plugin_item,
+            initial_data=initial_data,
+            preset_label=preset_label,
+        )
         self._pages_widget.setCurrentIndex(EDITOR_PAGE)
 
     def _set_pending_item(
@@ -771,6 +916,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         """Disable actions while a host operation is running."""
         self._busy = busy
         self._context_bar.setEnabled(not busy)
+        self._create_page.setEnabled(not busy)
         self._placeholders_widget.setEnabled(not busy)
         self._template_build_page.setEnabled(not busy)
         if busy:
@@ -807,7 +953,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         if self._busy:
             return
         if (
-            self._view_stack.currentIndex() == PLACEHOLDERS_VIEW_PAGE
+            self._view_stack.currentIndex() == SETTINGS_VIEW_PAGE
             and self._pages_widget.currentIndex() == EDITOR_PAGE
         ):
             self._editor_widget.save()
@@ -816,7 +962,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         if self._busy:
             return
         if (
-            self._view_stack.currentIndex() != PLACEHOLDERS_VIEW_PAGE
+            self._view_stack.currentIndex() != SETTINGS_VIEW_PAGE
             or self._pages_widget.currentIndex() != EDITOR_PAGE
         ):
             self.close()

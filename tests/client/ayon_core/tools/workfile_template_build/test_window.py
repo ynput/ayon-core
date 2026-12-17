@@ -14,6 +14,7 @@ from ayon_core.pipeline.workfile.workfile_template_builder import (
     AbstractTemplateBuilder,
     PlaceholderItem,
     PlaceholderPlugin,
+    PlaceholderPreset,
     PlaceholderPreview,
     PlaceholderPreviewItem,
 )
@@ -25,6 +26,7 @@ from ayon_core.tools.workfile_template_build import (
 from ayon_core.tools.workfile_template_build.abstract import (
     BuildStep,
     PlaceholderDynamicData,
+    PlaceholderPresetItem,
 )
 from ayon_core.tools.workfile_template_build.ui.build_report import (
     BuildReportDialog,
@@ -239,7 +241,7 @@ class TestFirstShow:
 
         assert win._pages_widget.currentIndex() == HINT_PAGE
         assert not win._placeholders_widget._create_btn.isEnabled()
-        assert not win._context_bar._context_btn.isEnabled()
+        assert not win._template_build_page._change_context_btn.isEnabled()
 
 
 class TestCreate:
@@ -448,14 +450,16 @@ class TestContextAndPages:
             lambda: ("/shots/sh010", "animation"),
         )
         window._on_context_change_request()
-        assert "/shots/sh010" in window._context_bar._context_btn.toolTip()
-        assert not window._context_bar._reset_btn.isHidden()
+        assert not hasattr(window._context_bar, "_context_btn")
+        bp = window._template_build_page
+        assert "/shots/sh010" in bp._context_value_label.text()
+        assert not bp._reset_context_btn.isHidden()
         assert editor._last_dynamic_values is None
         assert editor._dynamic_timer.isActive()
 
         window._on_context_reset_request()
         assert not window._controller.get_build_context().is_override
-        assert window._context_bar._reset_btn.isHidden()
+        assert bp._reset_context_btn.isHidden()
 
     def test_page_navigation_and_template_actions(
         self, window, monkeypatch, answers
@@ -712,6 +716,76 @@ class TestDynamicEnumItems:
         )
         assert [combo.itemData(i) for i in range(combo.count())] == ["", "abc"]
 
+
+class TestCurrentFolderPresets:
+    def test_create_page_shows_presets_and_opens_prefilled_create_mode(
+        self, window, monkeypatch, qtbot
+    ):
+        preset = PlaceholderPreset(
+            label="model (abc)",
+            data={"name": "preset_model"},
+            description="AbcLoader · 1 product",
+        )
+        monkeypatch.setattr(
+            _Plugin, "get_placeholder_presets", lambda self: [preset]
+        )
+        window._controller._preset_items_cache = None
+        window._update_presets()
+
+        guide = window._hint_widget
+        assert not hasattr(guide, "_presets_section")
+        assert not hasattr(guide, "_preset_buttons")
+
+        cp = window._create_page
+        qtbot.waitUntil(
+            lambda: any(
+                item.label == "model (abc)"
+                for item in window._context_preset_items
+            )
+        )
+        assert cp._presets_model.item(0, 0).text() == "model (abc)"
+        assert window._placeholders_widget._create_btn._preset_items == [
+            PlaceholderPresetItem(
+                plugin_identifier="fake",
+                plugin_label="Fake",
+                label="model (abc)",
+                data={"name": "preset_model"},
+                description="AbcLoader · 1 product",
+                icon=_Plugin.icon,
+            )
+        ]
+
+        cp._configure_btn.click()
+
+        assert window._pages_widget.currentIndex() == EDITOR_PAGE
+        assert window._editor_widget.is_create_mode()
+        assert window._editor_widget._attrs_widget.current_value() == {
+            "name": "preset_model"
+        }
+
+    def test_presets_refresh_on_context_change(
+        self, window, monkeypatch, qtbot
+    ):
+        presets = []
+        monkeypatch.setattr(
+            _Plugin, "get_placeholder_presets", lambda self: list(presets)
+        )
+        window._controller._preset_items_cache = None
+        window._update_presets()
+        qtbot.waitUntil(lambda: window._preset_worker is None)
+        assert window._context_preset_items == []
+
+        presets.append(
+            PlaceholderPreset(label="rig (ma)", data={"name": "preset_rig"})
+        )
+        window._controller.set_build_context("/shots/sh010", "rigging")
+
+        cp = window._create_page
+        qtbot.waitUntil(lambda: len(window._context_preset_items) == 1)
+        assert cp._presets_model.item(0, 0).text() == "rig (ma)"
+
+
+class TestAutoSwitchRepresentation:
     def test_switching_product_base_type_switches_representation(
         self, window, qtbot, monkeypatch
     ):
@@ -957,3 +1031,99 @@ class TestDynamicLoaderOptions:
             "loader": "RichLoader",
             "loader_args": "{'mode': 'projection'}",
         }
+
+
+class TestThreePageUI:
+    def test_tabs_settings_no_add_create_columns_and_build_page(
+        self, window, builder, qtbot, monkeypatch, answers
+    ):
+        from ayon_core.tools.workfile_template_build.abstract import (
+            BuildContextItem,
+        )
+        from ayon_core.tools.workfile_template_build.ui.constants import (
+            BUILD_VIEW_PAGE,
+            CREATE_VIEW_PAGE,
+            SETTINGS_VIEW_PAGE,
+        )
+
+        # Starts on Create page; nav tabs switch cleanly; Settings hides Add.
+        assert window._view_stack.currentIndex() == CREATE_VIEW_PAGE
+        assert not window._placeholders_widget._create_btn.isVisible()
+        assert not window._hint_widget._pointer_widget.isVisible()
+        assert not window._context_bar._execute_build_btn.isHidden()
+
+        window._context_bar._settings_page_btn.click()
+        assert window._view_stack.currentIndex() == SETTINGS_VIEW_PAGE
+        assert window._hint_widget._go_to_create_btn.isVisible()
+        window._hint_widget._go_to_create_btn.click()
+        assert window._view_stack.currentIndex() == CREATE_VIEW_PAGE
+
+        # Create page lists categories (left), presets (middle), created
+        # placeholders (right).
+        preset = PlaceholderPreset(
+            label="camera (abc)",
+            data={"name": "cam_preset"},
+            description="AbcLoader · 1 product",
+            group="Current folder",
+        )
+        monkeypatch.setattr(
+            _Plugin, "get_placeholder_presets", lambda self: [preset]
+        )
+        window._controller._preset_items_cache = None
+        window._update_presets()
+        cp = window._create_page
+        qtbot.waitUntil(lambda: len(window._context_preset_items) == 1)
+
+        assert cp._cat_model.rowCount() == 1
+        assert cp._presets_model.item(0, 0).text() == "camera (abc)"
+        assert cp._presets_model.item(0, 1).text() == "Current folder"
+
+        # Clicking Create creates immediately without leaving Create page.
+        cp._create_btn.click()
+        assert window._view_stack.currentIndex() == CREATE_VIEW_PAGE
+        assert list(builder.nodes) == ["node_1"]
+        assert cp._created_placeholders._model.rowCount() == 1
+
+        # Double-clicking / Edit Settings jumps to Settings editor.
+        cp._created_placeholders.select_identifier("node_1")
+        cp._edit_settings_btn.click()
+        assert window._view_stack.currentIndex() == SETTINGS_VIEW_PAGE
+        assert window._pages_widget.currentIndex() == EDITOR_PAGE
+
+        # Build page displays folder & task types, switches context, and
+        # removes all loaded assets.
+        window._context_bar._build_page_btn.click()
+        assert window._view_stack.currentIndex() == BUILD_VIEW_PAGE
+        assert window._context_bar._execute_build_btn.isHidden()
+
+        bp = window._template_build_page
+        bp.set_build_context(
+            BuildContextItem(
+                folder_path="/assets/hero",
+                task_name="lookdev",
+                folder_type="Asset",
+                task_type="Lookdev",
+            )
+        )
+        assert "Folder type: Asset" in bp._context_types_label.text()
+        assert "Task type: Lookdev" in bp._context_types_label.text()
+
+        removed = []
+        monkeypatch.setattr(
+            window._controller, "supports_remove_loaded_assets", lambda: True
+        )
+        monkeypatch.setattr(
+            window._controller, "get_loaded_containers_count", lambda: 2
+        )
+        monkeypatch.setattr(
+            window._controller,
+            "remove_loaded_assets",
+            lambda: removed.append(True) or ActionResult(success=True),
+        )
+        window._update_loaded_assets_state()
+        assert bp._remove_loaded_btn.isEnabled()
+        assert "2 loaded assets" in bp._loaded_assets_label.text()
+
+        answers.queue.append(QtWidgets.QMessageBox.Yes)
+        bp._remove_loaded_btn.click()
+        assert removed == [True]

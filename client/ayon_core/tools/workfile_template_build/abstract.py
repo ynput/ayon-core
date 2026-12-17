@@ -62,6 +62,19 @@ class PlaceholderPluginItem:
 
 
 @dataclass
+class PlaceholderPresetItem:
+    """Default placeholder preset suggested for the current folder."""
+
+    plugin_identifier: str
+    plugin_label: str
+    label: str
+    data: dict[str, Any] = field(default_factory=dict)
+    description: str = ""
+    icon: Optional[dict[str, Any]] = None
+    group: str = ""
+
+
+@dataclass
 class PlaceholderItemInfo:
     """Placeholder that exists in the current scene."""
     scene_identifier: str
@@ -90,6 +103,8 @@ class BuildContextItem:
     folder_path: Optional[str] = None
     task_name: Optional[str] = None
     is_override: bool = False
+    folder_type: Optional[str] = None
+    task_type: Optional[str] = None
 
     @property
     def label(self) -> str:
@@ -114,6 +129,7 @@ __all__ = (
     "BuildContextItem",
 
     "PlaceholderPluginItem",
+    "PlaceholderPresetItem",
     "PlaceholderItemInfo",
     "ActionResult",
 
