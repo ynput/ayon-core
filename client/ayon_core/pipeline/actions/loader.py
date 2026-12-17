@@ -397,6 +397,9 @@ class LoaderActionSelection:
 
     Selected ids are in the order the tool lists the entities.
 
+    Passed project settings are not copied, the selection owns them. All
+        plugins get the same project settings, they should not change them.
+
     """
     def __init__(
         self,
@@ -434,7 +437,7 @@ class LoaderActionSelection:
     def get_project_settings(self) -> dict[str, Any]:
         if self._project_settings is None:
             self._project_settings = get_project_settings(self._project_name)
-        return copy.deepcopy(self._project_settings)
+        return self._project_settings
 
     def get_project_anatomy(self) -> Anatomy:
         if self._project_anatomy is None:
