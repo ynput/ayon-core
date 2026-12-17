@@ -244,20 +244,9 @@ class LoaderActionsModel:
         entity_type: str,
         loaders_grouping: LoadersGrouping,
     ) -> list[ActionItem]:
-        version_context_by_id = {}
-        repre_context_by_id = {}
-        if entity_type == "representation":
-            (
-                version_context_by_id,
-                repre_context_by_id
-            ) = self._contexts_for_representations(project_name, entity_ids)
-
-        if entity_type == "version":
-            (
-                version_context_by_id,
-                repre_context_by_id
-            ) = self._contexts_for_versions(project_name, entity_ids)
-
+        version_context_by_id, repre_context_by_id = self._get_contexts(
+            project_name, entity_ids, entity_type
+        )
         action_items = self._get_action_items_for_contexts(
             project_name,
             version_context_by_id,
@@ -490,12 +479,22 @@ class LoaderActionsModel:
             result = None
             crashed = False
             try:
+                with self._lock:
+                    contexts = self._get_contexts(
+                        project_name, selected_ids, selected_entity_type
+                    )
+                # Actions may change the entities
+                version_context_by_id, repre_context_by_id = (
+                    copy.deepcopy(contexts)
+                )
                 result = self._loader_actions.execute_action(
                     identifier=identifier,
-                    selection=LoaderActionSelection(
+                    selection=self._create_selection(
                         project_name,
                         selected_ids,
                         selected_entity_type,
+                        version_context_by_id,
+                        repre_context_by_id,
                     ),
                     data=data,
                     form_values=form_values,
@@ -1202,17 +1201,12 @@ class LoaderActionsModel:
             list[ActionItem]: List of action items.
 
         """
-        entities_cache = self._prepare_entities_cache(
-            project_name,
-            entity_type,
-            version_context_by_id,
-            repre_context_by_id,
-        )
-        selection = LoaderActionSelection(
+        selection = self._create_selection(
             project_name,
             entity_ids,
             entity_type,
-            entities_cache=entities_cache
+            version_context_by_id,
+            repre_context_by_id,
         )
         items = []
         for action in self._loader_actions.get_action_items(selection):
@@ -1235,6 +1229,40 @@ class LoaderActionsModel:
                 ],
             ))
         return items
+
+    def _get_contexts(
+        self, project_name: str, entity_ids: list[str], entity_type: str
+    ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+        if entity_type == "representation":
+            return self._contexts_for_representations(
+                project_name, entity_ids
+            )
+        if entity_type == "version":
+            return self._contexts_for_versions(project_name, entity_ids)
+        return {}, {}
+
+    def _create_selection(
+        self,
+        project_name: str,
+        entity_ids: list[str],
+        entity_type: str,
+        version_context_by_id: dict[str, dict[str, Any]],
+        repre_context_by_id: dict[str, dict[str, Any]],
+    ) -> LoaderActionSelection:
+        return LoaderActionSelection(
+            project_name,
+            entity_ids,
+            entity_type,
+            project_settings=self._controller.get_project_settings(
+                project_name
+            ),
+            entities_cache=self._prepare_entities_cache(
+                project_name,
+                entity_type,
+                version_context_by_id,
+                repre_context_by_id,
+            ),
+        )
 
     def _prepare_entities_cache(
         self,

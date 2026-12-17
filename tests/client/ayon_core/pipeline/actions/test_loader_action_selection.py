@@ -1,9 +1,12 @@
 """Tests of the selection passed to loader action plugins."""
 from __future__ import annotations
 
+from unittest.mock import Mock
+
 import ayon_api
 import pytest
 
+from ayon_core.pipeline.actions import loader
 from ayon_core.pipeline.actions import (
     LoaderActionSelection,
     LoaderSelectedType,
@@ -86,3 +89,28 @@ def test_versions_follow_the_order_of_their_representations():
     assert [version["id"] for version in versions] == [
         "version3", "version1"
     ]
+
+
+def test_project_settings_are_fetched_once_per_selection(monkeypatch):
+    get_project_settings = Mock(side_effect=lambda name: {"core": {}})
+    monkeypatch.setattr(loader, "get_project_settings", get_project_settings)
+    selection = LoaderActionSelection(
+        "demo", ["version1"], LoaderSelectedType.version
+    )
+
+    settings = selection.get_project_settings()
+
+    assert selection.get_project_settings() is settings
+    get_project_settings.assert_called_once_with("demo")
+
+
+def test_passed_project_settings_are_used():
+    settings = {"core": {}}
+    selection = LoaderActionSelection(
+        "demo",
+        ["version1"],
+        LoaderSelectedType.version,
+        project_settings=settings,
+    )
+
+    assert selection.project_settings is settings
