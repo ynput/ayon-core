@@ -3479,8 +3479,6 @@ class PlaceholderLoadMixin(object):
                 product_base_types.update(raw_types)
         product_base_types.discard("*")
 
-        folder_link_types = self._get_folder_link_types()
-        first_link = folder_link_types[0] if folder_link_types else None
         presets: list[PlaceholderPreset] = []
         for pbt in sorted(product_base_types):
             chosen = next(

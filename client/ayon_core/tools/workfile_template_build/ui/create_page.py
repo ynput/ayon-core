@@ -390,7 +390,7 @@ class CreatePlaceholdersPage(AYContainer):
             for preset in self._preset_items
             if preset.plugin_identifier == category_id
         ]
-        scopes = ["Scope", "Custom"]
+        scopes = ["Scope"]
         for preset in matching:
             scope = preset.group or "Default"
             scopes.append(scope)
@@ -408,18 +408,6 @@ class CreatePlaceholdersPage(AYContainer):
                 item.setData(preset, PRESET_ITEM_ROLE)
                 item.setData(False, IS_CUSTOM_ROLE)
             self._presets_model.appendRow([name_item, scope_item])
-
-        custom_name = QtGui.QStandardItem(f"Custom {plugin_item.label}")
-        custom_scope = QtGui.QStandardItem("Custom")
-        custom_icon = get_placeholder_icon(plugin_item.icon)
-        if custom_icon is not None:
-            custom_name.setIcon(custom_icon)
-        for item in (custom_name, custom_scope):
-            item.setEditable(False)
-            item.setToolTip("Open empty options in Settings.")
-            item.setData(None, PRESET_ITEM_ROLE)
-            item.setData(True, IS_CUSTOM_ROLE)
-        self._presets_model.appendRow([custom_name, custom_scope])
 
         metrics = self._presets_view.fontMetrics()
         scope_width = max(metrics.horizontalAdvance(s) for s in scopes)
