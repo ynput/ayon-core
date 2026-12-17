@@ -18,7 +18,7 @@ from ayon_core.lib.path_templates import TemplateResult
 from ayon_core.settings import get_project_settings
 
 from .constants import DEFAULT_PRODUCT_TEMPLATE
-from .exceptions import TaskNotSetError, TemplateFillError
+from .exceptions import TaskNotSetError
 
 log = Logger.get_logger(__name__)
 
@@ -178,17 +178,10 @@ def _get_product_name_old(
         for key, value in dynamic_data.items():
             fill_pairs[key] = value
 
-    try:
-        return StringTemplate.format_strict_template(
-            template=template,
-            data=prepare_template_data(fill_pairs)
-        )
-    except KeyError as exp:
-        msg = (
-            f"Value for {exp} key is missing in template '{template}'."
-            f" Available values are {fill_pairs}"
-        )
-        raise TemplateFillError(msg) from exp
+    return StringTemplate.format_strict_template(
+        template=template,
+        data=prepare_template_data(fill_pairs)
+    )
 
 
 def _backwards_compatibility_product_name(func):
@@ -294,7 +287,7 @@ def get_product_name(
 
     Raises:
         TaskNotSetError: If template requires task which is not provided.
-        TemplateFillError: If filled template contains placeholder key which
+        TemplateUnsolved: If filled template contains placeholder key which
             is not collected.
 
     """
@@ -410,7 +403,7 @@ def get_product_name(
 
     Raises:
         TaskNotSetError: If template requires task which is not provided.
-        TemplateFillError: If filled template contains placeholder key which
+        TemplateUnsolved: If filled template contains placeholder key which
             is not collected.
 
     """
@@ -445,6 +438,9 @@ def get_product_name(
         "name": task_name,
         "type": task_type,
     }
+    if task_entity:
+        task_value["attrib"] = task_entity.get("attrib") or {}
+
     if "{task}" in template_low:
         task_value = task_name
         # NOTE this is message for TDs and Admins -> not really for users
@@ -481,6 +477,7 @@ def get_product_name(
         fill_pairs["folder"] = {
             "name": folder_entity["name"],
             "type": folder_entity["folderType"],
+            "attrib": folder_entity.get("attrib") or {},
         }
         # Folder label was added ad-hoc and might not be passed from create
         #   plugins that do fake entities
@@ -493,14 +490,7 @@ def get_product_name(
         for key, value in dynamic_data.items():
             fill_pairs[key] = value
 
-    try:
-        return StringTemplate.format_strict_template(
-            template=template,
-            data=prepare_template_data(fill_pairs)
-        )
-    except KeyError as exp:
-        msg = (
-            f"Value for {exp} key is missing in template '{template}'."
-            f" Available values are {fill_pairs}"
-        )
-        raise TemplateFillError(msg)
+    return StringTemplate.format_strict_template(
+        template=template,
+        data=prepare_template_data(fill_pairs)
+    )
