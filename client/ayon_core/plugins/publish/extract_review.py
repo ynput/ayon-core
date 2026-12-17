@@ -186,7 +186,7 @@ class ExtractReview(pyblish.api.InstancePlugin):
     image_exts = {
         "exr", "jpg", "jpeg", "png", "dpx", "tga", "tiff", "tif", "psd"
     }
-    video_exts = {"mov", "mp4"}
+    video_exts = {"mov", "mp4", "webm"}
     supported_exts = image_exts | video_exts
 
     alpha_exts = {"exr", "png", "dpx"}
