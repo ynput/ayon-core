@@ -57,7 +57,7 @@ class CollectOTIOReviewTrack(pyblish.api.InstancePlugin):
         review_track_name = instance.data.get("reviewTrack")
         if not review_track_name:
             self.log.debug(
-                "Instance does not have set 'reviewTrack', skipping."
+                "Instance does not have 'reviewTrack' set, skipping."
             )
             return []
 

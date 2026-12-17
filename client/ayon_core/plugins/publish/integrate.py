@@ -127,20 +127,24 @@ def prepare_changes(
     """
     changes = {}
     for key in set(new_entity.keys()):
-        if key == "attrib":
+        if key in ("attrib", "data"):
             continue
 
         if key in new_entity and new_entity[key] != old_entity.get(key):
             changes[key] = new_entity[key]
             continue
 
-    attrib_changes = {}
-    if "attrib" in new_entity:
-        for key, value in new_entity["attrib"].items():
-            if value != old_entity["attrib"].get(key):
-                attrib_changes[key] = value
-    if attrib_changes:
-        changes["attrib"] = attrib_changes
+    for key in ("attrib", "data"):
+        if key not in new_entity:
+            continue
+        old_values = old_entity.get(key) or {}
+        sub_changes = {
+            sub_key: value
+            for sub_key, value in new_entity[key].items()
+            if value != old_values.get(sub_key)
+        }
+        if sub_changes:
+            changes[key] = sub_changes
     return changes
 
 
@@ -765,7 +769,7 @@ class IntegrateAsset(pyblish.api.ContextPlugin):
         for fname in files:
             if os.path.isabs(fname):
                 raise PublishError(
-                    f"Representation file names contains full paths: {fname}"
+                    f"Representation file names contain full paths: {fname}"
                 )
 
         if not is_sequence_representation:
@@ -774,7 +778,7 @@ class IntegrateAsset(pyblish.api.ContextPlugin):
         src_collections, remainders = get_file_collections(files)
         if len(src_collections) != 1 or remainders:
             raise PublishError((
-                "Files of representation does not contain proper"
+                "Files of representation do not contain proper"
                 " sequence files.\nCollected collections: {}"
                 "\nCollected remainders: {}"
             ).format(
@@ -801,7 +805,7 @@ class IntegrateAsset(pyblish.api.ContextPlugin):
         if repre_transfers:
             raise PublishError(
                 "Representation is not allowed to have transfers"
-                "data before integration. They are computed in "
+                " data before integration. They are computed in "
                 f"the integrator. Got: {repre_transfers}"
             )
 
@@ -1368,8 +1372,8 @@ class IntegrateAsset(pyblish.api.ContextPlugin):
             PublishError: When failed to find root for the path.
 
         """
-        path = self.get_rootless_path(anatomy, file_path)
-        if not path:
+        success, _ = anatomy.find_root_template_from_path(file_path)
+        if not success:
             raise PublishError(
                 f"Destination path '{file_path}' must be in project dir"
             )

@@ -141,7 +141,7 @@ class CollectAnatomyInstanceData(pyblish.api.ContextPlugin):
                 [f"\"{path}\"" for path in not_found_folder_paths]
             )
             self.log.warning(
-                f"Not found folder entities with paths {joined_folder_paths}."
+                f"Folder entities not found for paths {joined_folder_paths}."
             )
 
     def fill_missing_task_entities(self, context, project_name):
@@ -251,7 +251,7 @@ class CollectAnatomyInstanceData(pyblish.api.ContextPlugin):
                 ["\"{}\"".format(path) for path in not_found_task_paths]
             )
             self.log.warning(
-                f"Not found task entities with paths {joined_paths}.")
+                f"Task entities not found for paths {joined_paths}.")
 
     def _get_create_context_task_entities(
         self,
