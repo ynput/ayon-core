@@ -445,3 +445,55 @@ def test_loader_editing_its_context_does_not_change_the_cache(
     version_contexts, _ = model._contexts_for_versions("demo", ["version1"])
     assert version_contexts["version1"]["version"]["version"] == 1
     assert version_contexts["version1"]["product"]["name"] == "plateMain"
+
+
+def test_loader_action_uses_the_settings_and_entities_of_the_menu(
+    server, model, monkeypatch
+):
+    settings = {"core": {}}
+    model._controller.get_project_settings.return_value = settings
+    selections = []
+    monkeypatch.setattr(
+        model._loader_actions,
+        "get_action_items",
+        lambda selection: selections.append(selection) or [],
+    )
+    executed = {}
+
+    def _execute_action(identifier, selection, **kwargs):
+        executed["settings"] = selection.get_project_settings()
+        repres = selection.entities.get_versions_representations(
+            selection.selected_ids
+        )
+        executed["repre_ids"] = [repre["id"] for repre in repres]
+        # Actions may change entities, e.g. export OTIO
+        repres[0]["name"] = "edited"
+
+    monkeypatch.setattr(
+        model._loader_actions, "execute_action", _execute_action
+    )
+    selected_ids = ["version3", "version1"]
+    model.get_action_items(
+        "demo", selected_ids, "version", LoadersGrouping.UNGROUPED
+    )
+    server.clear()
+
+    model.trigger_action_item(
+        identifier="core.open-file",
+        project_name="demo",
+        selected_ids=selected_ids,
+        selected_entity_type="version",
+        data=None,
+        options={},
+        form_values={},
+        alternative_identifier=None,
+    )
+
+    assert selections[0].get_project_settings() is settings
+    assert executed == {
+        "settings": settings,
+        "repre_ids": ["repre3", "repre1"],
+    }
+    assert server == []
+    _, repre_contexts = model._contexts_for_versions("demo", ["version3"])
+    assert repre_contexts["repre3"]["representation"]["name"] == "exr"
