@@ -401,6 +401,7 @@ def _new_created_at() -> str:
 @dataclass
 class LogsSummary:
     warned_instance_ids: set[str]
+    warned_plugin_ids: set[str]
     errored_instance_ids: set[str]
     errored_plugin_ids: set[str]
 
@@ -572,6 +573,7 @@ class PublishReport:
         warned_instance_ids = set()
         errored_instance_ids = set()
         errored_plugin_ids = set()
+        warned_plugin_ids = set()
         for plugin_info in self.plugins_info:
             for process_report in plugin_info.process_reports:
                 for log in process_report.logs:
@@ -584,9 +586,11 @@ class PublishReport:
                         and log.levelno >= logging.WARNING
                     ):
                         warned_instance_ids.add(process_report.instance_id)
+                        warned_plugin_ids.add(plugin_info.id)
 
         return LogsSummary(
             warned_instance_ids=warned_instance_ids,
+            warned_plugin_ids=warned_plugin_ids,
             errored_instance_ids=errored_instance_ids,
             errored_plugin_ids=errored_plugin_ids,
         )
