@@ -497,6 +497,9 @@ def save_next_version(
     task_entity = ayon_api.get_task_by_name(
         project_name, folder_entity["id"], task_name
     )
+    prepared_data.workfile_entities = prepared_data.get_workfile_entities(
+        project_name, task_entity["id"]
+    )
 
     template_key = get_workfile_template_key(
         project_name,
@@ -532,6 +535,7 @@ def save_next_version(
                 anatomy=anatomy,
                 project_settings=project_settings,
                 template_key=template_key,
+                workfile_entities=prepared_data.workfile_entities,
             )
         )
         for workfile in workfiles:
@@ -647,6 +651,10 @@ def copy_workfile_to_context(
 
     if prepared_data is None:
         prepared_data = CopyWorkfileOptionalData()
+
+    prepared_data.workfile_entities = prepared_data.get_workfile_entities(
+        project_name, task_entity["id"]
+    )
 
     if prepared_data.project_entity is None:
         prepared_data.project_entity = ayon_api.get_project(project_name)
