@@ -335,8 +335,9 @@ class CollectAnatomyInstanceData(pyblish.api.ContextPlugin):
             for product_entity in product_entities
         }
 
+        # Inactive versions count, their version numbers are taken
         last_versions_by_product_id = ayon_api.get_last_versions(
-            project_name, product_ids, fields={"version"}
+            project_name, product_ids, active=None, fields={"version"}
         )
         for product_entity in product_entities:
             product_id = product_entity["id"]
