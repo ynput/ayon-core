@@ -513,7 +513,7 @@ class BaseCreator(ABC):
         self.create_context.creator_removed_instance(instance)
 
     @abstractmethod
-    def create(self):
+    def create(self) -> Any:
         """Trigger creation logic usually to create new instance/s."""
 
     @abstractmethod
@@ -733,7 +733,7 @@ class BaseCreator(ABC):
 
     def get_next_versions_for_instances(
         self, instances: list[CreatedInstance]
-    ) -> dict[str, int]:
+    ) -> dict[str, int | None]:
         """Prepare next versions for instances.
 
         This is helper method to receive next possible versions for instances.
@@ -747,7 +747,8 @@ class BaseCreator(ABC):
                 versions.
 
         Returns:
-            dict[str, int]: Next versions by instance id.
+            dict[str, int | None]: Next versions by instance id. Version
+                is 'None' if instance has no folder path or product name.
         """
 
         return get_next_versions_for_instances(
@@ -811,7 +812,7 @@ class Creator(BaseCreator):
     # - similar to instance attribute definitions
     pre_create_attr_defs: list[AbstractAttrDef] = []
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
         cls = self.__class__
 
         # Fix backwards compatibility for plugins which override
@@ -854,11 +855,11 @@ class Creator(BaseCreator):
                 attributes. Those may affect how creator works.
         """
 
-    def get_description(self):
+    def get_description(self) -> str | None:
         """Short description of product base type and plugin.
 
         Returns:
-            str: Short description of product base type.
+            str | None: Short description of product base type.
 
         """
         return self.description
@@ -1129,33 +1130,50 @@ def discover_create_plugins() -> tuple[DiscoverResult, DiscoverResult]:
     return result[BaseCreator], result[ProductConvertorPlugin]
 
 
-def discover_creator_plugins(*args, **kwargs):
+def discover_creator_plugins(
+    *args: Any, **kwargs: Any
+) -> list[type[BaseCreator]] | DiscoverResult:
     """DEPRECATED Discover creator plugins.
 
     Use `discover_create_plugins` instead which discovers both creator and
         convertor plugins together.
 
+    Args:
+        *args (Any): Positional arguments passed to 'discover'.
+        **kwargs (Any): Keyword arguments passed to 'discover'.
+
     Returns:
-        DiscoverResult: Discovery result for creator plugins.
+        list[type[BaseCreator]] | DiscoverResult: Discovered creator
+            plugins, or discovery result if 'return_report' is 'True'.
 
     """
     return discover(BaseCreator, *args, **kwargs)
 
 
-def discover_convertor_plugins(*args, **kwargs):
+def discover_convertor_plugins(
+    *args: Any, **kwargs: Any
+) -> list[type[ProductConvertorPlugin]] | DiscoverResult:
     """DEPRECATED Discover convertor plugins.
 
     Use `discover_create_plugins` instead which discovers both creator and
         convertor plugins together.
 
+    Args:
+        *args (Any): Positional arguments passed to 'discover'.
+        **kwargs (Any): Keyword arguments passed to 'discover'.
+
     Returns:
-        DiscoverResult: Discovery result for creator plugins.
+        list[type[ProductConvertorPlugin]] | DiscoverResult: Discovered
+            convertor plugins, or discovery result if 'return_report'
+            is 'True'.
 
     """
     return discover(ProductConvertorPlugin, *args, **kwargs)
 
 
-def register_creator_plugin(plugin):
+def register_creator_plugin(
+    plugin: type[BaseCreator] | type[ProductConvertorPlugin],
+) -> None:
     if issubclass(plugin, BaseCreator):
         register_plugin(BaseCreator, plugin)
 
@@ -1163,7 +1181,9 @@ def register_creator_plugin(plugin):
         register_plugin(ProductConvertorPlugin, plugin)
 
 
-def deregister_creator_plugin(plugin):
+def deregister_creator_plugin(
+    plugin: type[BaseCreator] | type[ProductConvertorPlugin],
+) -> None:
     if issubclass(plugin, BaseCreator):
         deregister_plugin(BaseCreator, plugin)
 
@@ -1171,12 +1191,12 @@ def deregister_creator_plugin(plugin):
         deregister_plugin(ProductConvertorPlugin, plugin)
 
 
-def register_creator_plugin_path(path):
+def register_creator_plugin_path(path: str) -> None:
     register_plugin_path(BaseCreator, path)
     register_plugin_path(ProductConvertorPlugin, path)
 
 
-def deregister_creator_plugin_path(path):
+def deregister_creator_plugin_path(path: str) -> None:
     deregister_plugin_path(BaseCreator, path)
     deregister_plugin_path(ProductConvertorPlugin, path)
 

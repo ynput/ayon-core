@@ -1,31 +1,39 @@
+from __future__ import annotations
+
 import collections
+import typing
 
 import ayon_api
 
+if typing.TYPE_CHECKING:
+    from .structures import CreatedInstance
+
 
 def get_last_versions_for_instances(
-    project_name, instances, use_value_for_missing=False
-):
+    project_name: str,
+    instances: list[CreatedInstance],
+    use_value_for_missing: bool = False,
+) -> dict[str, int | None]:
     """Get last versions for instances by their folder path and product name.
 
     Args:
         project_name (str): Project name.
-        instances (list[CreatedInstance]): Instances to get next versions for.
-        use_value_for_missing (Optional[bool]): Missing values are replaced
+        instances (list[CreatedInstance]): Instances to get last versions for.
+        use_value_for_missing (bool): Missing values are replaced
             with negative value if True. Otherwise None is used. -2 is used
             for instances without filled folder or product name. -1 is used
             for missing entities.
 
     Returns:
-        dict[str, Union[int, None]]: Last versions by instance id.
+        dict[str, int | None]: Last versions by instance id.
     """
 
-    output = {
+    output: dict[str, int | None] = {
         instance.id: -1 if use_value_for_missing else None
         for instance in instances
     }
     product_names_by_folder_path = collections.defaultdict(set)
-    instances_by_hierarchy = {}
+    instances_by_hierarchy: dict[str, dict[str, list[CreatedInstance]]] = {}
     for instance in instances:
         folder_path = instance.data.get("folderPath")
         product_name = instance.product_name
@@ -100,7 +108,9 @@ def get_last_versions_for_instances(
     return output
 
 
-def get_next_versions_for_instances(project_name, instances):
+def get_next_versions_for_instances(
+    project_name: str, instances: list[CreatedInstance]
+) -> dict[str, int | None]:
     """Get next versions for instances by their folder path and product name.
 
     Args:
@@ -108,14 +118,14 @@ def get_next_versions_for_instances(project_name, instances):
         instances (list[CreatedInstance]): Instances to get next versions for.
 
     Returns:
-        dict[str, Union[int, None]]: Next versions by instance id. Version is
+        dict[str, int | None]: Next versions by instance id. Version is
             'None' if instance has no folder path or product name.
     """
 
     last_versions = get_last_versions_for_instances(
         project_name, instances, True)
 
-    output = {}
+    output: dict[str, int | None] = {}
     for instance_id, version in last_versions.items():
         if version == -2:
             output[instance_id] = None
