@@ -9,9 +9,10 @@ from unittest import mock
 
 import pytest
 
-from ayon_core.host import IWorkfileHost
+from ayon_core.host import HostBase, IWorkfileHost
 from ayon_core.host.interfaces import (
     CopyWorkfileOptionalData,
+    SaveWorkfileContext,
     SaveWorkfileOptionalData,
 )
 from ayon_core.lib import StringTemplate
@@ -30,6 +31,47 @@ class _TemplateResult(str):
     """Stand-in for a filled anatomy template result."""
     rootless = "{root[work]}/test/sh010/work/fx"
     used_values = {}
+
+
+class _Host(HostBase, IWorkfileHost):
+    name = "maya"
+
+    def get_current_project_name(self):
+        return "test"
+
+    def get_current_context(self):
+        return {
+            "project_name": "test",
+            "folder_path": FOLDER_ENTITY["path"],
+            "task_name": TASK_ENTITY["name"],
+        }
+
+    def save_workfile(self, dst_path=None):
+        pass
+
+    def open_workfile(self, filepath):
+        pass
+
+    def get_current_workfile(self):
+        return None
+
+    def get_workfile_extensions(self):
+        return [".ma"]
+
+
+def _get_save_context(dst_path):
+    return SaveWorkfileContext(
+        data_version=1,
+        project_name="test",
+        project_entity={"name": "test"},
+        folder_entity=FOLDER_ENTITY,
+        task_entity=TASK_ENTITY,
+        anatomy=mock.Mock(),
+        project_settings=PROJECT_SETTINGS,
+        dst_path=dst_path,
+        rootless_path="{root[work]}/test/sh010_fx_v001.ma",
+        workfile_entities=list(WORKFILE_ENTITIES),
+    )
 
 
 @pytest.fixture
@@ -143,3 +185,17 @@ def test_copy_workfile_to_context_reuses_workfile_entities(
     assert versioning_start_call.kwargs["project_settings"] is (
         PROJECT_SETTINGS
     )
+
+
+def test_after_save_extra_folders_use_context_settings(mocker, tmp_path):
+    create_extra_folders = mocker.patch(
+        "ayon_core.pipeline.workfile.path_resolving"
+        ".create_workdir_extra_folders"
+    )
+
+    _Host()._after_workfile_save(
+        _get_save_context(str(tmp_path / "sh010_fx_v001.ma"))
+    )
+
+    create_extra_folders.assert_called_once()
+    assert create_extra_folders.call_args.args[-1] is PROJECT_SETTINGS

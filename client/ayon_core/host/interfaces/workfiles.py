@@ -1631,6 +1631,7 @@ class IWorkfileHost(AbstractHost):
         folder_entity: dict[str, Any],
         task_entity: dict[str, Any],
         workdir: str,
+        project_settings: Optional[dict[str, Any]] = None,
     ) -> None:
         """Create extra folders in the workdir.
 
@@ -1640,6 +1641,8 @@ class IWorkfileHost(AbstractHost):
             folder_entity (dict[str, Any]): Folder entity.
             task_entity (dict[str, Any]): Task entity.
             workdir (str): Workdir where workfile/s will be stored.
+            project_settings (Optional[dict[str, Any]]): Project settings.
+                Queried if not passed.
 
         """
         from ayon_core.pipeline.workfile.path_resolving import (
@@ -1654,7 +1657,8 @@ class IWorkfileHost(AbstractHost):
             self.name,
             task_entity["taskType"],
             task_entity["name"],
-            project_name
+            project_name,
+            project_settings,
         )
 
     def _get_workfile_event_data(
@@ -1759,7 +1763,8 @@ class IWorkfileHost(AbstractHost):
         self._create_extra_folders(
             save_workfile_context.folder_entity,
             save_workfile_context.task_entity,
-            workdir
+            workdir,
+            save_workfile_context.project_settings,
         )
 
     def _before_workfile_copy(
@@ -1799,6 +1804,7 @@ class IWorkfileHost(AbstractHost):
             copy_workfile_context.folder_entity,
             copy_workfile_context.task_entity,
             workdir,
+            copy_workfile_context.project_settings,
         )
 
     def _emit_workfile_open_event(
