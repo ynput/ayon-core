@@ -11,10 +11,12 @@ import pytest
 
 from ayon_core.host import HostBase, IWorkfileHost
 from ayon_core.host.interfaces import (
+    CopyWorkfileContext,
     CopyWorkfileOptionalData,
     SaveWorkfileContext,
     SaveWorkfileOptionalData,
 )
+from ayon_core.host.interfaces import workfiles as workfiles_interface
 from ayon_core.lib import StringTemplate
 from ayon_core.pipeline.workfile import utils as workfile_utils
 
@@ -199,3 +201,36 @@ def test_after_save_extra_folders_use_context_settings(mocker, tmp_path):
 
     create_extra_folders.assert_called_once()
     assert create_extra_folders.call_args.args[-1] is PROJECT_SETTINGS
+
+
+def test_copied_workfile_opens_with_context_data(mocker, tmp_path):
+    mocker.patch.object(workfiles_interface.shutil, "copy")
+    mocker.patch(
+        "ayon_core.pipeline.workfile.path_resolving"
+        ".create_workdir_extra_folders"
+    )
+    mocker.patch.object(_Host, "_save_workfile_entity")
+    open_workfile = mocker.patch.object(_Host, "open_workfile_with_context")
+    save_context = _get_save_context(str(tmp_path / "sh010_fx_v002.ma"))
+    copy_context = CopyWorkfileContext(
+        **vars(save_context),
+        src_path=str(tmp_path / "sh010_fx_v001.ma"),
+        version=2,
+        comment=None,
+        description=None,
+        open_workfile=True,
+    )
+
+    _Host()._copy_workfile(
+        copy_context,
+        version=2,
+        comment=None,
+        description=None,
+        open_workfile=True,
+    )
+
+    open_workfile.assert_called_once()
+    open_data = open_workfile.call_args.kwargs["prepared_data"]
+    assert open_data.project_entity is copy_context.project_entity
+    assert open_data.anatomy is copy_context.anatomy
+    assert open_data.project_settings is PROJECT_SETTINGS

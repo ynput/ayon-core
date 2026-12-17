@@ -1550,6 +1550,11 @@ class IWorkfileHost(AbstractHost):
             copy_workfile_context.dst_path,
             copy_workfile_context.folder_entity,
             copy_workfile_context.task_entity,
+            prepared_data=OpenWorkfileOptionalData(
+                project_entity=copy_workfile_context.project_entity,
+                anatomy=copy_workfile_context.anatomy,
+                project_settings=copy_workfile_context.project_settings,
+            ),
         )
 
     def _save_workfile_entity(
