@@ -41,6 +41,9 @@ class _Controller:
             )
         ]
 
+    def get_published_version_items(self, folder_id, rootless_paths):
+        return {}
+
     def get_published_file_items(self, folder_id, task_id):
         return [
             SimpleNamespace(

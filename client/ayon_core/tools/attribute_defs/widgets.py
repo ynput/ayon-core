@@ -31,7 +31,7 @@ from ayon_core.tools.utils import (
     set_style_property,
     get_qt_icon,
 )
-from ayon_core.tools.utils import NiceCheckbox
+from ayon_core.ui.components import AYCheckBox
 
 from ._constants import REVERT_TO_DEFAULT_LABEL
 from .files_widget import FilesWidget
@@ -625,7 +625,7 @@ class TextAttrWidget(BaseAttrDefWidget):
 
 class BoolAttrWidget(BaseAttrDefWidget):
     def _ui_init(self):
-        input_widget = NiceCheckbox(parent=self)
+        input_widget = AYCheckBox(self)
         input_widget.setChecked(self.attr_def.default)
 
         if self.attr_def.tooltip:

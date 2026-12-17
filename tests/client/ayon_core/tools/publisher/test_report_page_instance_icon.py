@@ -61,7 +61,9 @@ def test_report_page_uses_controller_icons(qapp):
     report = mock.Mock()
     report.context.label = "Context"
     report.instances_by_id = {runtime.id: runtime, created.id: created}
-    report.get_logs_summary.return_value = LogsSummary(set(), set(), set())
+    report.get_logs_summary.return_value = LogsSummary(
+        set(), set(), set(), set()
+    )
     controller = mock.Mock()
     controller.get_publish_instance_icons.return_value = {
         CONTEXT_ID: "globe",
@@ -80,6 +82,8 @@ def test_report_page_uses_controller_icons(qapp):
     widget = report_page.PublishInstancesViewWidget(controller, None)
     with mock.patch.object(
         report_page, "PublishInstanceCardWidget", CardWidget
+    ), mock.patch.object(
+        report_page, "get_creator_qt_icon", side_effect=lambda icon: icon
     ):
         widget.set_report(report)
 

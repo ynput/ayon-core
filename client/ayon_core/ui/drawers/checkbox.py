@@ -201,14 +201,22 @@ class CheckboxDrawer:
         # 0.0 is unchecked, 1.0 is checked; animated by the widget if it
         # supports it.
         progress = getattr(w, "toggle_progress", 1.0 if checked else 0.0)
+        partial = bool(option.state & QStyle.StateFlag.State_NoChange)
 
-        def _color(key: str) -> QColor:
+        def _color(key: str, ratio: float = progress) -> QColor:
             base = styles["base"].get(key) or styles["checked"][key]
             checked_ = styles["checked"].get(key) or base
-            return self._mix(QColor(base), QColor(checked_), progress)
+            return self._mix(QColor(base), QColor(checked_), ratio)
 
         # draw toggle background
-        painter.setBrush(_color("indicator-background-color"))
+        track_color = _color("indicator-background-color")
+        knob_color = _color("indicator-color")
+        if partial:
+            # Unchecked track with checked-color knob in the middle reads
+            #   as neither on nor off
+            track_color = _color("indicator-background-color", 0.0)
+            knob_color = _color("indicator-background-color", 1.0)
+        painter.setBrush(track_color)
         if style.get("indicator-border-width", 0):
             pen = QPen(_color("indicator-border-color"))
             pen.setWidth(style.get("indicator-border-width", 0))
@@ -220,7 +228,7 @@ class CheckboxDrawer:
         painter.drawRoundedRect(frame_rect, radius, radius)
 
         # draw toggle knob
-        painter.setBrush(_color("indicator-color"))
+        painter.setBrush(knob_color)
         offset = frame_rect.height() * 0.125
         state_rect: QRectF = frame_rect.adjusted(
             offset, offset, -offset, -offset

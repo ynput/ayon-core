@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import html
 import typing
 from typing import Dict, List, Any
 
 from qtpy import QtWidgets, QtCore
 
-from ayon_core.lib import UILabelDef
+from ayon_core.lib import UILabelDef, UISeparatorDef
 from ayon_core.lib.attribute_definitions import (
     AbstractAttrDef,
     UnknownDef,
@@ -16,16 +17,29 @@ from ayon_core.tools.attribute_defs import (
     AttributeDefinitionsLabel,
     BaseAttrDefWidget,
 )
+from ayon_core.tools.utils import set_style_property
 from ayon_core.tools.publisher.abstract import AbstractPublisherFrontend
-from ayon_core.tools.publisher.constants import (
-    INPUTS_LAYOUT_HSPACING,
-    INPUTS_LAYOUT_VSPACING,
-)
+from ayon_core.tools.publisher.constants import INPUTS_LAYOUT_VSPACING
+from ayon_core.ui.components import AYLabel
+from ayon_core.ui.style_types import get_ayon_style
 
 from .utils import CreateButtonCallback, PublishButtonCallback
 
 if typing.TYPE_CHECKING:
     from typing import Union
+
+ATTR_LABEL_COLUMN_WIDTH = 96
+ATTR_ROW_HEIGHT = 24
+
+
+def setup_attr_grid_layout(layout: QtWidgets.QGridLayout) -> None:
+    """Grid of attribute rows used by create and publish options."""
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setColumnStretch(0, 0)
+    layout.setColumnStretch(1, 1)
+    layout.setColumnMinimumWidth(0, ATTR_LABEL_COLUMN_WIDTH)
+    layout.setHorizontalSpacing(12)
+    layout.setVerticalSpacing(INPUTS_LAYOUT_VSPACING)
 
 
 def _pop_reusable_widget(
@@ -55,16 +69,19 @@ def _pop_reusable_widget(
     return None
 
 
-def _clear_layout(layout: QtWidgets.QLayout) -> None:
-    """Remove all items from layout without deleting their widgets."""
-    while layout.count():
-        layout.takeAt(0)
-
-
 def _delete_widgets(widgets: List[QtWidgets.QWidget]) -> None:
     for widget in widgets:
         widget.hide()
         widget.deleteLater()
+
+
+def align_attr_label(label_widget: QtWidgets.QLabel) -> None:
+    """Dim left aligned label with the same row height for all inputs."""
+    label_widget.setAlignment(
+        QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter
+    )
+    label_widget.setMinimumHeight(ATTR_ROW_HEIGHT)
+    set_style_property(label_widget, "dim", "1")
 
 
 class _CreateAttrDefInfo:
@@ -103,7 +120,219 @@ class _PublishAttrDefInfo:
         )
 
 
-class CreatorAttrsWidget(QtWidgets.QWidget):
+class _BaseAttrsWidget(QtWidgets.QWidget):
+    """Grid of attribute definitions that can be filtered.
+
+    Rows are filtered by label (or key) of attribute definition. Label and
+    separator definitions are hidden while filter is active.
+    """
+    empty_text = "Nothing to set"
+    content_changed = QtCore.Signal()
+
+    def __init__(self, parent: QtWidgets.QWidget):
+        super().__init__(parent)
+
+        content_widget = QtWidgets.QWidget(self)
+        empty_label = AYLabel(self.empty_text, parent=content_widget, dim=True)
+        empty_label.setVisible(False)
+
+        attr_def_widget = QtWidgets.QWidget(content_widget)
+        attr_def_layout = QtWidgets.QGridLayout(attr_def_widget)
+        setup_attr_grid_layout(attr_def_layout)
+
+        content_layout = QtWidgets.QVBoxLayout(content_widget)
+        content_layout.setContentsMargins(0, 0, 0, 0)
+        content_layout.setSpacing(0)
+        content_layout.addWidget(empty_label, 0)
+        content_layout.addWidget(attr_def_widget, 0)
+        content_layout.addStretch(1)
+
+        main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(0)
+        main_layout.addWidget(content_widget)
+
+        self._filter_text = ""
+        self._filter_rows: list[tuple[
+            str, list[QtWidgets.QWidget], QtWidgets.QLabel | None, str
+        ]] = []
+        self._filter_decorations: list[QtWidgets.QWidget] = []
+
+        self._content_widget = content_widget
+        self._empty_label = empty_label
+        self._attr_def_widget = attr_def_widget
+        self._attr_def_layout = attr_def_layout
+        self._attr_def_widgets: list[BaseAttrDefWidget] = []
+        self._label_widgets: list[AttributeDefinitionsLabel] = []
+
+    def set_instances_valid(self, valid):
+        """Change valid state of current instances."""
+        if self._content_widget.isEnabled() != valid:
+            self._content_widget.setEnabled(valid)
+
+    def set_filter_text(self, text: str) -> None:
+        """Show only attributes with label containing the text."""
+        self._filter_text = text
+        self._apply_filter()
+
+    def has_content(self) -> bool:
+        """There are attribute definitions to show."""
+        return bool(self._filter_rows or self._filter_decorations)
+
+    def get_label_column_width(self) -> int:
+        """Width of the widest label next to its input.
+
+        Labels hidden by filter are included so the width does not change
+            with the filter.
+        """
+        layout = self._attr_def_layout
+        width = 0
+        for idx in range(layout.count()):
+            _row, col, _row_span, col_span = layout.getItemPosition(idx)
+            widget = layout.itemAt(idx).widget()
+            if col == 0 and col_span == 1 and widget is not None:
+                width = max(width, widget.sizeHint().width())
+        return width
+
+    def set_label_column_width(self, width: int) -> None:
+        """Align inputs with inputs of other attributes widget."""
+        self._attr_def_layout.setColumnMinimumWidth(
+            0, max(ATTR_LABEL_COLUMN_WIDTH, width)
+        )
+
+    def _clear_content(self) -> list[BaseAttrDefWidget]:
+        """Empty the grid and return attribute widgets for reuse.
+
+        Widgets that are not reused are deleted by '_finish_content'.
+        """
+        layout = self._attr_def_layout
+        while layout.count():
+            layout.takeAt(0)
+        _delete_widgets(self._label_widgets)
+        self._label_widgets = []
+        self._filter_rows = []
+        self._filter_decorations = []
+        prev_widgets = self._attr_def_widgets
+        self._attr_def_widgets = []
+        return prev_widgets
+
+    def _get_attr_def_widget(
+        self,
+        attr_def: AbstractAttrDef,
+        prev_widgets: list[BaseAttrDefWidget],
+    ) -> BaseAttrDefWidget:
+        widget = _pop_reusable_widget(attr_def, prev_widgets)
+        if widget is None:
+            widget = create_widget_for_attr_def(
+                attr_def,
+                self._attr_def_widget,
+                handle_revert_to_default=False,
+            )
+            widget.value_changed.connect(self._input_value_changed)
+            widget.revert_to_default_requested.connect(
+                self._on_request_revert_to_default
+            )
+        self._attr_def_widgets.append(widget)
+        return widget
+
+    def _create_label_widget(
+        self, attr_def: AbstractAttrDef, label: str
+    ) -> AttributeDefinitionsLabel:
+        label_widget = AttributeDefinitionsLabel(
+            attr_def.id, label, self._attr_def_widget
+        )
+        label_widget.revert_to_default_requested.connect(
+            self._on_request_revert_to_default
+        )
+        tooltip = attr_def.tooltip
+        if tooltip:
+            label_widget.setToolTip(tooltip)
+        align_attr_label(label_widget)
+        self._label_widgets.append(label_widget)
+        return label_widget
+
+    def _finish_content(self, prev_widgets: list[BaseAttrDefWidget]) -> None:
+        _delete_widgets(prev_widgets)
+        self._apply_filter()
+        self.content_changed.emit()
+
+    def _input_value_changed(self, value, attr_id):
+        raise NotImplementedError
+
+    def _on_request_revert_to_default(self, attr_id):
+        raise NotImplementedError
+
+    def _add_filter_row(
+        self,
+        attr_def: AbstractAttrDef,
+        widgets: list[QtWidgets.QWidget],
+        label_widget: QtWidgets.QLabel | None = None,
+    ) -> None:
+        if not attr_def.is_value_def and not isinstance(attr_def, ButtonDef):
+            if (
+                isinstance(attr_def, UISeparatorDef)
+                and not self._filter_rows
+                and not self._filter_decorations
+            ):
+                # Column title already separates the first group
+                for widget in widgets:
+                    widget.setVisible(False)
+                return
+            self._filter_decorations.extend(widgets)
+            return
+        label = attr_def.label or ""
+        search_text = (label or attr_def.key or "").lower()
+        self._filter_rows.append((search_text, widgets, label_widget, label))
+
+    def _apply_filter(self) -> None:
+        filter_text = self._filter_text.strip().lower()
+        any_visible = False
+        for search_text, widgets, label_widget, label in self._filter_rows:
+            visible = filter_text in search_text
+            any_visible = any_visible or visible
+            for widget in widgets:
+                widget.setVisible(visible)
+            if label_widget is not None:
+                self._set_label_highlight(label_widget, label, filter_text)
+
+        for widget in self._filter_decorations:
+            widget.setVisible(not filter_text)
+
+        if not filter_text and self._filter_decorations:
+            any_visible = True
+
+        empty_text = self.empty_text
+        if filter_text and self._filter_rows:
+            empty_text = "No options match the filter"
+        self._empty_label.setText(empty_text)
+        self._empty_label.setVisible(not any_visible)
+
+    def _set_label_highlight(
+        self,
+        label_widget: QtWidgets.QLabel,
+        label: str,
+        filter_text: str,
+    ) -> None:
+        lower_label = label.lower()
+        start = lower_label.find(filter_text) if filter_text else -1
+        if start < 0 or len(lower_label) != len(label):
+            label_widget.setTextFormat(QtCore.Qt.AutoText)
+            label_widget.setText(label)
+            return
+        end = start + len(filter_text)
+        color = get_ayon_style().model.palette()[
+            "--md-sys-color-primary-dark"
+        ]
+        label_widget.setTextFormat(QtCore.Qt.RichText)
+        label_widget.setText(
+            f"{html.escape(label[:start])}"
+            f"<span style=\"color: {color}; font-weight: bold;\">"
+            f"{html.escape(label[start:end])}</span>"
+            f"{html.escape(label[end:])}"
+        )
+
+
+class CreatorAttrsWidget(_BaseAttrsWidget):
     """Widget showing creator specific attributes for selected instances.
 
     Attributes are defined on creator so are dynamic. Their look and type is
@@ -117,30 +346,12 @@ class CreatorAttrsWidget(QtWidgets.QWidget):
     different creators. If creator have same (similar) definitions their
     widgets are merged into one (different label does not count).
     """
+    empty_text = "No product settings"
 
     def __init__(
         self, controller: AbstractPublisherFrontend, parent: QtWidgets.QWidget
     ):
         super().__init__(parent)
-
-        scroll_area = QtWidgets.QScrollArea(self)
-        scroll_area.setWidgetResizable(True)
-
-        content_widget = QtWidgets.QWidget(scroll_area)
-        content_layout = QtWidgets.QGridLayout(content_widget)
-        content_layout.setContentsMargins(9, 9, 9, 9)
-        content_layout.setColumnStretch(0, 0)
-        content_layout.setColumnStretch(1, 1)
-        content_layout.setAlignment(QtCore.Qt.AlignTop)
-        content_layout.setHorizontalSpacing(INPUTS_LAYOUT_HSPACING)
-        content_layout.setVerticalSpacing(INPUTS_LAYOUT_VSPACING)
-
-        scroll_area.setWidget(content_widget)
-
-        main_layout = QtWidgets.QHBoxLayout(self)
-        main_layout.setContentsMargins(0, 0, 0, 0)
-        main_layout.setSpacing(0)
-        main_layout.addWidget(scroll_area, 1)
 
         controller.register_event_callback(
             "create.context.create.attrs.changed",
@@ -151,23 +362,10 @@ class CreatorAttrsWidget(QtWidgets.QWidget):
             self._on_instance_value_change
         )
 
-        self._main_layout = main_layout
-
         self._controller: AbstractPublisherFrontend = controller
-        self._scroll_area = scroll_area
-        self._content_widget = content_widget
-        self._content_layout = content_layout
 
         self._attr_def_info_by_id: Dict[str, _CreateAttrDefInfo] = {}
-        self._attr_def_widgets: List[BaseAttrDefWidget] = []
-        self._label_widgets: List[AttributeDefinitionsLabel] = []
         self._current_instance_ids = set()
-
-    def set_instances_valid(self, valid):
-        """Change valid state of current instances."""
-
-        if self._content_widget.isEnabled() != valid:
-            self._content_widget.setEnabled(valid)
 
     def set_current_instances(self, instance_ids):
         """Set current instances for which are attribute definitions shown."""
@@ -176,18 +374,14 @@ class CreatorAttrsWidget(QtWidgets.QWidget):
         self._refresh_content()
 
     def _refresh_content(self):
-        content_widget = self._content_widget
-        content_layout = self._content_layout
-        _clear_layout(content_layout)
-        _delete_widgets(self._label_widgets)
-        self._label_widgets = []
-        prev_widgets = self._attr_def_widgets
-        self._attr_def_widgets = []
+        prev_widgets = self._clear_content()
         self._attr_def_info_by_id = {}
 
         result = self._controller.get_creator_attribute_definitions(
             self._current_instance_ids
         )
+
+        content_layout = self._attr_def_layout
 
         row = 0
         for attr_def, info_by_id in result:
@@ -200,16 +394,7 @@ class CreatorAttrsWidget(QtWidgets.QWidget):
                 attr_def = attr_def.clone()
                 attr_def.set_callback(inner_callback)
 
-            widget = _pop_reusable_widget(attr_def, prev_widgets)
-            if widget is None:
-                widget = create_widget_for_attr_def(
-                    attr_def, content_widget, handle_revert_to_default=False
-                )
-                widget.value_changed.connect(self._input_value_changed)
-                widget.revert_to_default_requested.connect(
-                    self._on_request_revert_to_default
-                )
-            self._attr_def_widgets.append(widget)
+            widget = self._get_attr_def_widget(attr_def, prev_widgets)
             default_values = []
             if attr_def.is_value_def:
                 values = []
@@ -256,37 +441,27 @@ class CreatorAttrsWidget(QtWidgets.QWidget):
                     for item in info_by_id.values()
                 )
 
+            row_widgets = [widget]
             if label:
-                label_widget = AttributeDefinitionsLabel(
-                    attr_def.id, label, self
-                )
-                tooltip = attr_def.tooltip
-                if tooltip:
-                    label_widget.setToolTip(tooltip)
-
-                if attr_def.is_label_horizontal:
-                    label_widget.setAlignment(
-                        QtCore.Qt.AlignRight
-                        | QtCore.Qt.AlignVCenter
-                    )
+                label_widget = self._create_label_widget(attr_def, label)
+                row_widgets.append(label_widget)
                 content_layout.addWidget(
                     label_widget, row, 0, 1, expand_cols
                 )
                 if not attr_def.is_label_horizontal:
                     row += 1
                 attr_def_info.label_widget = label_widget
-                self._label_widgets.append(label_widget)
                 label_widget.set_overridden(is_overriden)
-                label_widget.revert_to_default_requested.connect(
-                    self._on_request_revert_to_default
-                )
 
             content_layout.addWidget(
                 widget, row, col_num, 1, expand_cols
             )
+            self._add_filter_row(
+                attr_def, row_widgets, attr_def_info.label_widget
+            )
             row += 1
 
-        _delete_widgets(prev_widgets)
+        self._finish_content(prev_widgets)
 
     def _on_instance_attr_defs_change(self, event):
         for instance_id in event.data["instance_ids"]:
@@ -332,7 +507,7 @@ class CreatorAttrsWidget(QtWidgets.QWidget):
         self._refresh_content()
 
 
-class PublishPluginAttrsWidget(QtWidgets.QWidget):
+class PublishPluginAttrsWidget(_BaseAttrsWidget):
     """Widget showing publish plugin attributes for selected instances.
 
     Attributes are defined on publish plugins. Publish plugin may define
@@ -350,36 +525,12 @@ class PublishPluginAttrsWidget(QtWidgets.QWidget):
     product base types. Similar definitions are merged into one (different
     label does not count).
     """
+    empty_text = "No publish settings"
 
     def __init__(
         self, controller: AbstractPublisherFrontend, parent: QtWidgets.QWidget
     ):
         super().__init__(parent)
-
-        scroll_area = QtWidgets.QScrollArea(self)
-        scroll_area.setWidgetResizable(True)
-
-        content_widget = QtWidgets.QWidget(scroll_area)
-        attr_def_widget = QtWidgets.QWidget(content_widget)
-        attr_def_layout = QtWidgets.QGridLayout(attr_def_widget)
-        attr_def_layout.setContentsMargins(9, 9, 9, 9)
-        attr_def_layout.setColumnStretch(0, 0)
-        attr_def_layout.setColumnStretch(1, 1)
-        attr_def_layout.setHorizontalSpacing(INPUTS_LAYOUT_HSPACING)
-        attr_def_layout.setVerticalSpacing(INPUTS_LAYOUT_VSPACING)
-
-        content_layout = QtWidgets.QVBoxLayout(content_widget)
-        content_layout.setContentsMargins(9, 9, 9, 9)
-        content_layout.setSpacing(6)
-        content_layout.addWidget(attr_def_widget, 0)
-        content_layout.addStretch(1)
-
-        scroll_area.setWidget(content_widget)
-
-        main_layout = QtWidgets.QHBoxLayout(self)
-        main_layout.setContentsMargins(0, 0, 0, 0)
-        main_layout.setSpacing(0)
-        main_layout.addWidget(scroll_area, 1)
 
         controller.register_event_callback(
             "create.context.publish.attrs.changed",
@@ -393,22 +544,9 @@ class PublishPluginAttrsWidget(QtWidgets.QWidget):
         self._current_instance_ids = set()
         self._context_selected = False
 
-        self._main_layout = main_layout
-
         self._controller: AbstractPublisherFrontend = controller
-        self._scroll_area = scroll_area
-        self._content_widget = content_widget
-        self._attr_def_widget = attr_def_widget
-        self._attr_def_layout = attr_def_layout
 
         self._attr_def_info_by_id: Dict[str, _PublishAttrDefInfo] = {}
-        self._attr_def_widgets: List[BaseAttrDefWidget] = []
-        self._label_widgets: List[AttributeDefinitionsLabel] = []
-
-    def set_instances_valid(self, valid):
-        """Change valid state of current instances."""
-        if self._content_widget.isEnabled() != valid:
-            self._content_widget.setEnabled(valid)
 
     def set_current_instances(self, instance_ids, context_selected):
         """Set current instances for which are attribute definitions shown."""
@@ -418,18 +556,14 @@ class PublishPluginAttrsWidget(QtWidgets.QWidget):
         self._refresh_content()
 
     def _refresh_content(self):
-        attr_def_widget = self._attr_def_widget
-        attr_def_layout = self._attr_def_layout
-        _clear_layout(attr_def_layout)
-        _delete_widgets(self._label_widgets)
-        self._label_widgets = []
-        prev_widgets = self._attr_def_widgets
-        self._attr_def_widgets = []
+        prev_widgets = self._clear_content()
         self._attr_def_info_by_id = {}
 
         result = self._controller.get_publish_attribute_definitions(
             self._current_instance_ids, self._context_selected
         )
+
+        attr_def_layout = self._attr_def_layout
 
         row = 0
         for plugin_attr_defs in result:
@@ -458,18 +592,7 @@ class PublishPluginAttrsWidget(QtWidgets.QWidget):
                     attr_def = attr_def.clone()
                     attr_def.set_callback(inner_callback)
 
-                widget = _pop_reusable_widget(attr_def, prev_widgets)
-                if widget is None:
-                    widget = create_widget_for_attr_def(
-                        attr_def,
-                        attr_def_widget,
-                        handle_revert_to_default=False,
-                    )
-                    widget.value_changed.connect(self._input_value_changed)
-                    widget.revert_to_default_requested.connect(
-                        self._on_request_revert_to_default
-                    )
-                self._attr_def_widgets.append(widget)
+                widget = self._get_attr_def_widget(attr_def, prev_widgets)
                 visible_widget = attr_def.visible
                 # Hide unknown values of publish plugins
                 # - The keys in most of the cases does not represent what
@@ -493,22 +616,12 @@ class PublishPluginAttrsWidget(QtWidgets.QWidget):
                     if isinstance(attr_def, UILabelDef):
                         label = None
 
+                    row_widgets = [widget]
                     if label:
-                        label_widget = AttributeDefinitionsLabel(
-                            attr_def.id, label, attr_def_widget
+                        label_widget = self._create_label_widget(
+                            attr_def, label
                         )
-                        self._label_widgets.append(label_widget)
-                        label_widget.revert_to_default_requested.connect(
-                            self._on_request_revert_to_default
-                        )
-                        tooltip = attr_def.tooltip
-                        if tooltip:
-                            label_widget.setToolTip(tooltip)
-                        if attr_def.is_label_horizontal:
-                            label_widget.setAlignment(
-                                QtCore.Qt.AlignRight
-                                | QtCore.Qt.AlignVCenter
-                            )
+                        row_widgets.append(label_widget)
                         attr_def_layout.addWidget(
                             label_widget, row, 0, 1, expand_cols
                         )
@@ -517,6 +630,7 @@ class PublishPluginAttrsWidget(QtWidgets.QWidget):
                     attr_def_layout.addWidget(
                         widget, row, col_num, 1, expand_cols
                     )
+                    self._add_filter_row(attr_def, row_widgets, label_widget)
                     row += 1
 
                 if not attr_def.is_value_def:
@@ -540,7 +654,7 @@ class PublishPluginAttrsWidget(QtWidgets.QWidget):
                 if label_widget is not None:
                     label_widget.set_overridden(is_overriden)
 
-        _delete_widgets(prev_widgets)
+        self._finish_content(prev_widgets)
 
     def _input_value_changed(self, value, attr_id):
         attr_def_info = self._attr_def_info_by_id.get(attr_id)
