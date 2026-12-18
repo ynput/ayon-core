@@ -909,21 +909,12 @@ SearchItemDisplayWidget #ValueWidget {
 }
 
 /* Scene Inventory */
-#ButtonWithMenu {
-    padding-right: 16px;
+#SwitchAcceptButton {
     border: 1px solid #4A4949;
     border-radius: 2px;
 }
-#ButtonWithMenu::menu-button {
-    border: 1px solid #4A4949;
-    width: 12px;
-    border-top-left-radius: 0px;
-    border-top-right-radius: 2px;
-    border-bottom-right-radius: 2px;
-    border-bottom-left-radius: 0px;
-}
 
-#ButtonWithMenu[state="1"], #ButtonWithMenu[state="1"]::menu-button, #ButtonWithMenu[state="1"]::menu-button:hover {
+#SwitchAcceptButton[state="1"] {
     border-color: green;
 }
 

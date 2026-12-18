@@ -1,4 +1,6 @@
-"""Scene inventory switches containers through LoadContext.
+"""Scene inventory switches containers to other representations.
+
+Each container is updated by its own load plugin through LoadContext.
 
 Load plugins are injected through a patched discovery, no server is
 needed.
@@ -149,26 +151,14 @@ def controller(monkeypatch):
     return controller
 
 
-def test_switch_loader_items(controller):
-    item_id = controller.add_container("AbcPlugin")
-
-    items = controller.get_switch_loader_items(
-        PROJECT_NAME, [item_id], [controller.add_context("abc")]
-    )
-
-    # Legacy loader without 'switch' can't take over the container
-    assert [item["identifier"] for item in items] == ["AbcPlugin"]
-
-
-def test_switch_containers_groups_by_own_plugin(controller):
+def test_switch_updates_with_own_plugin(controller):
     abc_id = controller.add_container("AbcPlugin")
     usd_id = controller.add_container("UsdPlugin")
     missing_id = controller.add_container("MissingPlugin")
     load_context = controller.get_load_context()
 
-    errors = controller.switch_containers(
+    errors = controller.change_representations(
         PROJECT_NAME,
-        None,
         [abc_id, usd_id, missing_id],
         [
             controller.add_context("abc"),
@@ -181,3 +171,15 @@ def test_switch_containers_groups_by_own_plugin(controller):
     assert errors == [(missing_id, "Invalid container or representation")]
     assert load_context.get_plugin("AbcPlugin").updated == [abc_id]
     assert load_context.get_plugin("UsdPlugin").updated == [usd_id]
+
+
+def test_switch_to_representation_own_plugin_cannot_load(controller):
+    item_id = controller.add_container("AbcPlugin")
+    load_context = controller.get_load_context()
+
+    errors = controller.change_representations(
+        PROJECT_NAME, [item_id], [controller.add_context("usd")]
+    )
+
+    assert errors == [(item_id, "'AbcPlugin' can't load 'usd' of 'modelMain'")]
+    assert load_context.get_plugin("AbcPlugin").updated == []

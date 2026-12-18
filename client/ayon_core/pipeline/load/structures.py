@@ -288,16 +288,11 @@ class LoadItem:
             definitions from 'LoadPlugin.get_options'.
         parent_id (str | None): Scene identifier of a parent container,
             e.g. a layout that loads its children.
-        replaces (ContainerItem | None): Container of another plugin that
-            the load replaces in a switch. It is still in the scene during
-            the load, e.g. to place the new content where it was and to
-            take over its connections. It is removed after the load.
 
     """
     context: RepresentationContext
     options: dict[str, Any] = field(default_factory=dict)
     parent_id: str | None = None
-    replaces: ContainerItem | None = None
 
 
 @dataclass
@@ -309,7 +304,7 @@ class LoadItemResult:
     Attributes:
         item (Any): The input item. 'LoadItem' for load, 'ContainerItem'
             for remove and '(ContainerItem, RepresentationContext)' for
-            update and switch.
+            update.
         containers (list[ContainerItem]): Containers created or updated for
             the item.
         error (str | None): Error message when the item failed.

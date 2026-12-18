@@ -66,7 +66,7 @@ from .structures import (
     LoadItemResult,
     LoadResult,
 )
-from .exceptions import UnsupportedSwitchError, UnavailableSharedData
+from .exceptions import UnavailableSharedData
 from .context import LoadContext
 
 
@@ -139,7 +139,6 @@ __all__ = (
     "LoadResult",
 
     # exceptions.py
-    "UnsupportedSwitchError",
     "UnavailableSharedData",
 
     # context.py

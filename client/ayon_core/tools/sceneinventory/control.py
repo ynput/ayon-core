@@ -1,5 +1,4 @@
-import collections
-from typing import Any, Optional
+from typing import Optional
 
 import ayon_api
 
@@ -211,66 +210,17 @@ class SceneInventoryController:
                 errors.append((item_id, item_result.error))
         return errors
 
-    def get_switch_loader_items(
+    def change_representations(
         self, project_name, item_ids, representation_ids
-    ) -> list[dict[str, Any]]:
-        """Load plugins that can switch containers to representations.
-
-        Args:
-            project_name (str): Project of the representations.
-            item_ids (Iterable[str]): Container item ids to switch.
-            representation_ids (Iterable[str]): Representations to switch
-                to.
-
-        Returns:
-            list[dict[str, Any]]: Identifier, label, order and icon of each
-                load plugin.
-
-        """
-        load_context = self.get_load_context()
-        contexts = load_context.get_representation_contexts(
-            representation_ids, project_name
-        ).values()
-        if not contexts:
-            return []
-        containers = [
-            container
-            for container in self._get_load_containers(item_ids).values()
-            if container is not None
-        ]
-        output = []
-        for plugin in load_context.get_plugins().values():
-            if not plugin.enabled:
-                continue
-            if not all(
-                plugin.is_representation_compatible(context)
-                for context in contexts
-            ):
-                continue
-            if not all(
-                load_context.can_switch_container(
-                    plugin.identifier, container
-                )
-                for container in containers
-            ):
-                continue
-            output.append({
-                "identifier": plugin.identifier,
-                "label": plugin.label or plugin.identifier,
-                "order": plugin.order,
-                "icon": plugin.icon,
-            })
-        return output
-
-    def switch_containers(
-        self, project_name, loader_identifier, item_ids, representation_ids
     ):
-        """Switch containers to representations.
+        """Update containers to other representations.
+
+        Used to switch containers to another folder, product or
+            representation. Each container is updated by the plugin that
+            loaded it, which must be able to load the representation.
 
         Args:
             project_name (str): Project of the representations.
-            loader_identifier (Optional[str]): Load plugin to switch with.
-                The plugin of each container is used when None.
             item_ids (list[str]): Container item ids.
             representation_ids (list[str]): Representation id per item.
 
@@ -285,7 +235,8 @@ class SceneInventoryController:
         )
         containers_by_id = self._get_load_containers(item_ids)
         errors = []
-        items_by_identifier = collections.defaultdict(list)
+        update_item_ids = []
+        items = []
         for item_id, repre_id in zip(item_ids, representation_ids):
             container = containers_by_id[item_id]
             context = contexts.get(repre_id)
@@ -294,25 +245,27 @@ class SceneInventoryController:
                     item_id, "Invalid container or representation"
                 ))
                 continue
-            identifier = loader_identifier or container.load_plugin_identifier
-            items_by_identifier[identifier].append(
-                (item_id, container, context)
+            plugin = load_context.get_plugin(
+                container.load_plugin_identifier
             )
-
-        for identifier, items in items_by_identifier.items():
-            if load_context.get_plugin(identifier) is None:
-                errors.extend(
-                    (item_id, f"Load plugin '{identifier}' was not found")
-                    for item_id, _, _ in items
-                )
+            if (
+                plugin is not None
+                and not plugin.is_representation_compatible(context)
+            ):
+                errors.append((
+                    item_id,
+                    f"'{plugin.identifier}' can't load"
+                    f" '{context.representation_name}'"
+                    f" of '{context.product_name}'"
+                ))
                 continue
-            result = load_context.switch_containers(
-                identifier,
-                [(container, context) for _, container, context in items],
-            )
-            for (item_id, _, _), item_result in zip(items, result.items):
-                if not item_result.success:
-                    errors.append((item_id, item_result.error))
+            update_item_ids.append(item_id)
+            items.append((container, context))
+
+        result = load_context.change_representations(items)
+        for item_id, item_result in zip(update_item_ids, result.items):
+            if not item_result.success:
+                errors.append((item_id, item_result.error))
         return errors
 
     def get_load_context(self) -> LoadContext:

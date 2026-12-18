@@ -5,12 +5,8 @@ from qtpy import QtWidgets, QtCore
 import qtawesome
 
 from ayon_core.lib import Logger
-from ayon_core.tools.utils import get_qt_icon
 
-from .widgets import (
-    ButtonWithMenu,
-    SearchComboBox
-)
+from .widgets import SearchComboBox
 from .folders_input import FoldersField
 
 log = Logger.get_logger("SwitchAssetDialog")
@@ -70,7 +66,8 @@ class SwitchAssetDialog(QtWidgets.QDialog):
         current_folder_btn = QtWidgets.QPushButton("Use current folder", self)
 
         accept_icon = qtawesome.icon("fa.check", color="white")
-        accept_btn = ButtonWithMenu(self)
+        accept_btn = QtWidgets.QToolButton(self)
+        accept_btn.setObjectName("SwitchAcceptButton")
         accept_btn.setIcon(accept_icon)
 
         main_layout = QtWidgets.QGridLayout(self)
@@ -216,8 +213,6 @@ class SwitchAssetDialog(QtWidgets.QDialog):
         self.set_labels()
 
         self.apply_validations(validation_state)
-
-        self._build_loaders_menu()
 
         if init_refresh:
             # pre select context if possible
@@ -434,45 +429,6 @@ class SwitchAssetDialog(QtWidgets.QDialog):
     def _combobox_value_changed(self, *args, **kwargs):
         self.refresh()
 
-    def _build_loaders_menu(self):
-        repre_ids = self._get_current_output_repre_ids()
-        loader_items = self._get_loaders(repre_ids, self._project_name)
-        # Get and destroy the action group
-        self._accept_btn.clear_actions()
-
-        if not loader_items:
-            return
-
-        # Sort by loader order and label like the Loader tool does.
-        #   Identifier is used to keep the order stable for loaders with the
-        #   same order and label.
-        loader_items.sort(
-            key=lambda item: (item["order"], item["label"], item["identifier"])
-        )
-
-        # Build new action group
-        group = QtWidgets.QActionGroup(self._accept_btn)
-
-        for loader_item in loader_items:
-            action = group.addAction(loader_item["label"])
-            action.setData(loader_item["identifier"])
-            if loader_item["icon"] is not None:
-                action.setIcon(get_qt_icon(loader_item["icon"]))
-
-            self._accept_btn.add_action(action)
-
-        group.triggered.connect(self._on_action_clicked)
-
-    def _on_action_clicked(self, action):
-        self._trigger_switch(action.data())
-
-    def _get_loaders(self, repre_ids, project_name):
-        if not repre_ids:
-            return []
-        return self._controller.get_switch_loader_items(
-            project_name, list(self._items), repre_ids
-        )
-
     def _fill_combobox(self, values, combobox_type):
         if combobox_type == "project":
             combobox_widget = self._projects_combox
@@ -504,282 +460,6 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             return
         widget.setProperty(name, value)
         widget.style().polish(widget)
-
-    def _get_current_output_repre_ids(self):
-        # NOTE hero versions are not used because it is expected that
-        # hero version has same representations as latests
-        selected_folder_id = self._folders_field.get_selected_folder_id()
-        selected_product_name = self._products_combox.currentText()
-        selected_repre = self._representations_box.currentText()
-
-        # Nothing is selected
-        # [ ] [ ] [ ]
-        if (
-            not selected_folder_id
-            and not selected_product_name
-            and not selected_repre
-        ):
-            return list(self._repre_entities_by_id.keys())
-
-        # Everything is selected
-        # [x] [x] [x]
-        if selected_folder_id and selected_product_name and selected_repre:
-            return self._get_current_output_repre_ids_xxx(
-                selected_folder_id, selected_product_name, selected_repre
-            )
-
-        # [x] [x] [ ]
-        # If folder and product is selected
-        if selected_folder_id and selected_product_name:
-            return self._get_current_output_repre_ids_xxo(
-                selected_folder_id, selected_product_name
-            )
-
-        # [x] [ ] [x]
-        # If folder and repre is selected
-        if selected_folder_id and selected_repre:
-            return self._get_current_output_repre_ids_xox(
-                selected_folder_id, selected_repre
-            )
-
-        # [x] [ ] [ ]
-        # If folder and product is selected
-        if selected_folder_id:
-            return self._get_current_output_repre_ids_xoo(selected_folder_id)
-
-        # [ ] [x] [x]
-        if selected_product_name and selected_repre:
-            return self._get_current_output_repre_ids_oxx(
-                selected_product_name, selected_repre
-            )
-
-        # [ ] [x] [ ]
-        if selected_product_name:
-            return self._get_current_output_repre_ids_oxo(
-                selected_product_name
-            )
-
-        # [ ] [ ] [x]
-        return self._get_current_output_repre_ids_oox(selected_repre)
-
-    def _get_current_output_repre_ids_xxx(
-        self, folder_id, selected_product_name, selected_repre
-    ):
-        project_name = self._project_name
-        product_entity = ayon_api.get_product_by_name(
-            project_name,
-            selected_product_name,
-            folder_id,
-            fields={"id"}
-        )
-
-        product_id = product_entity["id"]
-        last_versions_by_product_id = self.find_last_versions([product_id])
-        version_entity = last_versions_by_product_id.get(product_id)
-        if not version_entity:
-            return []
-
-        repre_entities = ayon_api.get_representations(
-            project_name,
-            version_ids={version_entity["id"]},
-            representation_names={selected_repre},
-            fields={"id"}
-        )
-        return {repre_entity["id"] for repre_entity in repre_entities}
-
-    def _get_current_output_repre_ids_xxo(self, folder_id, product_name):
-        project_name = self._project_name
-        product_entity = ayon_api.get_product_by_name(
-            project_name,
-            product_name,
-            folder_id,
-            fields={"id"}
-        )
-        if not product_entity:
-            return []
-
-        repre_names = set()
-        for repre_entity in self._repre_entities_by_id.values():
-            repre_names.add(repre_entity["name"])
-
-        # TODO where to take version ids?
-        version_ids = []
-        repre_entities = ayon_api.get_representations(
-            project_name,
-            representation_names=repre_names,
-            version_ids=version_ids,
-            fields={"id"}
-        )
-        return {repre_entity["id"] for repre_entity in repre_entities}
-
-    def _get_current_output_repre_ids_xox(self, folder_id, selected_repre):
-        product_names = {
-            product_entity["name"]
-            for product_entity in self._product_entities_by_id.values()
-        }
-
-        project_name = self._project_name
-        product_entities = ayon_api.get_products(
-            project_name,
-            folder_ids=[folder_id],
-            product_names=product_names,
-            fields={"id", "name"}
-        )
-        product_name_by_id = {
-            product_entity["id"]: product_entity["name"]
-            for product_entity in product_entities
-        }
-        product_ids = list(product_name_by_id.keys())
-        last_versions_by_product_id = self.find_last_versions(product_ids)
-        last_version_id_by_product_name = {}
-        for product_id, last_version in last_versions_by_product_id.items():
-            product_name = product_name_by_id[product_id]
-            last_version_id_by_product_name[product_name] = (
-                last_version["id"]
-            )
-
-        repre_entities = ayon_api.get_representations(
-            project_name,
-            version_ids=last_version_id_by_product_name.values(),
-            representation_names={selected_repre},
-            fields={"id"}
-        )
-        return {repre_entity["id"] for repre_entity in repre_entities}
-
-    def _get_current_output_repre_ids_xoo(self, folder_id):
-        project_name = self._project_name
-        repres_by_product_name = collections.defaultdict(set)
-        for repre_entity in self._repre_entities_by_id.values():
-            version_id = repre_entity["versionId"]
-            version_entity = self._version_entities_by_id[version_id]
-            product_id = version_entity["productId"]
-            product_entity = self._product_entities_by_id[product_id]
-            product_name = product_entity["name"]
-            repres_by_product_name[product_name].add(repre_entity["name"])
-
-        product_entities = list(ayon_api.get_products(
-            project_name,
-            folder_ids=[folder_id],
-            product_names=repres_by_product_name.keys(),
-            fields={"id", "name"}
-        ))
-        product_name_by_id = {
-            product_entity["id"]: product_entity["name"]
-            for product_entity in product_entities
-        }
-        product_ids = list(product_name_by_id.keys())
-        last_versions_by_product_id = self.find_last_versions(product_ids)
-        last_version_id_by_product_name = {}
-        for product_id, last_version in last_versions_by_product_id.items():
-            product_name = product_name_by_id[product_id]
-            last_version_id_by_product_name[product_name] = (
-                last_version["id"]
-            )
-
-        repre_names_by_version_id = {}
-        for product_name, repre_names in repres_by_product_name.items():
-            version_id = last_version_id_by_product_name.get(product_name)
-            # This should not happen but why to crash?
-            if version_id is not None:
-                repre_names_by_version_id[version_id] = list(repre_names)
-
-        repre_entities = ayon_api.get_representations(
-            project_name,
-            names_by_version_ids=repre_names_by_version_id,
-            fields={"id"}
-        )
-        return {repre_entity["id"] for repre_entity in repre_entities}
-
-    def _get_current_output_repre_ids_oxx(
-        self, product_name, selected_repre
-    ):
-        project_name = self._project_name
-        product_entities = ayon_api.get_products(
-            project_name,
-            folder_ids=self._folder_entities_by_id.keys(),
-            product_names=[product_name],
-            fields={"id"}
-        )
-        product_ids = {
-            product_entity["id"] for product_entity in product_entities
-        }
-        last_versions_by_product_id = self.find_last_versions(product_ids)
-        last_version_ids = {
-            last_version["id"]
-            for last_version in last_versions_by_product_id.values()
-        }
-
-        repre_entities = ayon_api.get_representations(
-            project_name,
-            version_ids=last_version_ids,
-            representation_names={selected_repre},
-            fields={"id"}
-        )
-        return {repre_entity["id"] for repre_entity in repre_entities}
-
-    def _get_current_output_repre_ids_oxo(self, product_name):
-        project_name = self._project_name
-        product_entities = ayon_api.get_products(
-            project_name,
-            folder_ids=self._folder_entities_by_id.keys(),
-            product_names={product_name},
-            fields={"id", "folderId"}
-        )
-        product_entities_by_id = {
-            product_entity["id"]: product_entity
-            for product_entity in product_entities
-        }
-        if not product_entities_by_id:
-            return list()
-
-        last_versions_by_product_id = self.find_last_versions(
-            product_entities_by_id.keys()
-        )
-
-        product_id_by_version_id = {}
-        for product_id, last_version in last_versions_by_product_id.items():
-            version_id = last_version["id"]
-            product_id_by_version_id[version_id] = product_id
-
-        if not product_id_by_version_id:
-            return list()
-
-        repre_names_by_folder_id = collections.defaultdict(set)
-        for repre_entity in self._repre_entities_by_id.values():
-            version_id = repre_entity["versionId"]
-            version_entity = self._version_entities_by_id[version_id]
-            product_id = version_entity["productId"]
-            product_entity = self._product_entities_by_id[product_id]
-            folder_id = product_entity["folderId"]
-            folder_entity = self._folder_entities_by_id[folder_id]
-            folder_id = folder_entity["id"]
-            repre_names_by_folder_id[folder_id].add(repre_entity["name"])
-
-        repre_names_by_version_id = {}
-        for last_version_id, product_id in product_id_by_version_id.items():
-            product_entity = product_entities_by_id[product_id]
-            folder_id = product_entity["folderId"]
-            repre_names = repre_names_by_folder_id.get(folder_id)
-            if not repre_names:
-                continue
-            repre_names_by_version_id[last_version_id] = repre_names
-
-        repre_entities = ayon_api.get_representations(
-            project_name,
-            names_by_version_ids=repre_names_by_version_id,
-            fields={"id"}
-        )
-        return {repre_entity["id"] for repre_entity in repre_entities}
-
-    def _get_current_output_repre_ids_oox(self, selected_repre):
-        project_name = self._project_name
-        repre_entities = ayon_api.get_representations(
-            project_name,
-            representation_names=[selected_repre],
-            version_ids=self._version_entities_by_id.keys(),
-            fields={"id"}
-        )
-        return {repre_entity["id"] for repre_entity in repre_entities}
 
     def _get_product_box_values(self):
         project_name = self._project_name
@@ -1215,7 +895,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
     def _on_accept(self):
         self._trigger_switch()
 
-    def _trigger_switch(self, loader=None):
+    def _trigger_switch(self):
         # Use None when not a valid value or when placeholder value
         selected_folder_id = self._folders_field.get_selected_folder_id()
         selected_product_name = self._products_combox.get_valid_value()
@@ -1295,8 +975,8 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             item_ids.append(item_id)
             repre_ids.append(repre_entity["id"])
 
-        errors = self._controller.switch_containers(
-            project_name, loader, item_ids, repre_ids
+        errors = self._controller.change_representations(
+            project_name, item_ids, repre_ids
         )
         if errors:
             for item_id, error in errors:

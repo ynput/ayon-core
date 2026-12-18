@@ -295,6 +295,9 @@ def test_legacy_loader_gets_legacy_context(load_context_factory):
     assert legacy_context["representation"] is context.representation_entity
     assert name == "modelMain"
     assert options == {"count": 2}
+    assert load_context.get_plugin("LegacyAbcLoader").icon == {
+        "type": "awesome-font", "name": "fa.file", "color": "white"
+    }
 
 
 def make_record(loader, container_id=None):
@@ -306,10 +309,6 @@ def make_record(loader, container_id=None):
         "representation": uuid.uuid4().hex,
         "project_name": PROJECT_NAME,
     }
-
-
-class OtherScenePlugin(SceneLoadPlugin):
-    pass
 
 
 class SharedScanPlugin(SceneLoadPlugin):
@@ -624,185 +623,11 @@ def test_update_reports_missing_version_and_file(
     assert plugin.updated == []
 
 
-class ConvertingPlugin(SceneLoadPlugin):
-    """Takes over containers of other plugins without removing them."""
-
-    def switch(self, container, context):
-        converted = make_container(self.identifier, context, container.id)
-        self.scene.append(converted)
-        return [converted]
-
-
-def test_switch_within_plugin_updates(load_context_factory):
-    load_context = load_context_factory([SceneLoadPlugin])
-    plugin = load_context.get_plugin("SceneLoadPlugin")
-    container = load_context.load_representations(
-        "SceneLoadPlugin", [make_context()]
-    ).containers[0]
-    new_context = make_context()
-
-    result = load_context.switch_containers(
-        "SceneLoadPlugin", [(container, new_context)]
-    )
-
-    assert result.success
-    assert plugin.updated == [(container.id, new_context.representation_id)]
-    assert plugin.removed == []
-
-
-def test_switch_to_other_plugin_removes_and_loads(load_context_factory):
-    load_context = load_context_factory([SceneLoadPlugin, OtherScenePlugin])
-    source = load_context.get_plugin("SceneLoadPlugin")
-    old = load_context.load_representations(
-        "SceneLoadPlugin", [make_context()]
-    ).containers[0]
-    load_context.get_containers()
-
-    result = load_context.switch_containers(
-        "OtherScenePlugin", [(old, make_context())]
-    )
-
-    assert result.success
-    new = result.containers[0]
-    assert new.load_plugin_identifier == "OtherScenePlugin"
-    assert source.removed == [old.id]
-    assert load_context.get_container_by_id(old.id) is None
-    assert load_context.get_container_by_id(new.id) is new
-
-
-def test_switch_can_convert_instead_of_remove(load_context_factory):
-    load_context = load_context_factory([SceneLoadPlugin, ConvertingPlugin])
-    source = load_context.get_plugin("SceneLoadPlugin")
-    old = load_context.load_representations(
-        "SceneLoadPlugin", [make_context()]
-    ).containers[0]
-    load_context.get_containers()
-
-    result = load_context.switch_containers(
-        "ConvertingPlugin", [(old, make_context())]
-    )
-
-    assert result.success
-    assert source.removed == []
-    converted = load_context.get_container_by_id(old.id)
-    assert converted is result.containers[0]
-    assert converted.load_plugin_identifier == "ConvertingPlugin"
-
-
-def test_switch_to_incompatible_representation_fails(load_context_factory):
-    load_context = load_context_factory([SceneLoadPlugin, OtherScenePlugin])
-    old = load_context.load_representations(
-        "SceneLoadPlugin", [make_context()]
-    ).containers[0]
-
-    result = load_context.switch_containers(
-        "OtherScenePlugin", [(old, make_context(repre_name="usd"))]
-    )
-
-    assert "can't load" in result.items[0].error
-
-
-class SwitchHookPlugin(SceneLoadPlugin):
-    """Plugin that sees all switched containers at once."""
-
-    def initialize(self):
-        super().initialize()
-        self.update_batches = []
-        self.switched = []
-
-    def update_batch(self, items):
-        self.update_batches.append(len(items))
-        return super().update_batch(items)
-
-    def switch(self, container, context):
-        self.switched.append(container.id)
-        return super().switch(container, context)
-
-
-def test_switch_within_plugin_is_one_update_batch(load_context_factory):
-    load_context = load_context_factory([SwitchHookPlugin])
-    plugin = load_context.get_plugin("SwitchHookPlugin")
-    containers = load_context.load_representations(
-        "SwitchHookPlugin", [make_context(), make_context()]
-    ).containers
-    load_context.get_containers()
-    new_context = make_context()
-
-    result = load_context.switch_containers(
-        "SwitchHookPlugin",
-        [(container, new_context) for container in containers],
-    )
-
-    assert result.success
-    assert plugin.update_batches == [2]
-    assert plugin.switched == []
-    assert containers[0].representation_id == new_context.representation_id
-    assert load_context.get_container_by_id(containers[0].id) is containers[0]
-
-
-class LegacySwitchLoader(LegacyAbcLoader):
-    def switch(self, container, context):
-        self.switched.append(container["objectName"])
-
-
-class LegacyNoSwitchLoader(LegacyAbcLoader):
+class LegacyUpdateLoader(LegacyAbcLoader):
     updated = []
 
     def update(self, container, context):
         self.updated.append(container["objectName"])
-
-
-def test_legacy_switch_rules(load_context_factory):
-    LegacySwitchLoader.switched = []
-    LegacyNoSwitchLoader.updated = []
-    load_context = load_context_factory(
-        [SceneLoadPlugin], [LegacySwitchLoader, LegacyNoSwitchLoader]
-    )
-    container = load_context.load_representations(
-        "SceneLoadPlugin", [make_context()]
-    ).containers[0]
-    context = make_context()
-    legacy_container = ContainerItem(
-        load_plugin_identifier="LegacyNoSwitchLoader",
-        scene_identifier="legacy_CON",
-        project_name=context.project_name,
-        representation_id=context.representation_id,
-        label="legacy",
-        namespace="ns",
-        transient_data={"host_record": {"objectName": "legacy_CON"}},
-    )
-
-    assert load_context.can_switch_container(
-        "LegacySwitchLoader", container
-    )
-    assert not load_context.can_switch_container(
-        "LegacyNoSwitchLoader", container
-    )
-    result = load_context.switch_containers(
-        "LegacyNoSwitchLoader", [(legacy_container, make_context())]
-    )
-    assert result.success
-    assert LegacyNoSwitchLoader.updated == ["legacy_CON"]
-
-    own_container = ContainerItem(
-        load_plugin_identifier="LegacySwitchLoader",
-        scene_identifier="own_CON",
-        project_name=context.project_name,
-        representation_id=context.representation_id,
-        label="own",
-        namespace="ns",
-        transient_data={"host_record": {"objectName": "own_CON"}},
-    )
-    result = load_context.switch_containers(
-        "LegacySwitchLoader", [(own_container, make_context())]
-    )
-    assert result.success
-    assert LegacySwitchLoader.switched == ["own_CON"]
-
-    legacy_icon = load_context.get_plugin("LegacySwitchLoader").icon
-    assert legacy_icon == {
-        "type": "awesome-font", "name": "fa.file", "color": "white"
-    }
 
 
 class OptionsPlugin(BatchLoadPlugin):
@@ -902,32 +727,39 @@ class ScopedPlugin(SceneLoadPlugin):
         return super().load(item)
 
 
-class OtherScopedPlugin(ScopedPlugin):
-    pass
+class ScopedLayoutPlugin(ScopedPlugin):
+    """Loads an element through another plugin, like a layout."""
+
+    def load(self, item):
+        containers = super().load(item)
+        self.load_context.load_representations(
+            "ScopedPlugin", [make_context()]
+        )
+        return containers
 
 
 def test_operation_scope_wraps_nested_calls(load_context_factory):
     ScopedPlugin.scopes = []
     load_context = load_context_factory(
-        [ScopedPlugin, OtherScopedPlugin, SceneLoadPlugin]
+        [ScopedPlugin, ScopedLayoutPlugin, SceneLoadPlugin]
     )
-    old = load_context.load_representations(
-        "OtherScopedPlugin", [make_context()]
+
+    # The element loads in the scope of the layout, plugins with the same
+    #   implementation share one scope
+    layout = load_context.load_representations(
+        "ScopedLayoutPlugin", [make_context()]
     ).containers[0]
     assert ScopedPlugin.scopes == ["load", "exit"]
-
-    # Switch loads, then removes through the other plugin in the same scope
-    result = load_context.switch_containers(
-        "ScopedPlugin", [(old, make_context())]
-    )
-    assert result.success, result.errors
-    assert ScopedPlugin.scopes == ["load", "exit", "switch", "exit"]
     with pytest.raises(UnavailableSharedData):
         load_context.operation_shared_data
 
+    result = load_context.change_representations([(layout, make_context())])
+    assert result.success, result.errors
+    assert ScopedPlugin.scopes == ["load", "exit", "update", "exit"]
+
     # A plugin without a scope enters none
     load_context.load_representations("SceneLoadPlugin", [make_context()])
-    assert ScopedPlugin.scopes == ["load", "exit", "switch", "exit"]
+    assert ScopedPlugin.scopes == ["load", "exit", "update", "exit"]
 
 
 def test_default_options_are_filled(load_context_factory):
@@ -940,50 +772,6 @@ def test_default_options_are_filled(load_context_factory):
     )
 
     assert plugin.options == [{"count": 1}, {"count": 3}]
-
-
-class ReplacingPlugin(SceneLoadPlugin):
-    """Takes the place of the container it replaces."""
-
-    def load(self, item):
-        if item.replaces is not None:
-            # The old container is still in the scene during the load
-            other = self.load_context.get_plugin(
-                item.replaces.load_plugin_identifier
-            )
-            assert item.replaces in other.scene
-            self.replaced = item.replaces.id
-        return super().load(item)
-
-
-def test_switch_to_batch_only_plugin(load_context_factory):
-    load_context = load_context_factory([SceneLoadPlugin, BatchLoadPlugin])
-    old = load_context.load_representations(
-        "SceneLoadPlugin", [make_context()]
-    ).containers[0]
-
-    result = load_context.switch_containers(
-        "BatchLoadPlugin", [(old, make_context())]
-    )
-
-    assert result.success, result.errors
-    assert load_context.get_plugin("BatchLoadPlugin").batches == [1]
-    assert load_context.get_plugin("SceneLoadPlugin").removed == [old.id]
-
-
-def test_switch_load_knows_replaced_container(load_context_factory):
-    load_context = load_context_factory([SceneLoadPlugin, ReplacingPlugin])
-    old = load_context.load_representations(
-        "SceneLoadPlugin", [make_context()]
-    ).containers[0]
-
-    result = load_context.switch_containers(
-        "ReplacingPlugin", [(old, make_context())]
-    )
-
-    assert result.success, result.errors
-    assert load_context.get_plugin("ReplacingPlugin").replaced == old.id
-    assert load_context.get_plugin("SceneLoadPlugin").removed == [old.id]
 
 
 class RenamingPlugin(SceneLoadPlugin):
@@ -1012,28 +800,6 @@ def test_update_that_replaces_container_relists(load_context_factory):
     assert load_context.get_container_by_id(old.id) is None
     assert load_context.get_container_by_id(renamed.id) is not None
     assert old.representation_id != context.representation_id
-
-
-class FailingLoadPlugin(SceneLoadPlugin):
-    def load(self, item):
-        raise RuntimeError("load failed")
-
-
-def test_switch_loads_before_removing(load_context_factory):
-    load_context = load_context_factory([SceneLoadPlugin, FailingLoadPlugin])
-    source = load_context.get_plugin("SceneLoadPlugin")
-    old = load_context.load_representations(
-        "SceneLoadPlugin", [make_context()]
-    ).containers[0]
-
-    # A failed load keeps the old container
-    result = load_context.switch_containers(
-        "FailingLoadPlugin", [(old, make_context())]
-    )
-    assert not result.success
-    assert result.items[0].error == "load failed"
-    assert source.removed == []
-    assert load_context.get_container_by_id(old.id) is old
 
 
 def test_load_plugin_wins_over_legacy_loader_of_same_name(
@@ -1076,11 +842,11 @@ class SceneNode:
 
 
 def test_legacy_loaders_get_host_record_unchanged(load_context_factory):
-    LegacyNoSwitchLoader.updated = []
-    record = make_record("LegacyNoSwitchLoader")
+    LegacyUpdateLoader.updated = []
+    record = make_record("LegacyUpdateLoader")
     record["node"] = SceneNode()
     load_context = load_context_factory(
-        [], [LegacyNoSwitchLoader], host=FakeHost([record])
+        [], [LegacyUpdateLoader], host=FakeHost([record])
     )
     container = load_context.get_container_by_id(record["objectName"])
     context = make_context()
@@ -1090,7 +856,7 @@ def test_legacy_loaders_get_host_record_unchanged(load_context_factory):
     assert result.success, result.errors
     assert container.transient_data["host_record"] is record
     assert container.scene_data == {}
-    assert LegacyNoSwitchLoader.updated == [record["objectName"]]
+    assert LegacyUpdateLoader.updated == [record["objectName"]]
     assert record["representation"] == context.representation_id
 
 
