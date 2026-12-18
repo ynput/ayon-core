@@ -149,12 +149,15 @@ class HierarchyPage(QtWidgets.QWidget):
         folders_widget.focused_in.connect(self._on_folders_focus)
         tasks_widget.focused_in.connect(self._on_tasks_focus)
         tasks_widget.refreshed.connect(self._on_tasks_refreshed)
+        projects_combobox.refreshed.connect(self._on_projects_refreshed)
         controller.register_event_callback(
             "selection.project.changed",
             self._on_project_selection_change,
         )
 
         self._is_visible = False
+        # Combobox selects first project when it loads projects
+        self._projects_loaded = False
         self._my_tasks_clicked = False
         self._controller = controller
 
@@ -194,7 +197,9 @@ class HierarchyPage(QtWidgets.QWidget):
         if self._is_visible == visible:
             return
         self._is_visible = visible
-        self._projects_combobox.set_listen_to_selection_change(visible)
+        self._projects_combobox.set_listen_to_selection_change(
+            visible and self._projects_loaded
+        )
         if visible and project_name:
             self._projects_combobox.set_selection(project_name)
 
@@ -206,6 +211,16 @@ class HierarchyPage(QtWidgets.QWidget):
         self._on_my_tasks_checkbox_state_changed(
             self._filters_widget.is_my_tasks_checked()
         )
+
+    def _on_projects_refreshed(self) -> None:
+        if self._projects_loaded:
+            return
+        self._projects_loaded = True
+        if self._is_visible:
+            self._projects_combobox.set_selection(
+                self._controller.get_selected_project_name()
+            )
+            self._projects_combobox.set_listen_to_selection_change(True)
 
     def _on_back_clicked(self):
         self._controller.set_selected_project(None)
