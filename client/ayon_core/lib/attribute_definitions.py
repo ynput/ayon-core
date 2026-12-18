@@ -67,7 +67,7 @@ class AbstractAttrDefMeta(ABCMeta):
 
     """
     def __call__(cls, *args: Any, **kwargs: Any) -> AbstractAttrDef:
-        obj = super(AbstractAttrDefMeta, cls).__call__(*args, **kwargs)
+        obj = super().__call__(*args, **kwargs)
         init_class = getattr(obj, "__init__class__", None)
         if init_class is not AbstractAttrDef:
             raise TypeError("{} super was not called in __init__.".format(

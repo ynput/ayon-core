@@ -360,7 +360,7 @@ class TemplateResult(str):
         missing_keys: Iterable[str],
         invalid_types: dict[str, Any],
     ) -> TemplateResult:
-        new_obj = super(TemplateResult, cls).__new__(cls, filled_template)
+        new_obj = super().__new__(cls, filled_template)
         new_obj.used_values = used_values
         new_obj.solved = solved
         new_obj.template = template

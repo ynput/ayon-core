@@ -646,7 +646,7 @@ class QueuedEventSystem(EventSystem):
     """
 
     def __init__(self, auto_execute: bool = True) -> None:
-        super(QueuedEventSystem, self).__init__()
+        super().__init__()
         self._event_queue: collections.deque[Event] = collections.deque()
         self._current_event: Event | None = None
         self._auto_execute = auto_execute
