@@ -571,14 +571,12 @@ def get_representations_delivery_template_data(
 
         product_entity = repre_hierarchy.product
         version_entity = repre_hierarchy.version
-        template_data.update({
-            "product": {
-                "name": product_entity["name"],
-                "type": product_entity["productType"],
-                "basetype": product_entity["productBaseType"],
-            },
-            "version": version_entity["version"],
+        template_data.setdefault("product", {}).update({
+            "name": product_entity["name"],
+            "type": product_entity["productType"],
+            "basetype": product_entity["productBaseType"],
         })
+        template_data["version"] = version_entity["version"]
         _merge_data(template_data, repre_entity["context"])
 
         # Remove roots from template data to auto-fill them with anatomy data
