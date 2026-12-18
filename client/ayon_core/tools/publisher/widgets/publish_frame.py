@@ -23,6 +23,7 @@ from .widgets import (
 if typing.TYPE_CHECKING:
     from ayon_core.tools.publisher.abstract import (
         AbstractPublisherFrontend,
+        PublishDebugState,
         UIFailInfo,
     )
 
@@ -539,7 +540,11 @@ class PublishFrame(QtWidgets.QWidget):
         self._validate_btn.setEnabled(validate_enabled)
         self._set_publish_enabled(publish_enabled)
 
-        if self._controller.publish_has_crashed():
+        debug_state = self._controller.get_publish_debug_state()
+        if debug_state.is_paused:
+            self._set_debug_paused(debug_state)
+
+        elif self._controller.publish_has_crashed():
             self._set_error_msg()
 
         elif self._controller.publish_has_validation_errors():
@@ -572,6 +577,17 @@ class PublishFrame(QtWidgets.QWidget):
         self._set_message("Press Publish to continue.")
 
         self._set_success_property(state)
+
+    def _set_debug_paused(self, debug_state: PublishDebugState):
+        if debug_state.pause_reason == "breakpoint":
+            main_label = "Paused at breakpoint"
+        else:
+            main_label = "Paused by debugger"
+        self._set_main_label(main_label)
+        self._set_message(
+            f"Next: {debug_state.plugin_label} on {debug_state.item_label}"
+        )
+        self._set_success_property(4)
 
     def _set_error_msg(self):
         """Show error message to artist on publish crash."""

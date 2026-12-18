@@ -37,6 +37,7 @@ from .control_qt import QtPublisherController
 from .widgets import (
     OverviewWidget,
     ReportPageWidget,
+    PublishDebugWidget,
     PublishFrame,
 
     PublisherTabsWidget,
@@ -51,6 +52,7 @@ from .widgets import (
     CreateNextPageOverlay,
     CommentInput,
     ContextBreadcrumb,
+    is_publish_debugger_enabled,
 )
 
 if typing.TYPE_CHECKING:
@@ -178,6 +180,9 @@ class PublisherWindow(QtWidgets.QDialog):
         tabs_widget.add_tab("Publish", "publish")
         tabs_widget.add_tab("Report", "report")
         tabs_widget.add_tab("Details", "details")
+        debugger_enabled = is_publish_debugger_enabled()
+        if debugger_enabled:
+            tabs_widget.add_tab("Debug", "debug")
 
         header_extra_widget = QtWidgets.QWidget(header_widget)
 
@@ -268,6 +273,14 @@ class PublisherWindow(QtWidgets.QDialog):
         content_stacked_layout.addWidget(overview_widget)
         content_stacked_layout.addWidget(report_widget)
         content_stacked_layout.addWidget(publish_details_widget)
+
+        # Publish debugger
+        debug_widget = None
+        if debugger_enabled:
+            debug_widget = PublishDebugWidget(
+                controller, content_stacked_widget
+            )
+            content_stacked_layout.addWidget(debug_widget)
         content_stacked_layout.setCurrentWidget(overview_widget)
 
         under_publish_layout = QtWidgets.QVBoxLayout(under_publish_widget)
@@ -355,6 +368,13 @@ class PublisherWindow(QtWidgets.QDialog):
 
         publish_frame.details_page_requested.connect(self._go_to_details_tab)
         publish_frame.report_page_requested.connect(self._go_to_report_tab)
+        if debug_widget is not None:
+            debug_widget.step_requested.connect(
+                self._on_debug_step_requested
+            )
+            controller.register_event_callback(
+                "publish.debug.paused", self._on_publish_debug_paused
+            )
         create_overlay_button.clicked.connect(
             self._on_create_overlay_button_click
         )
@@ -466,6 +486,7 @@ class PublisherWindow(QtWidgets.QDialog):
         self._overview_widget = overview_widget
         self._report_widget = report_widget
         self._publish_details_widget = publish_details_widget
+        self._debug_widget = debug_widget
 
         self._context_label = context_label
 
@@ -867,6 +888,8 @@ class PublisherWindow(QtWidgets.QDialog):
             self._go_to_report_tab()
         elif tab == "details":
             self._go_to_details_tab()
+        elif tab == "debug":
+            self._go_to_debug_tab()
 
         if not self._window_is_visible:
             self.set_tab_on_reset(tab)
@@ -922,6 +945,11 @@ class PublisherWindow(QtWidgets.QDialog):
         elif new_tab == "report":
             self._content_stacked_layout.setCurrentWidget(
                 self._report_widget
+            )
+
+        elif new_tab == "debug":
+            self._content_stacked_layout.setCurrentWidget(
+                self._debug_widget
             )
 
         old_on_overview = old_tab in ("create", "publish")
@@ -987,6 +1015,9 @@ class PublisherWindow(QtWidgets.QDialog):
 
     def _go_to_details_tab(self) -> None:
         self._set_current_tab("details")
+
+    def _go_to_debug_tab(self) -> None:
+        self._set_current_tab("debug")
 
     def _set_publish_btn_enabled(self, enabled: bool) -> None:
         self._publish_btn.setEnabled(enabled)
@@ -1096,6 +1127,20 @@ class PublisherWindow(QtWidgets.QDialog):
             self._set_publish_comment()
             self._controller.publish()
 
+    def _on_debug_step_requested(self, step_type: str) -> None:
+        if not self._controller.publish_has_started():
+            if not self._can_start_publish():
+                return
+            if not self._validate_comment() or not self._save_changes(False):
+                return
+            self._set_publish_comment()
+        self._controller.publish_debug_step(step_type)
+
+    def _on_publish_debug_paused(self) -> None:
+        # Give more space to debug page
+        self._publish_frame.set_shrunk_state(True)
+        self._go_to_debug_tab()
+
     def _validate_comment(self) -> bool:
         # Validate comment length
         comment_def = self._controller.get_comment_def()
@@ -1150,11 +1195,17 @@ class PublisherWindow(QtWidgets.QDialog):
             )
         )
 
-    def _update_footer_state(self) -> None:
-        enabled = (
+    def _can_start_publish(self) -> bool:
+        return (
             not self._blocked_by_crashed_paths
             and self._create_context_valid
         )
+
+    def _update_footer_state(self) -> None:
+        enabled = self._can_start_publish()
+        if self._debug_widget is not None:
+            self._debug_widget.set_start_allowed(enabled)
+
         self._update_save_btn_state()
         self._reset_btn.setEnabled(True)
         self._validate_btn.setEnabled(enabled)
