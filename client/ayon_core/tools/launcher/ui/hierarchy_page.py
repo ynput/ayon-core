@@ -112,7 +112,8 @@ class HierarchyPage(QtWidgets.QWidget):
         # - Folders widget
         folders_widget = LauncherFoldersWidget(
             controller,
-            content_body
+            content_body,
+            handle_expected_selection=True,
         )
         folders_widget.set_header_visible(True)
         folders_widget.set_status_column_visible(True)
@@ -120,7 +121,8 @@ class HierarchyPage(QtWidgets.QWidget):
         # - Tasks widget
         tasks_widget = LauncherTasksWidget(
             controller,
-            content_body
+            content_body,
+            handle_expected_selection=True,
         )
         tasks_widget.set_status_column_visible(True)
 

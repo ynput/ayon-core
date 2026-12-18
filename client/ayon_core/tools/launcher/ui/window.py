@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from pathlib import Path
 
 from qtpy import QtWidgets, QtCore, QtGui
@@ -10,12 +12,14 @@ from ayon_core.tools.utils import (
     ConnectionOverlay,
     WindowStateKeeper,
 )
+from ayon_core.tools.utils.view_preferences import request_user_preference
 from ayon_core.ui.components import (
     AYContainer,
     AYHBoxLayout,
     AYVBoxLayout,
     AYLineEdit,
     AYButton,
+    AYMenu,
 )
 
 from .hierarchy_page import HierarchyPage
@@ -83,12 +87,19 @@ class LauncherWindow(AYContainer):
             tooltip="Refresh projects",
             parent=projects_header_widget,
         )
+        preferences_btn = AYButton(
+            icon="settings",
+            variant=AYButton.Variants.Surface,
+            tooltip="Launcher preferences",
+            parent=projects_header_widget,
+        )
 
         projects_header_layout = AYHBoxLayout(
             projects_header_widget, margin=0, spacing=4
         )
         projects_header_layout.addWidget(projects_filter_text, 1)
         projects_header_layout.addWidget(refresh_btn, 0)
+        projects_header_layout.addWidget(preferences_btn, 0)
 
         projects_widget = ProjectsWidget(controller, pages_widget)
 
@@ -138,7 +149,10 @@ class LauncherWindow(AYContainer):
         page_slide_anim.setEasingCurve(QtCore.QEasingCurve.OutQuad)
 
         refresh_btn.clicked.connect(self._on_refresh_request)
+        preferences_btn.clicked.connect(self._on_preferences_click)
         projects_widget.refreshed.connect(self._on_projects_refresh)
+        # After the pages were refreshed
+        projects_widget.refreshed.connect(self._restore_last_context)
 
         actions_refresh_timer.timeout.connect(
             self._on_actions_refresh_timeout)
@@ -187,6 +201,9 @@ class LauncherWindow(AYContainer):
 
         self._window_state = window_state
         self._first_show = True
+        # User preference to open the last context after a restart
+        self._restore_preference: bool | None = None
+        self._restore_pending = False
         self._overlay_object = overlay_object
         self._connection_overlay = connection_overlay
         # Refresh was postponed because server was not available
@@ -203,6 +220,7 @@ class LauncherWindow(AYContainer):
         self._pages_layout = pages_layout
         self._projects_page = projects_page
         self._projects_widget = projects_widget
+        self._preferences_btn = preferences_btn
         self._hierarchy_page = hierarchy_page
         self._actions_widget = actions_widget
         # self._action_history = action_history
@@ -217,6 +235,11 @@ class LauncherWindow(AYContainer):
         if self._first_show:
             self._first_show = False
             self._window_state.restore()
+            request_user_preference(
+                self._controller,
+                "restore_last_context",
+                self._on_restore_preference,
+            )
         super().showEvent(event)
         self._window_is_active = True
         if not self._actions_refresh_timer.isActive():
@@ -269,6 +292,47 @@ class LauncherWindow(AYContainer):
 
         elif self._is_on_projects_page:
             self._go_to_hierarchy_page(project_name)
+
+    def _on_preferences_click(self):
+        menu = AYMenu(self)
+        menu.setToolTipsVisible(True)
+        action = menu.addAction("Remember where you left off")
+        action.setToolTip(
+            "After a restart, open the project, folder and task"
+            " you were at."
+        )
+        action.setCheckable(True)
+        action.setChecked(self._restore_preference is True)
+        # Until the stored choice is known
+        action.setEnabled(self._restore_preference is not None)
+        action.toggled.connect(self._on_restore_toggled)
+        # Below the button, aligned to its right side
+        btn = self._preferences_btn
+        pos = QtCore.QPoint(
+            btn.width() - menu.sizeHint().width(), btn.height()
+        )
+        menu.exec_(btn.mapToGlobal(pos))
+        menu.deleteLater()
+
+    def _on_restore_toggled(self, checked: bool) -> None:
+        self._restore_preference = checked
+        self._controller.set_user_preference("restore_last_context", checked)
+
+    def _on_restore_preference(self, value) -> None:
+        self._restore_preference = value is True
+        self._restore_pending = self._restore_preference
+        self._restore_last_context()
+
+    def _restore_last_context(self) -> None:
+        # Once projects are loaded, unless the user opened one meanwhile
+        if (
+            not self._restore_pending
+            or not self._projects_widget.has_content()
+        ):
+            return
+        self._restore_pending = False
+        if self._is_on_projects_page:
+            self._controller.restore_last_context()
 
     def _on_project_filter_change(self, text):
         self._projects_widget.set_name_filter(text)
