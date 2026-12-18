@@ -467,8 +467,8 @@ class LoadPlugin(ABC):
         loaded, called containers.
 
     'LoadContext' calls 'load', 'update' and 'remove' with all items of
-        an operation. By default they call 'load_representation',
-        'update_container' and 'remove_container' for each item and
+        an operation. By default they call '_load_representation',
+        '_update_container' and '_remove_container' for each item and
         capture errors per item, so one failing item does not stop the
         others. Implement those, or override the batch methods when the
         whole selection matters, e.g. to place clips on one timeline track
@@ -710,7 +710,7 @@ class LoadPlugin(ABC):
     def filepath_from_context(self, context: RepresentationContext) -> str:
         return get_representation_path_from_context(context.to_legacy_dict())
 
-    def load_representation(self, item: LoadItem) -> list[ContainerItem]:
+    def _load_representation(self, item: LoadItem) -> list[ContainerItem]:
         """Load one representation.
 
         Args:
@@ -721,10 +721,10 @@ class LoadPlugin(ABC):
 
         """
         raise NotImplementedError(
-            f"'{self.identifier}' does not implement 'load_representation'"
+            f"'{self.identifier}' does not implement '_load_representation'"
         )
 
-    def update_container(
+    def _update_container(
         self,
         container: ContainerItem,
         context: RepresentationContext,
@@ -749,10 +749,10 @@ class LoadPlugin(ABC):
 
         """
         raise NotImplementedError(
-            f"'{self.identifier}' does not implement 'update_container'"
+            f"'{self.identifier}' does not implement '_update_container'"
         )
 
-    def remove_container(self, container: ContainerItem) -> None:
+    def _remove_container(self, container: ContainerItem) -> None:
         """Remove one container with its content from the scene.
 
         Args:
@@ -760,7 +760,7 @@ class LoadPlugin(ABC):
 
         """
         raise NotImplementedError(
-            f"'{self.identifier}' does not implement 'remove_container'"
+            f"'{self.identifier}' does not implement '_remove_container'"
         )
 
     def load(self, items: list[LoadItem]) -> list[LoadItemResult]:
@@ -776,7 +776,7 @@ class LoadPlugin(ABC):
         results = []
         for item in items:
             try:
-                containers = self.load_representation(item)
+                containers = self._load_representation(item)
                 results.append(LoadItemResult(item, list(containers or [])))
             except Exception as exc:
                 self.log.warning("Load failed", exc_info=True)
@@ -801,7 +801,7 @@ class LoadPlugin(ABC):
         for item in items:
             container, context = item
             try:
-                containers = self.update_container(container, context)
+                containers = self._update_container(container, context)
                 if containers is None:
                     containers = [container]
                 results.append(LoadItemResult(item, containers))
@@ -826,7 +826,7 @@ class LoadPlugin(ABC):
         results = []
         for container in containers:
             try:
-                self.remove_container(container)
+                self._remove_container(container)
                 results.append(LoadItemResult(container))
             except Exception as exc:
                 self.log.warning("Remove failed", exc_info=True)
@@ -917,7 +917,7 @@ class LegacyLoadPlugin(LoadPlugin):
                 containers.append(container)
         return containers
 
-    def load_representation(self, item: LoadItem) -> list[ContainerItem]:
+    def _load_representation(self, item: LoadItem) -> list[ContainerItem]:
         self._load_legacy(item)
         return []
 
@@ -934,7 +934,7 @@ class LegacyLoadPlugin(LoadPlugin):
                 results.append(LoadItemResult.from_exception(item, exc))
         return results
 
-    def update_container(
+    def _update_container(
         self,
         container: ContainerItem,
         context: RepresentationContext,
@@ -943,7 +943,7 @@ class LegacyLoadPlugin(LoadPlugin):
         self._plugin_cls().update(record, context.to_legacy_dict())
         self._sync_host_record(record, context)
 
-    def remove_container(self, container: ContainerItem) -> None:
+    def _remove_container(self, container: ContainerItem) -> None:
         self._plugin_cls().remove(self._get_host_record(container))
 
     def _list_host_records(self) -> dict[str, list[dict[str, Any]]]:

@@ -73,10 +73,10 @@ class AbcPlugin(LoadPlugin):
             if container.load_plugin_identifier == self.identifier
         ]
 
-    def update_container(self, container, context):
+    def _update_container(self, container, context):
         self.updated.append(container.id)
 
-    def load_representation(self, item):
+    def _load_representation(self, item):
         return [ContainerItem(
             load_plugin_identifier=self.identifier,
             scene_identifier=uuid.uuid4().hex,

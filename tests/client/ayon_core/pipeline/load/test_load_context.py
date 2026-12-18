@@ -95,17 +95,17 @@ class SceneLoadPlugin(LoadPlugin):
     def collect_containers(self):
         return list(self.scene)
 
-    def load_representation(self, item):
+    def _load_representation(self, item):
         if item.options.get("fail"):
             raise RuntimeError("load failed")
         container = make_container(self.identifier, item.context)
         self.scene.append(container)
         return [container]
 
-    def update_container(self, container, context):
+    def _update_container(self, container, context):
         self.updated.append((container.id, context.representation_id))
 
-    def remove_container(self, container):
+    def _remove_container(self, container):
         self.removed.append(container.id)
         self.scene = [c for c in self.scene if c.id != container.id]
 
@@ -721,17 +721,17 @@ class ScopedPlugin(SceneLoadPlugin):
         yield
         ScopedPlugin.scopes.append("exit")
 
-    def load_representation(self, item):
+    def _load_representation(self, item):
         data = self.load_context.operation_shared_data
         data["loads"] = data.get("loads", 0) + 1
-        return super().load_representation(item)
+        return super()._load_representation(item)
 
 
 class ScopedLayoutPlugin(ScopedPlugin):
     """Loads an element through another plugin, like a layout."""
 
-    def load_representation(self, item):
-        containers = super().load_representation(item)
+    def _load_representation(self, item):
+        containers = super()._load_representation(item)
         self.load_context.load_representations(
             "ScopedPlugin", [make_context()]
         )
@@ -777,7 +777,7 @@ def test_default_options_are_filled(load_context_factory):
 class RenamingPlugin(SceneLoadPlugin):
     """Update gives the container a new identity, e.g. renames its node."""
 
-    def update_container(self, container, context):
+    def _update_container(self, container, context):
         self.scene = [c for c in self.scene if c.id != container.id]
         renamed = make_container(self.identifier, context)
         self.scene.append(renamed)
