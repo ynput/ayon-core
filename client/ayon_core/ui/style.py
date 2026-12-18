@@ -14,6 +14,7 @@ from qtpy.QtWidgets import (
     QFrame,
     QHeaderView,
     QLabel,
+    QScrollBar,
     QStyle,
     QStyleOption,
     QWidget,
@@ -212,6 +213,10 @@ class AYONStyle(QCommonStyle):
             widget.setSizeAdjustPolicy(
                 QComboBox.SizeAdjustPolicy.AdjustToContents
             )
+
+        if isinstance(widget, QScrollBar):
+            # Track can be transparent, parent must paint below it
+            widget.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, False)
         elif isinstance(widget, QLabel):
             # rounded corner no background.
             widget.setAttribute(

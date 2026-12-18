@@ -1,8 +1,8 @@
 import os
 
-import qtawesome
 from qtpy import QtCore, QtGui
 
+from ayon_core.lib.icon_definitions import MaterialSymbolsIcon
 
 from ayon_core.style import (
     get_default_entity_icon_color,
@@ -16,6 +16,7 @@ from ayon_core.ui.components import (
     AYTreeView
 )
 from ayon_core.ui.style_types import get_ayon_style
+from ayon_core.tools.utils import get_qt_icon
 from ayon_core.tools.utils.view_preferences import ViewPreferences
 
 from .utils import (
@@ -43,9 +44,9 @@ class PublishedFilesModel(QtGui.QStandardItemModel):
     columns = [
         "Name",
         "Author",
-        "Date Modified",
+        "Date modified",
     ]
-    date_modified_col = columns.index("Date Modified")
+    date_modified_col = columns.index("Date modified")
 
     def __init__(self, controller):
         super(PublishedFilesModel, self).__init__()
@@ -63,10 +64,10 @@ class PublishedFilesModel(QtGui.QStandardItemModel):
             self._on_folder_changed
         )
 
-        self._file_icon = qtawesome.icon(
-            "fa.file-o",
-            color=get_default_entity_icon_color()
-        )
+        self._file_icon = get_qt_icon(MaterialSymbolsIcon(
+            "home_repair_service",
+            color=get_default_entity_icon_color(),
+        ))
         self._controller = controller
         self._items_by_id = {}
         self._missing_context_item = None
@@ -120,10 +121,10 @@ class PublishedFilesModel(QtGui.QStandardItemModel):
         if self._missing_context_item is None:
             message = "Select folder"
             item = QtGui.QStandardItem(message)
-            icon = qtawesome.icon(
-                "fa.times",
-                color=get_disabled_entity_icon_color()
-            )
+            icon = get_qt_icon(MaterialSymbolsIcon(
+                "folder_open",
+                color=get_disabled_entity_icon_color(),
+            ))
             item.setData(icon, QtCore.Qt.DecorationRole)
             item.setFlags(QtCore.Qt.NoItemFlags)
             item.setColumnCount(self.columnCount())
@@ -149,10 +150,10 @@ class PublishedFilesModel(QtGui.QStandardItemModel):
         if self._empty_root_item is None:
             message = "Didn't find any published workfiles."
             item = QtGui.QStandardItem(message)
-            icon = qtawesome.icon(
-                "fa.times",
-                color=get_disabled_entity_icon_color()
-            )
+            icon = get_qt_icon(MaterialSymbolsIcon(
+                "home_repair_service",
+                color=get_disabled_entity_icon_color(),
+            ))
             item.setData(icon, QtCore.Qt.DecorationRole)
             item.setFlags(QtCore.Qt.NoItemFlags)
             item.setColumnCount(self.columnCount())

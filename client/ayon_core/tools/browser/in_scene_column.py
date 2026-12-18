@@ -80,10 +80,10 @@ class InSceneColumnProvider(BrowserColumnProvider):
     column_keys = frozenset({IN_SCENE_KEY})
     filter_keys = frozenset({IN_SCENE_KEY})
 
-    #: How long a resolved `_LoadedIds` stays valid. Kept short (rather
-    #: than unset) so a container loaded/removed through some other tool
-    #: still shows up without waiting on the "load.finished" event this
-    #: provider listens for below.
+    #: How long the scene's containers read in `prepare` stay valid. Kept
+    #: short (rather than unset) so a container loaded/removed through
+    #: some other tool still shows up without waiting on the
+    #: "load.finished" event this provider listens for below.
     lifetime = 15  # seconds
 
     def __init__(
@@ -95,11 +95,17 @@ class InSceneColumnProvider(BrowserColumnProvider):
         # registered after this provider is constructed is still picked
         # up - the same pattern `SceneInventoryController` uses.
         self._host = host
-        self._loaded_ids_cache = CacheItem(
-            default_factory=_LoadedIds, lifetime=self.lifetime
+        # '(representation id, project name)' of the scene's containers,
+        #   read on the main thread by 'prepare'.
+        self._scene_repre_ids_cache = CacheItem(
+            default_factory=frozenset, lifetime=self.lifetime
         )
-        self._last_repre_ids: frozenset[str] | None = None
-        self._last_project_name: str | None = None
+        # '(project name, representation ids, loaded ids)' last resolved
+        #   on the server, replaced as a whole so worker threads never see
+        #   a partial update.
+        self._resolved: tuple[str | None, frozenset[str], _LoadedIds] = (
+            None, frozenset(), _LoadedIds()
+        )
         # Subscribing directly to Browser's own event bus - rather than
         # the controller pushing an "invalidate everything" call into
         # every provider - keeps this provider the only place that knows
@@ -117,7 +123,7 @@ class InSceneColumnProvider(BrowserColumnProvider):
             return []
         return [
             TableColumn(
-                IN_SCENE_KEY, "In Scene",
+                IN_SCENE_KEY, "In scene",
                 width=80,
                 sortable=False,
                 icon="how_to_reg",
@@ -133,11 +139,21 @@ class InSceneColumnProvider(BrowserColumnProvider):
             return []
         return [
             FilterEntry(
-                IN_SCENE_KEY, "In Scene",
+                IN_SCENE_KEY, "In scene",
                 options=["Yes", "No"],
                 icon="how_to_reg", entity="Version", single_select=True,
             ),
         ]
+
+    def prepare(self, context: BrowserColumnContext) -> None:
+        # Reading the scene off the main thread crashes Maya and breaks
+        #   Nuke script loading, so 'enrich_rows' only uses this snapshot.
+        host = self._get_host()
+        if host is None or self._scene_repre_ids_cache.is_valid:
+            return
+        self._scene_repre_ids_cache.update_data(
+            self._read_scene_repre_ids(host)
+        )
 
     def enrich_rows(
         self,
@@ -146,12 +162,11 @@ class InSceneColumnProvider(BrowserColumnProvider):
     ) -> None:
         # `BrowserColumnManager` already only calls this when the column
         # is visible or the filter is active, so the loaded-ids lookup
-        # (a host + server round trip on a cache miss) is skipped
-        # whenever nobody is looking at this data.
-        host = self._get_host()
-        if host is None:
+        # (a server round trip when the scene's containers changed) is
+        # skipped whenever nobody is looking at this data.
+        if self._get_host() is None:
             return
-        loaded = self._get_loaded_ids(host, context.project_name)
+        loaded = self._get_loaded_ids(context.project_name)
         supported_entity_types = {"Product", "Version"}
         for row in rows:
             if row.get("entityType") not in supported_entity_types:
@@ -176,9 +191,9 @@ class InSceneColumnProvider(BrowserColumnProvider):
             )
 
     def _on_load_finished(self, event: dict) -> None:
-        """Mark the cached loaded-ids set as needing a recheck."""
+        """Mark the scene's containers as needing a recheck."""
         if not event.get("error_info"):
-            self._loaded_ids_cache.set_invalid()
+            self._scene_repre_ids_cache.set_invalid()
 
     def _is_enabled(self) -> bool:
         return self._get_host() is not None
@@ -188,62 +203,58 @@ class InSceneColumnProvider(BrowserColumnProvider):
             return self._host
         return registered_host()
 
-    def _get_loaded_ids(
+    def _read_scene_repre_ids(
         self,
         host: AbstractHost,
-        project_name: str | None,
-    ) -> _LoadedIds:
+    ) -> frozenset[tuple[str, str | None]]:
+        """Return representation ids and projects of the scene's containers.
+
+        Must be called on the main thread.
+        """
+        try:
+            if isinstance(host, ILoadHost):
+                containers = host.get_containers()
+            else:
+                containers = host.ls()
+            # Hosts may return a generator that reads the scene while
+            #   iterated, so it is iterated inside the 'try' too.
+            return frozenset(
+                (container["representation"], container.get("project_name"))
+                for container in containers
+                if self._is_uuid(container.get("representation"))
+            )
+        except Exception:
+            log.error("Failed to collect loaded versions.", exc_info=True)
+            return frozenset()
+
+    def _get_loaded_ids(self, project_name: str | None) -> _LoadedIds:
         """Return version and product ids represented by loaded containers.
 
+        Uses the containers read by `prepare`, never the scene itself, as
+        this runs on a worker thread.
+
         Args:
-            host: The registered host to query containers from.
             project_name: The project name the browser is viewing. Not
               necessarily the current context's project.
         """
         if not project_name:
             return _LoadedIds()
 
-        if project_name != self._last_project_name:
-            # Switching project in the browser invalidates everything, because
-            # we have queried the loaded representation ids against the project
-            # we are viewing only.
-            self._last_project_name = project_name
-            self._last_repre_ids = None
-            self._loaded_ids_cache.set_invalid()
-
-        if self._loaded_ids_cache.is_valid:
-            return self._loaded_ids_cache.get_data()
-
-        try:
-            if isinstance(host, ILoadHost):
-                containers = host.get_containers()
-            else:
-                containers = host.ls()
-        except Exception:
-            log.error("Failed to collect loaded versions.", exc_info=True)
-            containers = []
-
-        repre_ids = set()
-        for container in containers:
-            repre_id = container.get("representation")
-            if not repre_id or not self._is_uuid(repre_id):
-                continue
-
-            # Skip representations from a project other than the one Browser
-            # is viewing
-            repre_project = container.get("project_name")
-            if repre_project and repre_project != project_name:
-                continue
-
-            repre_ids.add(repre_id)
-
-        repre_ids = frozenset(repre_ids)
-        if repre_ids == self._last_repre_ids:
-            # Same representations as last time, keep previous cache
-            self._loaded_ids_cache.update_data(
-                self._loaded_ids_cache.get_data()
+        # Skip representations from a project other than the one Browser
+        #   is viewing
+        repre_ids = frozenset(
+            repre_id
+            for repre_id, repre_project in (
+                self._scene_repre_ids_cache.get_data()
             )
-            return self._loaded_ids_cache.get_data()
+            if not repre_project or repre_project == project_name
+        )
+        resolved_project, resolved_repre_ids, loaded = self._resolved
+        if (
+            resolved_project == project_name
+            and resolved_repre_ids == repre_ids
+        ):
+            return loaded
 
         # Query version and product ids from server
         loaded = None
@@ -260,9 +271,8 @@ class InSceneColumnProvider(BrowserColumnProvider):
                     project_name, repre_ids
                 )
         loaded = loaded or _LoadedIds()
-        self._last_repre_ids = repre_ids
-        self._loaded_ids_cache.update_data(loaded)
-        return self._loaded_ids_cache.get_data()
+        self._resolved = (project_name, repre_ids, loaded)
+        return loaded
 
     @staticmethod
     def _is_uuid(value: Any) -> bool:

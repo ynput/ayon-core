@@ -42,6 +42,11 @@ PROJECT_IS_CURRENT_ROLE = QtCore.Qt.UserRole + 4
 PROJECT_IS_PINNED_ROLE = QtCore.Qt.UserRole + 5
 PROJECT_ITEM_TYPE = QtCore.Qt.UserRole + 6
 
+# Delays in milliseconds before project items are requested again when
+#   the request failed or did not return them yet (last value is used
+#   repeatedly).
+_REFRESH_RETRY_DELAYS: tuple[int, ...] = (500, 1000, 2000, 5000)
+
 
 class ProjectItemType:
     ProjectItem = 0
@@ -154,11 +159,20 @@ class ProjectsQtModel(QtGui.QStandardItemModel):
 
         self._selected_project = None
 
+        retry_timer = QtCore.QTimer(self)
+        retry_timer.setSingleShot(True)
+        retry_timer.timeout.connect(self._refresh)
+
         self._refresh_thread = None
+        self._retry_timer = retry_timer
+        self._retries = 0
 
     @property
     def is_refreshing(self):
-        return self._refresh_thread is not None
+        return (
+            self._refresh_thread is not None
+            or self._retry_timer.isActive()
+        )
 
     def refresh(self):
         self._refresh()
@@ -310,6 +324,7 @@ class ProjectsQtModel(QtGui.QStandardItemModel):
         if self._refresh_thread is not None:
             return
 
+        self._retry_timer.stop()
         refresh_thread = RefreshThread(
             "projects", self._query_project_items
         )
@@ -324,16 +339,20 @@ class ProjectsQtModel(QtGui.QStandardItemModel):
         )
 
     def _refresh_finished(self):
-        # TODO check if failed
-        result = self._refresh_thread.get_result()
-        if result is not None:
-            self._fill_items(result)
-
+        refresh_thread = self._refresh_thread
         self._refresh_thread = None
-        if result is None:
-            self._refresh()
-        else:
-            self.refreshed.emit()
+        result = refresh_thread.get_result()
+        # Result is 'None' while the controller is already refreshing
+        #   projects in another thread
+        if refresh_thread.failed or result is None:
+            idx = min(self._retries, len(_REFRESH_RETRY_DELAYS) - 1)
+            self._retries += 1
+            self._retry_timer.start(_REFRESH_RETRY_DELAYS[idx])
+            return
+
+        self._retries = 0
+        self._fill_items(result)
+        self.refreshed.emit()
 
     def _fill_items(self, project_items: list[ProjectItem]):
         new_project_names = {

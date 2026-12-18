@@ -13,6 +13,7 @@ if typing.TYPE_CHECKING:
     from ayon_core.pipeline import Anatomy
 
     from ayon_core.host import WorkfileInfo
+    from ayon_core.pipeline.workfile.task_usage import TaskUsageItem
     from ayon_core.tools.common_models import (
         UserItem,
         FolderTypeItem,
@@ -20,6 +21,8 @@ if typing.TYPE_CHECKING:
         TaskSortMode,
         FolderItem,
         TaskItem,
+        PublishedVersionItem,
+        ProductTypeIconMapping,
     )
 
 
@@ -381,6 +384,21 @@ class AbstractWorkfilesBackend(AbstractWorkfilesCommon):
         pass
 
     @abstractmethod
+    def get_product_type_icons_mapping(
+        self, project_name: str | None
+    ) -> ProductTypeIconMapping:
+        """Product type icons mapping.
+
+        Args:
+            project_name (str | None): Project name.
+
+        Returns:
+            ProductTypeIconMapping: Product type icons mapping.
+
+        """
+        pass
+
+    @abstractmethod
     def get_folder_entity(
         self, project_name: str, folder_id: str
     ) -> dict[str, Any] | None:
@@ -570,8 +588,14 @@ class AbstractWorkfilesFrontend(AbstractWorkfilesCommon):
         """
 
     @abstractmethod
-    def get_user_items_by_name(self) -> dict[str, UserItem]:
+    def get_user_items_by_name(
+        self, project_name: str | None = None
+    ) -> dict[str, UserItem]:
         """Get user items available on AYON server.
+
+        Args:
+            project_name (str | None): Project name, current project
+                is used if not passed.
 
         Returns:
             dict[str, UserItem]: User items by username.
@@ -1028,6 +1052,27 @@ class AbstractWorkfilesFrontend(AbstractWorkfilesCommon):
         pass
 
     @abstractmethod
+    def get_published_version_items(
+        self, folder_id: str, rootless_paths: list[str]
+    ) -> dict[str, list[PublishedVersionItem]]:
+        """Versions published from workfiles of the current project.
+
+        Versions are cached per folder until the tool is refreshed with
+        'force'. Versions that are not cached are queried from the
+        server, the method should not be called from the main thread.
+
+        Args:
+            folder_id (str): Id of folder the workfiles belong to.
+            rootless_paths (list[str]): Rootless paths of workfiles.
+
+        Returns:
+            dict[str, list[PublishedVersionItem]]: Published versions by
+                rootless path of the workfile.
+
+        """
+        pass
+
+    @abstractmethod
     def get_workarea_save_as_data(
         self, folder_id: str, task_id: str
     ) -> dict[str, Any]:
@@ -1127,6 +1172,38 @@ class AbstractWorkfilesFrontend(AbstractWorkfilesCommon):
             force (bool): Reset also data shared with other tools, e.g.
                 folders hierarchy. Should be used when user explicitly
                 asks for a refresh.
+
+        """
+        pass
+
+    @abstractmethod
+    def get_task_usage_items(self, task_id: str) -> list[TaskUsageItem]:
+        """Sessions of other users that are working on a task.
+
+        Returns empty list if task in-use notification is not enabled for
+        the task, or if the user did already confirm all the sessions.
+
+        Args:
+            task_id (str): Task id.
+
+        Returns:
+            list[TaskUsageItem]: Sessions of other users working on the task.
+
+        """
+        pass
+
+    @abstractmethod
+    def confirm_task_usage_items(
+        self, task_id: str, items: list[TaskUsageItem]
+    ) -> None:
+        """User wants to work on a task that is in use by other users.
+
+        The user is not notified about the sessions again, until the
+        application works on another task.
+
+        Args:
+            task_id (str): Task id.
+            items (list[TaskUsageItem]): Sessions the user did confirm.
 
         """
         pass
