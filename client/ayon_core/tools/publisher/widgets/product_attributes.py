@@ -35,7 +35,6 @@ if typing.TYPE_CHECKING:
 
 ATTR_LABEL_COLUMN_WIDTH = 96
 ATTR_ROW_HEIGHT = 24
-OPTIONAL_PLUGINS_TITLE = "Optional plug-ins"
 SECTION_TITLE_HEIGHT = 30
 
 
@@ -190,9 +189,9 @@ def _get_publish_sections(
     """Publish plugin definitions grouped by section.
 
     Section of a definition is its 'section', otherwise the section label of
-    its plugin. Sections are in the order they first appear. Sections with
-    only the optional toggle of one plugin are listed together in the last
-    section. Sections with nothing to show have no title.
+    its plugin. Sections are in the order they first appear, sections with
+    only optional toggles of plugins are after sections with options.
+    Sections with nothing to show have no title.
 
     """
     defs_by_section: dict[str, list[_PluginSectionDefs]] = {}
@@ -210,19 +209,15 @@ def _get_publish_sections(
             item.prepare()
 
     sections = []
-    optional_items = []
+    toggle_sections = []
     for title, items in defs_by_section.items():
-        if not any(item.has_options for item in items):
-            toggles_count = sum(item.active_id is not None for item in items)
-            if toggles_count == 1:
-                optional_items.extend(items)
-                continue
-            if toggles_count == 0:
-                title = ""
-        sections.append((title, items))
-    if optional_items:
-        sections.append((OPTIONAL_PLUGINS_TITLE, optional_items))
-    return sections
+        if any(item.has_options for item in items):
+            sections.append((title, items))
+        elif any(item.active_id is not None for item in items):
+            toggle_sections.append((title, items))
+        else:
+            sections.append(("", items))
+    return sections + toggle_sections
 
 
 def align_attr_label(label_widget: QtWidgets.QLabel) -> None:

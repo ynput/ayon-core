@@ -141,10 +141,14 @@ def test_no_settings_label_hidden_without_selection(qtbot, tmp_path):
         [UISeparatorDef("sep"), UILabelDef("Options"), UISeparatorDef("sep2")],
     ],
 )
-def test_optional_plugin_with_only_ui_defs_is_pooled(
-    qtbot, tmp_path, extra_defs
-):
-    active_def = BoolDef("active", label="Validate mesh", default=True)
+def test_optional_plugin_with_only_ui_defs(qtbot, tmp_path, extra_defs):
+    """Section of the plugin without options has no title."""
+    active_def = BoolDef(
+        "active",
+        label="Validate mesh",
+        default=True,
+        section="Optional plug-ins",
+    )
     publish_defs = [SimpleNamespace(
         plugin_name="ValidateMesh",
         section_label="Validate Mesh",
@@ -240,8 +244,17 @@ def test_publish_sections_from_definitions(qtbot, tmp_path):
 
     Options of several plugins with the same section are in one section.
     Toggle of the only plugin in a section is in the section title.
+    Sections with only toggles are after sections with options.
     """
     publish_defs = [
+        _plugin_info("ValidateC", "Validate C", [
+            BoolDef(
+                "active",
+                label="Validate C",
+                default=True,
+                section="Optional plug-ins",
+            ),
+        ], {"active": True}),
         _plugin_info("ExtractA", "Extract A", [
             BoolDef("active", label="Extract A", default=True),
             BoolDef("a_option", label="A option", default=False),
@@ -250,9 +263,6 @@ def test_publish_sections_from_definitions(qtbot, tmp_path):
         _plugin_info("SubmitB", "Farm", [
             BoolDef("b_farm", label="B on farm", default=False),
         ]),
-        _plugin_info("ValidateC", "Validate C", [
-            BoolDef("active", label="Validate C", default=True),
-        ], {"active": True}),
     ]
     widget = _make_widget(qtbot, tmp_path, [], publish_defs)
 
