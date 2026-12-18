@@ -11,6 +11,11 @@ from ayon_core.lib import (
     NestedCacheItem,
 )
 from ayon_core.pipeline import Anatomy
+from ayon_core.pipeline.workfile.task_usage import (
+    TaskUsageItem,
+    get_tasks_usage_items,
+    is_task_usage_enabled_in_project,
+)
 from ayon_core.tools.launcher.abstract import (
     WorkfileItem,
     AbstractLauncherBackend,
@@ -48,6 +53,37 @@ class WorkfilesModel:
 
     def reset(self) -> None:
         self._workfile_items.reset()
+
+    def get_tasks_in_use_sessions(
+        self,
+        project_name: str,
+        task_ids: list[str],
+    ) -> dict[str, list[TaskUsageItem]]:
+        """Sessions of running applications working on tasks.
+
+        Args:
+            project_name (str): Project name.
+            task_ids (list[str]): Task ids.
+
+        Returns:
+            dict[str, list[TaskUsageItem]]: Sessions by task id. Empty if
+                task in-use tracking is not used in the project.
+
+        """
+        try:
+            if not is_task_usage_enabled_in_project(
+                project_name,
+                project_settings=self._controller.get_project_settings(
+                    project_name
+                ),
+            ):
+                return {}
+            return get_tasks_usage_items(project_name, task_ids)
+        except Exception:
+            self._log.debug(
+                "Failed to receive task in-use sessions.", exc_info=True
+            )
+        return {}
 
     def get_workfile_items(
         self,

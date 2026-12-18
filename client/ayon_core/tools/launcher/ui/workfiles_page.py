@@ -21,6 +21,7 @@ from ayon_core.tools.utils.delegates import (
 from ayon_core.tools.utils.published_versions_popup import (
     PublishedVersionsPopup,
 )
+from ayon_core.tools.utils.task_in_use_indicator import TaskInUseIndicator
 from ayon_core.tools.launcher.abstract import AbstractLauncherFrontEnd
 from ayon_core.ui.components import (
     AYContainer,
@@ -133,6 +134,10 @@ class WorkfilesModel(QtGui.QStandardItemModel):
         self._folder_has_tasks = has_tasks
         if not self._selected_task_id:
             self.refresh()
+
+    def get_selected_context(self) -> tuple[Optional[str], Optional[str]]:
+        """Project name and task id of shown workfiles."""
+        return self._selected_project_name, self._selected_task_id
 
     def refresh(self, clear: bool = False) -> None:
         """Refresh workfiles of current selection.
@@ -563,6 +568,13 @@ class WorkfilesDelegate(TreeViewItemDelegate):
         self._published_icon = get_qt_icon(
             MaterialSymbolsIcon(name="chip_extraction")
         )
+        self._in_use_indicator: Optional[TaskInUseIndicator] = None
+
+    def set_in_use_indicator(
+        self, in_use_indicator: TaskInUseIndicator
+    ) -> None:
+        """Show which workfiles are in use next to the filename."""
+        self._in_use_indicator = in_use_indicator
 
     def initStyleOption(self, option, index):
         super().initStyleOption(option, index)
@@ -606,6 +618,15 @@ class WorkfilesDelegate(TreeViewItemDelegate):
         published_rect = self._get_published_icon_rect(option, index)
         if published_rect is not None:
             self._published_icon.paint(painter, published_rect)
+        if (
+            self._in_use_indicator is not None
+            and self._in_use_indicator.get_sessions(index)
+        ):
+            opt = QtWidgets.QStyleOptionViewItem(option)
+            self.initStyleOption(opt, index)
+            self._in_use_indicator.paint(
+                painter, opt, index, self._get_icons_width(opt, index)
+            )
 
     def helpEvent(self, event, view, option, index):
         published_rect = self._get_published_icon_rect(option, index)
@@ -640,6 +661,14 @@ class WorkfilesDelegate(TreeViewItemDelegate):
         return super().editorEvent(event, model, option, index)
 
     def _get_reserved_right_width(self, option, index) -> int:
+        width = self._get_icons_width(option, index)
+        if self._in_use_indicator is not None:
+            width += self._in_use_indicator.get_reserved_width(
+                option, index, width
+            )
+        return width
+
+    def _get_icons_width(self, option, index) -> int:
         width = 0
         if self._show_description_icon(index):
             width += DESCRIPTION_ICON_SIZE + 6  # padding
@@ -747,6 +776,11 @@ class WorkfilesPage(AYContainer):
             widget.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents)
             widget.setVisible(False)
 
+        in_use_indicator = TaskInUseIndicator(
+            workfiles_view, UPDATED_BY_ROLE, UPDATED_BY_LABEL_ROLE
+        )
+        workfiles_delegate.set_in_use_indicator(in_use_indicator)
+
         self.add_widget(workfiles_view, stretch=1)
 
         resize_timer = QtCore.QTimer()
@@ -761,8 +795,10 @@ class WorkfilesPage(AYContainer):
             self._on_custom_menu_request
         )
         resize_timer.timeout.connect(self._on_resize_timer)
+        workfiles_model.refreshed.connect(self._update_in_use_context)
 
         self._controller = controller
+        self._in_use_indicator = in_use_indicator
         self._workfiles_view = workfiles_view
         self._workfiles_delegate = workfiles_delegate
         self._workfiles_model = workfiles_model
@@ -840,6 +876,23 @@ class WorkfilesPage(AYContainer):
         view_header.resizeSection(0, col_0_width)
         view_header.resizeSection(1, col_1_width)
         view_header.resizeSection(2, col_2_width)
+
+    def _update_in_use_context(self) -> None:
+        """Request sessions of selected task.
+
+        The request has the lowest priority in the task queue, so it does
+        not delay workfiles that are being fetched.
+        """
+        project_name, task_id = self._workfiles_model.get_selected_context()
+        if not project_name or not task_id:
+            self._in_use_indicator.set_context(None)
+            return
+        self._in_use_indicator.set_context(
+            (project_name, task_id),
+            lambda: self._controller.get_tasks_in_use_sessions(
+                project_name, [task_id]
+            ).get(task_id, []),
+        )
 
     def _on_avatar_updated(self, _username: str) -> None:
         self._workfiles_view.viewport().update()

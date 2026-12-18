@@ -39,6 +39,9 @@ class _Controller:
     def get_user_items_by_name(self):
         return {}
 
+    def get_selected_task_id(self):
+        return None
+
     def get_workarea_file_items(self, folder_id, task_name):
         return [
             SimpleNamespace(

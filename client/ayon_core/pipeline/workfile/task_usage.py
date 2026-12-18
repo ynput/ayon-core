@@ -403,6 +403,32 @@ def get_task_usage_items(
     )
 
 
+def get_tasks_usage_items(
+    project_name: str,
+    task_ids: list[str],
+) -> dict[str, list[TaskUsageItem]]:
+    """Get active sessions working on multiple tasks in one request.
+
+    Args:
+        project_name (str): Project name.
+        task_ids (list[str]): Task ids.
+
+    Returns:
+        dict[str, list[TaskUsageItem]]: Active sessions by task id. Tasks
+            without sessions are not included.
+
+    """
+    if not task_ids:
+        return {}
+    data = _request(
+        "post", _get_endpoint(project_name, "query"), {"taskIds": task_ids}
+    )
+    return {
+        task_id: _parse_server_items({"sessions": sessions})
+        for task_id, sessions in data["tasks"].items()
+    }
+
+
 def get_other_users_task_usage_items(
     project_name: str,
     task_id: str,
