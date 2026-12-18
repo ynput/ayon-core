@@ -500,7 +500,7 @@
                 "default": {
                     "background-color": "--md-sys-color-surface-container-dark",
                     "color": "--md-sys-color-on-surface-dark",
-                    "placeholder-color": "--md-ref-palette-neutral-variant30",
+                    "placeholder-color": "--md-sys-color-outline-dark",
                     "selection-background-color": "--md-sys-color-secondary-container-dark",
                     "selection-color": "--md-sys-color-on-secondary-container-dark",
                     "border-color": "--md-sys-color-outline-variant-dark",
@@ -620,13 +620,13 @@
             "default-variant": "default",
             "variants": {
                 "default": {
-                    "background-color": "--md-sys-color-surface-container-low-dark",
-                    "slider-color": "--md-sys-color-surface-container-highest-dark",
-                    "slider-hover-color": "--md-sys-color-surface-container-highest-dark-hover",
-                    "slider-active-color": "--md-sys-color-surface-container-highest-dark-active",
+                    "background-color": "transparent",
+                    "slider-color": "--md-sys-color-surface-container-high-dark",
+                    "slider-hover-color": "--md-sys-color-surface-container-highest-dark",
+                    "slider-active-color": "--md-sys-color-surface-container-highest-dark-hover",
                     "slider-width": 8,
                     "width": 12,
-                    "border-radius": 3,
+                    "border-radius": 4,
                     "min-length": 32
                 }
             }
@@ -657,6 +657,9 @@
                 },
                 "low": {
                     "background-color": "--md-sys-color-surface-container-low-dark"
+                },
+                "low-raised": {
+                    "background-color": "--color-table-row-high"
                 },
                 "low-square": {
                     "background-color": "--md-sys-color-surface-container-low-dark",
@@ -981,7 +984,8 @@
                 },
                 "high": {
                     "background-color": "--md-sys-color-surface-container-dark"
-                }
+                },
+                "dark-header": {}
             }
         },
         "QStyledItemDelegate": {
@@ -1009,15 +1013,38 @@
                 }
             }
         },
+        "AYEmptyPlaceholder": {
+            "default-variant": "default",
+            "variants": {
+                "default": {
+                    "spacing": 12,
+                    "icon-size": 32,
+                    "icon-padding": 8,
+                    "icon-background-color": "--md-sys-color-secondary-container-dark",
+                    "icon-color": "--md-sys-color-on-secondary-container-dark",
+                    "font-size": 16,
+                    "color": "--md-sys-color-on-surface-dark"
+                },
+                "muted": {
+                    "spacing": 12,
+                    "icon-size": 32,
+                    "icon-padding": 8,
+                    "icon-background-color": "transparent",
+                    "icon-color": "--md-sys-color-outline-dark",
+                    "font-size": 16,
+                    "color": "--md-sys-color-outline-dark"
+                }
+            }
+        },
         "AYHeaderView": {
             "default-variant": "default",
             "variants": {
                 "default": {
-                    "background-color": "--md-sys-color-surface-container-lowest-dark",
-                    "color": "--md-sys-color-on-surface-variant-dark",
-                    "border-color": "--md-sys-color-surface-container-dark",
+                    "background-color": "--md-sys-color-surface-container-dark",
+                    "color": "--color-table-text",
+                    "border-color": "--md-sys-color-outline-variant-dark",
                     "border-width": 1,
-                    "height": 36,
+                    "height": 34,
                     "padding": [
                         4,
                         8
@@ -1025,6 +1052,10 @@
                     "sort-indicator-color": "--md-sys-color-on-surface-dark",
                     "sort-indicator-icon": "sort",
                     "sort-indicator-size": 18
+                },
+                "dark-header": {
+                    "background-color": "--md-sys-color-surface-container-lowest-dark",
+                    "color": "--md-sys-color-outline-dark"
                 }
             }
         },
@@ -1038,8 +1069,9 @@
             "default-variant": "default",
             "variants": {
                 "default": {
-                    "background-color": "--color-table-row",
+                    "background-color": "--md-sys-color-surface-container-low-dark",
                     "background-color-item": "--color-table-row",
+                    "background-color-group": "--color-table-row-high",
                     "color": "--color-table-text",
                     "border-radius": 0,
                     "border-width": 1,
@@ -1054,12 +1086,12 @@
                     "expand-icon-name": "keyboard_arrow_right",
                     "expanded-icon-name": "keyboard_arrow_down",
                     "expand-icon-size": 16,
-                    "header-background-color": "--md-sys-color-surface-container-lowest-dark",
-                    "header-color": "--md-sys-color-on-surface-variant-dark",
+                    "header-background-color": "--md-sys-color-surface-container-dark",
+                    "header-color": "--color-table-text",
                     "group-metrics-color": "--md-sys-color-outline-dark",
-                    "header-border-color": "--md-sys-color-surface-container-dark",
+                    "header-border-color": "--md-sys-color-outline-variant-dark",
                     "header-border-width": 1,
-                    "header-height": 36,
+                    "header-height": 34,
                     "header-padding": [
                         4,
                         8
@@ -1085,7 +1117,9 @@
                     }
                 },
                 "low": {
-                    "background-color": "--md-sys-color-surface-container-low-dark"
+                    "background-color": "--md-sys-color-surface-container-low-dark",
+                    "background-color-item": "--md-sys-color-surface-container-low-dark",
+                    "background-color-group": "--md-sys-color-surface-container-low-dark"
                 },
                 "high": {
                     "background-color": "--md-sys-color-surface-container-dark"
@@ -1256,7 +1290,7 @@
         "--md-sys-color-on-error-dark": "#690005",
         "--md-sys-color-error-container-dark": "#93000a",
         "--md-sys-color-on-error-container-dark": "#ffdad6",
-        "--md-sys-color-outline-dark": "#8b9198",
+        "--md-sys-color-outline-dark": "#9aa0a7",
         "--md-sys-color-background-dark": "#252a31",
         "--md-sys-color-on-background-dark": "#f2f2f3",
         "--md-sys-color-surface-dark": "#252b32",
@@ -1389,8 +1423,9 @@
         "--md-ref-palette-neutral-variant98": "#f6faff",
         "--md-ref-palette-neutral-variant99": "#fcfcff",
         "--md-ref-palette-neutral-variant100": "#ffffff",
-        "--color-table-row": "#1d2026",
-        "--color-table-row-hover": "#22252b",
+        "--color-table-row": "#191c22",
+        "--color-table-row-high": "#20242b",
+        "--color-table-row-hover": "#272d35",
         "--color-table-row-selected": "#394956",
         "--color-table-row-selected-hover": "#3d5262",
         "--color-table-text": "#dedede",
@@ -1401,7 +1436,7 @@
         "qt-active-link": "text-color-link",
         "qt-active-button": "--md-sys-color-surface-container-highest-dark",
         "qt-active-button-text": "--md-sys-color-on-surface-dark",
-        "qt-active-placeholder-text": "--md-ref-palette-neutral-variant50",
+        "qt-active-placeholder-text": "--md-sys-color-outline-dark",
         "qt-active-highlight": "--md-sys-color-primary-dark",
         "qt-active-highlight-text": "--md-sys-color-on-surface-dark",
         "qt-active-light": "--md-sys-color-surface-container-highest-dark",

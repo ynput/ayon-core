@@ -42,7 +42,7 @@ class ValidateResources(pyblish.api.InstancePlugin):
 
         resources = instance.data.get("resources", [])
         if not resources:
-            self.log.debug("No resources to validate..")
+            self.log.debug("No resources to validate.")
             return
 
         # Validate the `resources` data structure is valid
@@ -101,7 +101,7 @@ class ValidateResources(pyblish.api.InstancePlugin):
 
             #### Filenames must be unique
 
-            In most cases this will invalidate  due to using the same filenames
+            In most cases this will invalidate due to using the same filenames
             from different folders, and as such the file to be transferred is
             unique but has the same filename. Either rename the source files or
             make sure to use the same source file if they are intended to

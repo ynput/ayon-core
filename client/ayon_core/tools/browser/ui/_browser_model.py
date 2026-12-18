@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Callable
+
 from ayon_core.ui.components.table_model import PaginatedTableModel
 from ayon_core.ui.components.table_view import AYTableView
 from qtpy import QtCore
@@ -30,12 +32,22 @@ class VisibilityAwarePaginatedTableModel(PaginatedTableModel):
 
     Call :meth:`set_view` after construction to attach the view whose
     viewport is used for visibility checks.
+
+    Args:
+        prepare_fetch: Called on the main thread before a page fetch is
+            queued, to read data that the worker thread must not read.
     """
 
     _OFF_SCREEN_PRIORITY: int = 20
 
-    def __init__(self, *args, **kwargs) -> None:
+    def __init__(
+        self,
+        *args,
+        prepare_fetch: Callable[[], None] | None = None,
+        **kwargs,
+    ) -> None:
         self._view: AYTableView | None = None
+        self._prepare_fetch = prepare_fetch
         self._fetch_enabled = False
         self._priority_cache: dict[tuple[int, int], int] = {}
         self._priority_cache_clear_scheduled: bool = False
@@ -163,6 +175,8 @@ class VisibilityAwarePaginatedTableModel(PaginatedTableModel):
         """Skip pagination while the Browser has no slicer selection."""
         if not self._fetch_enabled:
             return
+        if self._prepare_fetch is not None:
+            self._prepare_fetch()
         super()._fetch_next_page(node)  # type: ignore[arg-type]
 
     def _clear_priority_cache(self) -> None:

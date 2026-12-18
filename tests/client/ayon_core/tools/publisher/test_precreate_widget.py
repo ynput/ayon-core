@@ -76,3 +76,35 @@ def test_pre_create_attrs_changed_other_creator_only_clears_cache(qtbot):
     # Switching back must query fresh definitions for the changed creator
     widget.set_creator_item(SimpleNamespace(identifier="creator.b"))
     assert controller.requested == ["creator.b"]
+
+
+def _content_right_edge(widget):
+    attributes_widget = widget._attributes_widget
+    return attributes_widget.mapTo(
+        widget, attributes_widget.rect().topRight()
+    ).x() + 1
+
+
+def test_inputs_use_full_width_without_scrollbar(qtbot):
+    """Inputs align with inputs above, scrollbar only takes its width."""
+    controller = FakeController()
+    controller.attr_defs_by_identifier = {
+        "few": [BoolDef("first", default=True)],
+        "many": [BoolDef(f"attr{idx}", default=True) for idx in range(40)],
+    }
+    widget = PreCreateWidget(controller, None)
+    qtbot.addWidget(widget)
+    widget.resize(300, 200)
+    widget.show()
+    scroll_bar = widget._scroll_area.verticalScrollBar()
+
+    widget.set_creator_item(SimpleNamespace(identifier="few"))
+    qtbot.waitUntil(lambda: not scroll_bar.isVisible())
+    assert _content_right_edge(widget) == widget.width()
+
+    widget.set_creator_item(SimpleNamespace(identifier="many"))
+    qtbot.waitUntil(scroll_bar.isVisible)
+    qtbot.waitUntil(
+        lambda: _content_right_edge(widget)
+        == widget.width() - scroll_bar.width()
+    )
