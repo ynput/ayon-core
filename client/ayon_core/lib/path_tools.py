@@ -1,7 +1,10 @@
+from __future__ import annotations
+
 import os
 import re
 import platform
 import subprocess
+from typing import Iterable
 
 import clique
 
@@ -10,12 +13,13 @@ from .log import Logger
 log = Logger.get_logger(__name__)
 
 
-def format_file_size(file_size, suffix=None):
+def format_file_size(file_size: float, suffix: str | None = None) -> str:
     """Returns formatted string with size in appropriate unit.
 
     Args:
-        file_size (int): Size of file in bytes.
-        suffix (str): Suffix for formatted size. Default is 'B' (as bytes).
+        file_size (float): Size of file in bytes.
+        suffix (str | None): Suffix for formatted size. Default is 'B'
+            (as bytes).
 
     Returns:
         str: Formatted size using proper unit and passed suffix (e.g. 7 MiB).
@@ -31,7 +35,7 @@ def format_file_size(file_size, suffix=None):
     return "%.1f%s%s" % (file_size, "Yi", suffix)
 
 
-def open_in_file_browser(path):
+def open_in_file_browser(path: str) -> None:
     """Open path in file browser of the OS.
 
     A directory is opened in the file browser. A file is selected in the
@@ -70,7 +74,7 @@ def open_in_file_browser(path):
         raise RuntimeError(f"Unknown platform {platform.system()}")
 
 
-def create_hard_link(src_path, dst_path):
+def create_hard_link(src_path: str, dst_path: str) -> None:
     """Create hardlink of file.
 
     Args:
@@ -82,7 +86,7 @@ def create_hard_link(src_path, dst_path):
     os.link(src_path, dst_path)
 
 
-def collect_frames(files):
+def collect_frames(files: Iterable[str]) -> dict[str, str | None]:
     """Returns dict of source path and its frame, if from sequence
 
     Uses clique as most precise solution, used when anatomy template that
@@ -92,10 +96,11 @@ def collect_frames(files):
     allowed.
 
     Args:
-        files(list) or (set with single value): list of source paths
+        files (Iterable[str]): list of source paths (or set with single
+            value)
 
     Returns:
-        dict: {'/folder/product_v001.0001.png': '0001', ....}
+        dict[str, str | None]: {'/folder/product_v001.0001.png': '0001', ....}
     """
 
     # clique.PATTERNS["frames"] supports only `.1001.exr` not `_1001.exr` so
@@ -105,7 +110,7 @@ def collect_frames(files):
     collections, remainder = clique.assemble(
         files, minimum_items=1, patterns=patterns)
 
-    sources_and_frames = {}
+    sources_and_frames: dict[str, str | None] = {}
     if collections:
         for collection in collections:
             src_head = collection.head
@@ -122,12 +127,12 @@ def collect_frames(files):
     return sources_and_frames
 
 
-def _rreplace(s, a, b, n=1):
+def _rreplace(s: str, a: str, b: str, n: int = 1) -> str:
     """Replace a with b in string s from right side n times."""
     return b.join(s.rsplit(a, n))
 
 
-def version_up(filepath):
+def version_up(filepath: str) -> str:
     """Version up filepath to a new non-existing version.
 
     Parses for a version identifier like `_v001` or `.v001`
@@ -137,7 +142,7 @@ def version_up(filepath):
         filepath (str): full url
 
     Returns:
-        (str): filepath with increased version number
+        str: filepath with increased version number
 
     """
     dirname = os.path.dirname(filepath)
@@ -187,14 +192,14 @@ def version_up(filepath):
     return new_filename
 
 
-def get_version_from_path(file):
+def get_version_from_path(file: str) -> str | None:
     """Find version number in file path string.
 
     Args:
         file (str): file path
 
     Returns:
-        str: version number in string ('001')
+        str | None: version number in string ('001')
     """
 
     pattern = re.compile(r"[\._]v([0-9]+)", re.IGNORECASE)
@@ -206,17 +211,20 @@ def get_version_from_path(file):
             "`{}` missing version string."
             "Example `v004`".format(file)
         )
+        return None
 
 
-def get_last_version_from_path(path_dir, filter):
+def get_last_version_from_path(
+    path_dir: str, filter: list[str]
+) -> str | None:
     """Find last version of given directory content.
 
     Args:
         path_dir (str): directory path
-        filter (list): list of strings used as file name filter
+        filter (list[str]): list of strings used as file name filter
 
     Returns:
-        str: file name with last version
+        str | None: file name with last version
 
     Example:
         last_version_file = get_last_version_from_path(

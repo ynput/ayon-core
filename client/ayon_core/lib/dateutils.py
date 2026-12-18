@@ -1,16 +1,21 @@
 # -*- coding: utf-8 -*-
 """Get configuration data."""
+from __future__ import annotations
+
 import datetime
 
 
-def get_datetime_data(datetime_obj=None):
+def get_datetime_data(
+    datetime_obj: datetime.datetime | None = None
+) -> dict[str, str]:
     """Returns current datetime data as dictionary.
 
     Args:
-        datetime_obj (datetime): Specific datetime object
+        datetime_obj (datetime.datetime | None): Specific datetime object.
+            Current time is used if not passed.
 
     Returns:
-        dict: prepared date & time data
+        dict[str, str]: prepared date & time data
 
     Available keys:
         "d" - <Day of month number> in shortest possible way.
@@ -76,12 +81,12 @@ def get_datetime_data(datetime_obj=None):
     }
 
 
-def get_timestamp(datetime_obj=None):
+def get_timestamp(datetime_obj: datetime.datetime | None = None) -> str:
     """Get standardized timestamp from datetime object.
 
     Args:
-        datetime_obj (datetime.datetime): Object of datetime. Current time
-            is used if not passed.
+        datetime_obj (datetime.datetime | None): Object of datetime.
+            Current time is used if not passed.
     """
 
     if datetime_obj is None:
@@ -91,5 +96,5 @@ def get_timestamp(datetime_obj=None):
     )
 
 
-def get_formatted_current_time():
+def get_formatted_current_time() -> str:
     return get_timestamp()

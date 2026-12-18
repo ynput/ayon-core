@@ -1,9 +1,16 @@
+from __future__ import annotations
+
 import os
+import typing
+from typing import Any, Iterable
 
 import semver
 import ayon_api
 
 from .local_settings import get_local_site_id
+
+if typing.TYPE_CHECKING:
+    from ayon_api.server_api import ServerAPI
 
 
 class _Cache:
@@ -11,23 +18,23 @@ class _Cache:
 
 
 def _new_get_last_versions(
-    self,
-    project_name,
-    product_ids,
-    active=True,
-    fields=None,
-    own_attributes=False
-):
+    self: ServerAPI,
+    project_name: str,
+    product_ids: Iterable[str],
+    active: bool | None = True,
+    fields: Iterable[str] | None = None,
+    own_attributes: bool = False,
+) -> dict[str, dict[str, Any]]:
     """Query last version entities by product ids.
 
     Args:
         project_name (str): Project where to look for representation.
         product_ids (Iterable[str]): Product ids.
-        active (Optional[bool]): Receive active/inactive entities.
+        active (bool | None): Receive active/inactive entities.
             Both are returned when 'None' is passed.
-        fields (Optional[Iterable[str]]): fields to be queried
+        fields (Iterable[str] | None): fields to be queried
             for representations.
-        own_attributes (Optional[bool]): Attribute values that are
+        own_attributes (bool): Attribute values that are
             not explicitly set on entity will have 'None' value.
 
     Returns:
@@ -54,27 +61,27 @@ def _new_get_last_versions(
 
 
 def _new_get_last_version_by_product_id(
-    self,
-    project_name,
-    product_id,
-    active=True,
-    fields=None,
-    own_attributes=False
-):
+    self: ServerAPI,
+    project_name: str,
+    product_id: str,
+    active: bool | None = True,
+    fields: Iterable[str] | None = None,
+    own_attributes: bool = False,
+) -> dict[str, Any] | None:
     """Query last version entity by product id.
 
     Args:
         project_name (str): Project where to look for representation.
         product_id (str): Product id.
-        active (Optional[bool]): Receive active/inactive entities.
+        active (bool | None): Receive active/inactive entities.
             Both are returned when 'None' is passed.
-        fields (Optional[Iterable[str]]): fields to be queried
+        fields (Iterable[str] | None): fields to be queried
             for representations.
-        own_attributes (Optional[bool]): Attribute values that are
+        own_attributes (bool): Attribute values that are
             not explicitly set on entity will have 'None' value.
 
     Returns:
-        Union[dict[str, Any], None]: Queried version entity or None.
+        dict[str, Any] | None: Queried version entity or None.
 
     """
     versions = self.get_versions(
@@ -92,29 +99,29 @@ def _new_get_last_version_by_product_id(
 
 
 def _new_get_last_version_by_product_name(
-    self,
-    project_name,
-    product_name,
-    folder_id,
-    active=True,
-    fields=None,
-    own_attributes=False
-):
+    self: ServerAPI,
+    project_name: str,
+    product_name: str,
+    folder_id: str,
+    active: bool | None = True,
+    fields: Iterable[str] | None = None,
+    own_attributes: bool = False,
+) -> dict[str, Any] | None:
     """Query last version entity by product name and folder id.
 
     Args:
         project_name (str): Project where to look for representation.
         product_name (str): Product name.
         folder_id (str): Folder id.
-        active (Optional[bool]): Receive active/inactive entities.
+        active (bool | None): Receive active/inactive entities.
             Both are returned when 'None' is passed.
-        fields (Optional[Iterable[str]]): fields to be queried
+        fields (Iterable[str] | None): fields to be queried
             for representations.
-        own_attributes (Optional[bool]): Attribute values that are
+        own_attributes (bool): Attribute values that are
             not explicitly set on entity will have 'None' value.
 
     Returns:
-        Union[dict[str, Any], None]: Queried version entity or None.
+        dict[str, Any] | None: Queried version entity or None.
 
     """
     if not folder_id:
@@ -134,7 +141,7 @@ def _new_get_last_version_by_product_name(
     )
 
 
-def initialize_ayon_connection(force=False):
+def initialize_ayon_connection(force: bool = False) -> None:
     """Initialize global AYON api connection.
 
     Create global connection in ayon_api module and set site id
@@ -142,7 +149,7 @@ def initialize_ayon_connection(force=False):
     Is silently skipped if already happened.
 
     Args:
-        force (Optional[bool]): Force reinitialize connection.
+        force (bool): Force reinitialize connection.
             Defaults to False.
 
     """
@@ -173,17 +180,23 @@ def initialize_ayon_connection(force=False):
         con = ayon_api.get_server_api_connection()
         # Monkey patching to fix 'get_last_version_by_product_name'
         if fix_before_1_0_2:
-            def _lvs_wrapper(*args, **kwargs):
+            def _lvs_wrapper(
+                *args: Any, **kwargs: Any
+            ) -> dict[str, dict[str, Any]]:
                 return _new_get_last_versions(
                     con, *args, **kwargs
                 )
 
-            def _lv_by_pi_wrapper(*args, **kwargs):
+            def _lv_by_pi_wrapper(
+                *args: Any, **kwargs: Any
+            ) -> dict[str, Any] | None:
                 return _new_get_last_version_by_product_id(
                     con, *args, **kwargs
                 )
 
-            def _lv_by_pn_wrapper(*args, **kwargs):
+            def _lv_by_pn_wrapper(
+                *args: Any, **kwargs: Any
+            ) -> dict[str, Any] | None:
                 return _new_get_last_version_by_product_name(
                     con, *args, **kwargs
                 )

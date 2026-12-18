@@ -1,27 +1,37 @@
 """Events holding data about specific event."""
+from __future__ import annotations
+
 import os
 import re
 import copy
 import inspect
 import collections
 import weakref
+import logging
+import typing
+from typing import Any, Callable
 from uuid import uuid4
 
 from .python_module_tools import is_func_signature_supported
 from .log import Logger
+
+if typing.TYPE_CHECKING:
+    from typing_extensions import Self
 
 
 class MissingEventSystem(Exception):
     pass
 
 
-def _get_func_ref(func):
+def _get_func_ref(
+    func: Callable[..., Any],
+) -> weakref.ref[Callable[..., Any]]:
     if inspect.ismethod(func):
         return weakref.WeakMethod(func)
     return weakref.ref(func)
 
 
-def _get_func_info(func):
+def _get_func_info(func: Callable[..., Any] | None) -> tuple[str, str]:
     path = "<unknown path>"
     if func is None:
         return "<unknown>", path
@@ -69,12 +79,14 @@ class weakref_partial:
         **kwargs: Keyword arguments passed to the wrapped function.
     """
 
-    def __init__(self, func, *args, **kwargs):
+    def __init__(
+        self, func: Callable[..., Any], *args: Any, **kwargs: Any
+    ) -> None:
         self._func_ref = _get_func_ref(func)
         self._args = args
         self._kwargs = kwargs
 
-    def __call__(self, *args, **kwargs):
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
         func = self._func_ref()
         if func is None:
             return
@@ -84,17 +96,17 @@ class weakref_partial:
         new_kwargs.update(kwargs)
         return func(*new_args, **new_kwargs)
 
-    def get_func(self):
+    def get_func(self) -> Callable[..., Any] | None:
         """Get wrapped function.
 
         Returns:
-            Union[Callable, None]: Wrapped function or None if it was
+            Callable | None: Wrapped function or None if it was
                 destroyed.
         """
 
         return self._func_ref()
 
-    def is_valid(self):
+    def is_valid(self) -> bool:
         """Check if wrapped function is still valid.
 
         Returns:
@@ -103,7 +115,7 @@ class weakref_partial:
 
         return self._func_ref() is not None
 
-    def validate_signature(self, *args, **kwargs):
+    def validate_signature(self, *args: Any, **kwargs: Any) -> bool:
         """Validate if passed arguments are supported by wrapped function.
 
         Returns:
@@ -152,14 +164,16 @@ class EventCallback:
     Args:
         topic (str): Topic which will be listened.
         func (Callable): Callback to a topic.
-        order (Union[int, None]): Order of callback. Lower number means higher
+        order (int): Order of callback. Lower number means higher
             priority.
 
     Raises:
         TypeError: When passed function is not a callable object.
     """
 
-    def __init__(self, topic, func, order):
+    def __init__(
+        self, topic: str, func: Callable[..., Any], order: int
+    ) -> None:
         if not callable(func):
             raise TypeError((
                 "Registered callback is not callable. \"{}\""
@@ -167,7 +181,7 @@ class EventCallback:
 
         self._validate_order(order)
 
-        self._log = None
+        self._log: logging.Logger | None = None
         self._topic = topic
         self._order = order
         self._enabled = True
@@ -187,6 +201,8 @@ class EventCallback:
         self._topic_regex = topic_regex
 
         # Callback function prep
+        partial_func: weakref_partial | None
+        func_ref: weakref.ref[Callable[..., Any]] | None
         if isinstance(func, weakref_partial):
             partial_func = func
             (name, path) = _get_func_info(func.get_func())
@@ -215,19 +231,19 @@ class EventCallback:
         self._name = name
         self._path = path
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "< {} - {} > {}".format(
             self.__class__.__name__, self._name, self._path
         )
 
     @property
-    def log(self):
+    def log(self) -> logging.Logger:
         if self._log is None:
             self._log = Logger.get_logger(self.__class__.__name__)
         return self._log
 
     @property
-    def is_ref_valid(self):
+    def is_ref_valid(self) -> bool:
         """
 
         Returns:
@@ -237,7 +253,7 @@ class EventCallback:
         self._validate_ref()
         return self._ref_is_valid
 
-    def validate_ref(self):
+    def validate_ref(self) -> None:
         """Validate if reference to callback is valid.
 
         Deprecated:
@@ -248,7 +264,7 @@ class EventCallback:
         _ = self.is_ref_valid
 
     @property
-    def enabled(self):
+    def enabled(self) -> bool:
         """Is callback enabled.
 
         Returns:
@@ -257,7 +273,7 @@ class EventCallback:
 
         return self._enabled
 
-    def set_enabled(self, enabled):
+    def set_enabled(self, enabled: bool) -> None:
         """Change if callback is enabled.
 
         Args:
@@ -266,27 +282,27 @@ class EventCallback:
 
         self._enabled = enabled
 
-    def deregister(self):
+    def deregister(self) -> None:
         """Calling this function will cause that callback will be removed."""
 
         self._ref_is_valid = False
         self._partial_func = None
         self._func_ref = None
 
-    def get_order(self):
+    def get_order(self) -> int:
         """Get callback order.
 
         Returns:
-            Union[int, None]: Callback order.
+            int: Callback order.
         """
 
         return self._order
 
-    def set_order(self, order):
+    def set_order(self, order: int) -> None:
         """Change callback order.
 
         Args:
-            order (Union[int, None]): Order of callback. Lower number means
+            order (int): Order of callback. Lower number means
                 higher priority.
         """
 
@@ -295,23 +311,24 @@ class EventCallback:
 
     order = property(get_order, set_order)
 
-    def topic_matches(self, topic):
+    def topic_matches(self, topic: str) -> re.Match[str] | None:
         """Check if event topic matches callback's topic.
 
         Args:
             topic (str): Topic name.
 
         Returns:
-            bool: Topic matches callback's topic.
+            re.Match[str] | None: Match object if topic matches callback's
+                topic, 'None' otherwise.
         """
 
         return self._topic_regex.match(topic)
 
-    def process_event(self, event):
+    def process_event(self, event: Event) -> None:
         """Process event.
 
         Args:
-            event(Event): Event that was triggered.
+            event (Event): Event that was triggered.
         """
 
         # Skip if callback is not enabled
@@ -345,7 +362,7 @@ class EventCallback:
                 exc_info=True
             )
 
-    def _validate_order(self, order):
+    def _validate_order(self, order: Any) -> None:
         if isinstance(order, int):
             return
 
@@ -353,7 +370,7 @@ class EventCallback:
             "Expected type 'int' got '{}'.".format(str(type(order)))
         )
 
-    def _get_callback(self):
+    def _get_callback(self) -> Callable[..., Any] | None:
         if self._partial_func is not None:
             return self._partial_func
 
@@ -361,7 +378,7 @@ class EventCallback:
             return self._func_ref()
         return None
 
-    def _validate_ref(self):
+    def _validate_ref(self) -> None:
         if self._ref_is_valid is False:
             return
 
@@ -388,15 +405,21 @@ class Event:
 
     Arg:
         topic (str): Identifier of event.
-        data (Any): Data specific for event. Dictionary is recommended.
-        source (str): Identifier of source.
-        event_system (EventSystem): Event system in which can be event
+        data (dict[str, Any] | None): Data specific for event.
+        source (str | None): Identifier of source.
+        event_system (EventSystem | None): Event system in which can be event
             triggered.
     """
 
-    _data = {}
+    _data: dict[str, Any] = {}
 
-    def __init__(self, topic, data=None, source=None, event_system=None):
+    def __init__(
+        self,
+        topic: str,
+        data: dict[str, Any] | None = None,
+        source: str | None = None,
+        event_system: EventSystem | None = None,
+    ) -> None:
         self._id = str(uuid4())
         self._topic = topic
         if data is None:
@@ -405,32 +428,32 @@ class Event:
         self._source = source
         self._event_system = event_system
 
-    def __getitem__(self, key):
+    def __getitem__(self, key: str) -> Any:
         return self._data[key]
 
-    def get(self, key, *args, **kwargs):
+    def get(self, key: str, *args: Any, **kwargs: Any) -> Any:
         return self._data.get(key, *args, **kwargs)
 
     @property
-    def id(self):
+    def id(self) -> str:
         return self._id
 
     @property
-    def source(self):
+    def source(self) -> str | None:
         """Event's source used for triggering callbacks.
 
         Returns:
-            Union[str, None]: Source string or None. Source is optional.
+            str | None: Source string or None. Source is optional.
         """
 
         return self._source
 
     @property
-    def data(self):
+    def data(self) -> dict[str, Any]:
         return self._data
 
     @property
-    def topic(self):
+    def topic(self) -> str:
         """Event's topic used for triggering callbacks.
 
         Returns:
@@ -439,7 +462,7 @@ class Event:
 
         return self._topic
 
-    def emit(self):
+    def emit(self) -> None:
         """Emit event and trigger callbacks."""
         if self._event_system is None:
             raise MissingEventSystem(
@@ -449,11 +472,11 @@ class Event:
             )
         self._event_system.emit_event(self)
 
-    def to_data(self):
+    def to_data(self) -> dict[str, Any]:
         """Convert Event object to data.
 
         Returns:
-            Dict[str, Any]: Event data.
+            dict[str, Any]: Event data.
         """
 
         return {
@@ -464,13 +487,18 @@ class Event:
         }
 
     @classmethod
-    def from_data(cls, event_data, event_system=None):
+    def from_data(
+        cls,
+        event_data: dict[str, Any],
+        event_system: EventSystem | None = None,
+    ) -> Self:
         """Create event from data.
 
         Args:
-            event_data (Dict[str, Any]): Event data with defined keys. Can be
+            event_data (dict[str, Any]): Event data with defined keys. Can be
                 created using 'to_data' method.
-            event_system (EventSystem): System to which the event belongs.
+            event_system (EventSystem | None): System to which the event
+                belongs.
 
         Returns:
             Event: Event with attributes from passed data.
@@ -500,17 +528,22 @@ class EventSystem:
 
     default_order = 100
 
-    def __init__(self):
-        self._registered_callbacks = []
+    def __init__(self) -> None:
+        self._registered_callbacks: list[EventCallback] = []
 
-    def add_callback(self, topic, callback, order=None):
+    def add_callback(
+        self,
+        topic: str,
+        callback: Callable[..., Any],
+        order: int | None = None,
+    ) -> EventCallback:
         """Register callback in event system.
 
         Args:
             topic (str): Topic for EventCallback.
-            callback (Union[Callable, weakref_partial]): Function or method
+            callback (Callable | weakref_partial): Function or method
                 that will be called when topic is triggered.
-            order (Optional[int]): Order of callback. Lower number means
+            order (int | None): Order of callback. Lower number means
                 higher priority.
 
         Returns:
@@ -521,17 +554,19 @@ class EventSystem:
         if order is None:
             order = self.default_order
 
-        callback = EventCallback(topic, callback, order)
-        self._registered_callbacks.append(callback)
-        return callback
+        event_callback = EventCallback(topic, callback, order)
+        self._registered_callbacks.append(event_callback)
+        return event_callback
 
-    def create_event(self, topic, data, source):
+    def create_event(
+        self, topic: str, data: dict[str, Any] | None, source: str | None
+    ) -> Event:
         """Create new event which is bound to event system.
 
         Args:
             topic (str): Event topic.
-            data (dict): Data related to event.
-            source (str): Source of event.
+            data (dict[str, Any] | None): Data related to event.
+            source (str | None): Source of event.
 
         Returns:
             Event: Object of event.
@@ -539,15 +574,17 @@ class EventSystem:
 
         return Event(topic, data, source, self)
 
-    def emit(self, topic, data, source):
+    def emit(
+        self, topic: str, data: dict[str, Any] | None, source: str | None
+    ) -> Event:
         """Create event based on passed data and emit it.
 
         This is easiest way how to trigger event in an event system.
 
         Args:
             topic (str): Event topic.
-            data (dict): Data related to event.
-            source (str): Source of event.
+            data (dict[str, Any] | None): Data related to event.
+            source (str | None): Source of event.
 
         Returns:
             Event: Created and emitted event.
@@ -557,7 +594,7 @@ class EventSystem:
         event.emit()
         return event
 
-    def emit_event(self, event):
+    def emit_event(self, event: Event) -> None:
         """Emit event object.
 
         Args:
@@ -566,11 +603,11 @@ class EventSystem:
 
         self._process_event(event)
 
-    def clear_callbacks(self):
+    def clear_callbacks(self) -> None:
         """Clear all registered callbacks."""
         self._registered_callbacks = []
 
-    def _process_event(self, event):
+    def _process_event(self, event: Event) -> None:
         """Process event topic and trigger callbacks.
 
         Args:
@@ -603,21 +640,21 @@ class QueuedEventSystem(EventSystem):
             now could cause problems in existing code.
 
     Args:
-        auto_execute (Optional[bool]): If 'True', events are processed
+        auto_execute (bool): If 'True', events are processed
             automatically. Custom loop calling 'process_next_event'
             must be implemented when set to 'False'.
     """
 
-    def __init__(self, auto_execute=True):
+    def __init__(self, auto_execute: bool = True) -> None:
         super(QueuedEventSystem, self).__init__()
-        self._event_queue = collections.deque()
-        self._current_event = None
+        self._event_queue: collections.deque[Event] = collections.deque()
+        self._current_event: Event | None = None
         self._auto_execute = auto_execute
 
-    def __len__(self):
+    def __len__(self) -> int:
         return self.count()
 
-    def count(self):
+    def count(self) -> int:
         """Get number of events in queue.
 
         Returns:
@@ -626,14 +663,14 @@ class QueuedEventSystem(EventSystem):
 
         return len(self._event_queue)
 
-    def process_next_event(self):
+    def process_next_event(self) -> Event | None:
         """Process next event in queue.
 
         Should be used only if 'auto_execute' is set to 'False'. Only single
             event is processed.
 
         Returns:
-            Union[Event, None]: Processed event.
+            Event | None: Processed event.
         """
 
         if self._current_event is not None:
@@ -647,7 +684,7 @@ class QueuedEventSystem(EventSystem):
         self._current_event = None
         return event
 
-    def emit_event(self, event):
+    def emit_event(self, event: Event) -> None:
         """Emit event object.
 
         Args:
@@ -673,33 +710,39 @@ class GlobalEventSystem:
     related to DCC changes or changes of context in the host implementation.
     """
 
-    _global_event_system = None
+    _global_event_system: EventSystem | None = None
 
     @classmethod
-    def get_global_event_system(cls):
+    def get_global_event_system(cls) -> EventSystem:
         if cls._global_event_system is None:
             cls._global_event_system = EventSystem()
         return cls._global_event_system
 
     @classmethod
-    def add_callback(cls, topic, callback):
+    def add_callback(
+        cls, topic: str, callback: Callable[..., Any]
+    ) -> EventCallback:
         event_system = cls.get_global_event_system()
         return event_system.add_callback(topic, callback)
 
     @classmethod
-    def emit(cls, topic, data, source):
+    def emit(
+        cls, topic: str, data: dict[str, Any] | None, source: str | None
+    ) -> Event:
         event_system = cls.get_global_event_system()
         return event_system.emit(topic, data, source)
 
 
-def register_event_callback(topic, callback):
+def register_event_callback(
+    topic: str, callback: Callable[..., Any]
+) -> EventCallback:
     """Add callback that will be executed on specific topic.
 
     Args:
-        topic(str): Topic on which will callback be triggered.
-        callback(function): Callback that will be triggered when a topic
-            is triggered. Callback should expect none or 1 argument where
-            `Event` object is passed.
+        topic (str): Topic on which will callback be triggered.
+        callback (Callable[..., Any]): Callback that will be triggered
+            when a topic is triggered. Callback should expect none or
+            1 argument where `Event` object is passed.
 
     Returns:
         EventCallback: Object wrapping the callback. It can be used to
@@ -710,13 +753,17 @@ def register_event_callback(topic, callback):
     return GlobalEventSystem.add_callback(topic, callback)
 
 
-def emit_event(topic, data=None, source=None):
+def emit_event(
+    topic: str,
+    data: dict[str, Any] | None = None,
+    source: str | None = None,
+) -> Event:
     """Emit event with topic and data.
 
     Arg:
-        topic(str): Event's topic.
-        data(dict): Event's additional data. Optional.
-        source(str): Who emitted the topic. Optional.
+        topic (str): Event's topic.
+        data (dict[str, Any] | None): Event's additional data. Optional.
+        source (str | None): Who emitted the topic. Optional.
 
     Returns:
         Event: Object of event that was emitted.

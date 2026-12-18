@@ -206,7 +206,7 @@ class FileTransaction:
                     f"Failed to remove backup file: {backup}",
                     exc_info=True)
 
-    def rollback(self) -> Exception | None:
+    def rollback(self) -> None:
         errors = 0
         last_exc = None
         # Rollback any transferred files
@@ -270,7 +270,7 @@ def wait_for_future_errors(
     executor: ThreadPoolExecutor,
     futures: list[Future],
     logger: logging.Logger | None = None
-) -> Exception | None:
+) -> None:
     """For the ThreadPoolExecutor shutdown and cancel futures as soon one of
     the workers raises an error as they complete.
 

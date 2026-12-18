@@ -2,25 +2,25 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import time
-from typing import Callable
+from typing import Any, Callable, Hashable
 
 
-def _default_factory_func():
+def _default_factory_func() -> None:
     return None
 
 
 @dataclass
 class InitInfo:
-    default_factory: Callable = _default_factory_func
+    default_factory: Callable[[], Any] = _default_factory_func
     lifetime: int = 120
 
     @classmethod
     def new(
         cls,
-        default_factory: Callable | None = None,
+        default_factory: Callable[[], Any] | None = None,
         lifetime: int | None = None
     ) -> InitInfo:
-        kwargs = {}
+        kwargs: dict[str, Any] = {}
         if default_factory is not None:
             kwargs["default_factory"] = default_factory
         if lifetime is not None:
@@ -35,19 +35,23 @@ class CacheItem:
         and on reset.
 
     Args:
-        default_factory (Optional[callable]): Function that returns default
-            value used on init and on reset.
-        lifetime (Optional[int]): Lifetime of the cache data in seconds.
+        default_factory (Callable[[], Any] | None): Function that returns
+            default value used on init and on reset.
+        lifetime (int | None): Lifetime of the cache data in seconds.
             Default lifetime is 120 seconds.
 
     """
-    def __init__(self, default_factory=None, lifetime=None):
+    def __init__(
+        self,
+        default_factory: Callable[[], Any] | None = None,
+        lifetime: int | None = None,
+    ) -> None:
         self._init_info = InitInfo.new(default_factory, lifetime)
-        self._last_update = None
+        self._last_update: float | None = None
         self._data = self._init_info.default_factory()
 
     @property
-    def is_valid(self):
+    def is_valid(self) -> bool:
         """Is cache valid to use.
 
         Return:
@@ -59,10 +63,10 @@ class CacheItem:
 
         return (time.time() - self._last_update) < self._init_info.lifetime
 
-    def get_lifetime(self):
+    def get_lifetime(self) -> int:
         return self._init_info.lifetime
 
-    def set_lifetime(self, lifetime):
+    def set_lifetime(self, lifetime: int) -> None:
         """Change lifetime of cache item.
 
         Args:
@@ -71,18 +75,18 @@ class CacheItem:
 
         self._init_info.lifetime = lifetime
 
-    def set_invalid(self):
+    def set_invalid(self) -> None:
         """Set cache as invalid."""
 
         self._last_update = None
 
-    def reset(self):
+    def reset(self) -> None:
         """Set cache as invalid and reset data."""
 
         self._last_update = None
         self._data = self._init_info.default_factory()
 
-    def get_data(self):
+    def get_data(self) -> Any:
         """Receive cached data.
 
         Returns:
@@ -91,7 +95,7 @@ class CacheItem:
         """
         return self._data
 
-    def update_data(self, data):
+    def update_data(self, data: Any) -> None:
         """Update cache data.
 
         Args:
@@ -122,36 +126,42 @@ class NestedCacheItem:
 
     Args:
         levels (int): Number of nested levels where read cache is stored.
-        default_factory (Optional[callable]): Function that returns default
-            value used on init and on reset.
-        lifetime (Optional[int]): Lifetime of the cache data in seconds.
+        default_factory (Callable[[], Any] | None): Function that returns
+            default value used on init and on reset.
+        lifetime (int | None): Lifetime of the cache data in seconds.
             Default value is based on default value of 'CacheItem'.
-        _init_info (Optional[InitInfo]): Private argument. Init info for
+        _init_info (InitInfo | None): Private argument. Init info for
             nested cache where created from parent item.
 
     """
     def __init__(
-        self, levels=1, default_factory=None, lifetime=None, _init_info=None
-    ):
+        self,
+        levels: int = 1,
+        default_factory: Callable[[], Any] | None = None,
+        lifetime: int | None = None,
+        _init_info: InitInfo | None = None,
+    ) -> None:
         if levels < 1:
             raise ValueError("Nested levels must be greater than 0")
-        self._data_by_key = {}
+        self._data_by_key: dict[Hashable, NestedCacheItem | CacheItem] = {}
         if _init_info is None:
             _init_info = InitInfo.new(default_factory, lifetime)
         self._init_info = _init_info
         self._levels = levels
 
-    def __getitem__(self, key):
+    def __getitem__(self, key: Hashable) -> NestedCacheItem | CacheItem:
         """Get cached data.
 
         Args:
-            key (str): Key of the cache item.
+            key (Hashable): Key of the cache item.
 
         Returns:
-            Union[NestedCacheItem, CacheItem]: Cache item.
+            NestedCacheItem | CacheItem: Cache item.
 
         """
-        cache = self._data_by_key.get(key)
+        cache: NestedCacheItem | CacheItem | None = (
+            self._data_by_key.get(key)
+        )
         if cache is None:
             if self._levels > 1:
                 cache = NestedCacheItem(
@@ -166,11 +176,11 @@ class NestedCacheItem:
             self._data_by_key[key] = cache
         return cache
 
-    def __setitem__(self, key, value):
+    def __setitem__(self, key: Hashable, value: Any) -> None:
         """Update cached data.
 
         Args:
-            key (str): Key of the cache item.
+            key (Hashable): Key of the cache item.
             value (Any): Any data that are cached.
 
         """
@@ -181,19 +191,19 @@ class NestedCacheItem:
         cache = self[key]
         cache.update_data(value)
 
-    def get(self, key):
+    def get(self, key: Hashable) -> NestedCacheItem | CacheItem:
         """Get cached data.
 
         Args:
-            key (str): Key of the cache item.
+            key (Hashable): Key of the cache item.
 
         Returns:
-            Union[NestedCacheItem, CacheItem]: Cache item.
+            NestedCacheItem | CacheItem: Cache item.
 
         """
         return self[key]
 
-    def cached_count(self):
+    def cached_count(self) -> int:
         """Amount of cached items.
 
         Returns:
@@ -202,23 +212,23 @@ class NestedCacheItem:
         """
         return len(self._data_by_key)
 
-    def clear_key(self, key):
+    def clear_key(self, key: Hashable) -> None:
         """Clear cached item by key.
 
         Args:
-            key (str): Key of the cache item.
+            key (Hashable): Key of the cache item.
 
         """
         self._data_by_key.pop(key, None)
 
-    def clear_invalid(self):
+    def clear_invalid(self) -> dict[Hashable, Any]:
         """Clear all invalid cache items.
 
         Note:
             To clear all cache items use 'reset'.
 
         """
-        changed = {}
+        changed: dict[Hashable, Any] = {}
         children_are_nested = self._levels > 1
         for key, cache in tuple(self._data_by_key.items()):
             if children_are_nested:
@@ -232,7 +242,7 @@ class NestedCacheItem:
                 self._data_by_key.pop(key)
         return changed
 
-    def reset(self):
+    def reset(self) -> None:
         """Reset cache.
 
         Note:
@@ -241,7 +251,7 @@ class NestedCacheItem:
         """
         self._data_by_key = {}
 
-    def set_lifetime(self, lifetime):
+    def set_lifetime(self, lifetime: int) -> None:
         """Change lifetime of all children cache items.
 
         Args:
@@ -253,7 +263,7 @@ class NestedCacheItem:
             cache.set_lifetime(lifetime)
 
     @property
-    def is_valid(self):
+    def is_valid(self) -> bool:
         """Raise reasonable error when called on wrong level.
 
         Raises:

@@ -1,14 +1,17 @@
 # -*- coding: utf-8 -*-
 """AYON plugin tools."""
+from __future__ import annotations
+
 import os
 import re
 import collections
+from typing import Any
 
 
 CAPITALIZE_REGEX = re.compile(r"[a-zA-Z0-9]")
 
 
-def _capitalize_value(value):
+def _capitalize_value(value: str) -> str:
     """Capitalize first char of value.
 
     Function finds first available character or number in passed string
@@ -41,9 +44,11 @@ def _capitalize_value(value):
     return capitalized
 
 
-def _separate_keys_and_value(data):
-    valid_items = []
-    hierachy_queue = collections.deque()
+def _separate_keys_and_value(data: Any) -> list[tuple[list[Any], Any]]:
+    valid_items: list[tuple[list[Any], Any]] = []
+    hierachy_queue: collections.deque[tuple[Any, list[Any]]] = (
+        collections.deque()
+    )
     hierachy_queue.append((data, []))
     while hierachy_queue:
         item = hierachy_queue.popleft()
@@ -66,7 +71,7 @@ def _separate_keys_and_value(data):
     return valid_items
 
 
-def prepare_template_data(fill_pairs):
+def prepare_template_data(fill_pairs: dict[str, Any]) -> dict[str, Any]:
     """Prepares formatted data for filling template.
 
     It produces multiple variants of keys (key, Key, KEY) to control
@@ -81,15 +86,15 @@ def prepare_template_data(fill_pairs):
         [('HOST', 'MAYA'), ('Host', 'Maya'), ('host', 'maya')]
 
     Args:
-        fill_pairs (Union[dict[str, Any], Iterable[Tuple[str, Any]]]): The
-            value that are prepared for template.
+        fill_pairs (dict[str, Any]): The value that are prepared for
+            template.
 
     Returns:
-        dict[str, str]: Prepared values for template.
+        dict[str, Any]: Prepared values for template.
     """
 
     valid_items = _separate_keys_and_value(fill_pairs)
-    output = {}
+    output: dict[str, Any] = {}
     for item in valid_items:
         keys, value = item
         # Convert only string values
@@ -130,7 +135,7 @@ def prepare_template_data(fill_pairs):
     return output
 
 
-def source_hash(filepath, *args):
+def source_hash(filepath: str, *args: str) -> str:
     """Generate simple identifier for a source file.
     This is used to identify whether a source file has previously been
     processe into the pipeline, e.g. a texture.

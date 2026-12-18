@@ -9,7 +9,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 import io
 import urllib.request
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import ayon_api
 
@@ -37,7 +37,7 @@ class IconBase(ABC):
         pass
 
     @abstractmethod
-    def to_data(self) -> dict:
+    def to_data(self) -> dict[str, Any]:
         pass
 
 
@@ -50,7 +50,7 @@ class PathIcon(IconBase):
     def get_unique_id(self) -> str:
         return f"{self.type}|{self.path}"
 
-    def to_data(self) -> dict:
+    def to_data(self) -> dict[str, Any]:
         return {
             "type": self.type,
             "path": self.path,
@@ -68,7 +68,7 @@ class MaterialSymbolsIcon(IconBase):
     def get_unique_id(self) -> str:
         return f"{self.type}|{self.name}|{self.color}|{self.fill}"
 
-    def to_data(self) -> dict:
+    def to_data(self) -> dict[str, Any]:
         return {
             "type": self.type,
             "name": self.name,
@@ -87,7 +87,7 @@ class AwesomeFontIcon(IconBase):
     def get_unique_id(self) -> str:
         return f"{self.type}|{self.name}|{self.color}"
 
-    def to_data(self) -> dict:
+    def to_data(self) -> dict[str, Any]:
         return {
             "type": self.type,
             "name": self.name,
@@ -104,7 +104,7 @@ class UrlIcon(IconBase):
     def get_unique_id(self) -> str:
         return f"{self.type}|{self.url}"
 
-    def get_content(self) -> bytes | None:
+    def get_content(self) -> bytes:
         try:
             return urllib.request.urlopen(self.url).read()
         except Exception:
@@ -113,7 +113,7 @@ class UrlIcon(IconBase):
             )
             return b""
 
-    def to_data(self) -> dict:
+    def to_data(self) -> dict[str, Any]:
         return {
             "type": self.type,
             "url": self.url,
@@ -135,7 +135,7 @@ class AYONUrlIcon(IconBase):
     type: ClassVar[str] = "ayon_url"
     url: str
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         self.url = self.url.lstrip("/")
 
     def get_unique_id(self) -> str:
@@ -153,7 +153,7 @@ class AYONUrlIcon(IconBase):
             )
             return b""
 
-    def to_data(self) -> dict:
+    def to_data(self) -> dict[str, Any]:
         return {
             "type": self.type,
             "url": self.url,
@@ -166,23 +166,23 @@ class TransparentIcon(IconBase):
     type: ClassVar[str] = "transparent"
     size: int = 256
 
-    def get_unique_id(self):
+    def get_unique_id(self) -> str:
         return f"{self.type}|{self.size}"
 
-    def to_data(self) -> dict:
+    def to_data(self) -> dict[str, Any]:
         return {
             "type": self.type,
             "size": self.size,
         }
 
 
-def get_icon_def_from_data(icon_data: dict) -> IconBase:
+def get_icon_def_from_data(icon_data: dict[str, Any]) -> IconBase:
     icon_type = icon_data["type"]
     if icon_type == "path":
         return PathIcon(path=icon_data["path"])
 
     if icon_type == "material-symbols":
-        kwargs = {}
+        kwargs: dict[str, Any] = {}
         color = icon_data.get("color")
         if color:
             kwargs["color"] = color
