@@ -33,7 +33,7 @@ def compile_list_of_regexes(
 
 def _profile_exclusion(
     matching_profiles: list[tuple[dict[str, Any], list[bool]]],
-    logger: logging.Logger,
+    logger: logging.Logger | logging.LoggerAdapter,
 ) -> dict[str, Any] | None:
     """Find out most matching profile byt host, task and family match.
 
@@ -139,7 +139,7 @@ def filter_profiles(
     profiles_data: list[dict[str, Any]] | None,
     key_values: Mapping[str, str | None],
     keys_order: Iterable[str] | None = None,
-    logger: logging.Logger | None = None,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
 ) -> dict[str, Any] | None:
     """ Filter profiles by entered key -> values.
 
@@ -166,8 +166,8 @@ def filter_profiles(
             it's values.
         keys_order (Iterable[str] | None): Order of keys from `key_values`
             which matters only when multiple profiles have same score.
-        logger (logging.Logger | None): Optionally can be passed different
-            logger.
+        logger (logging.Logger | logging.LoggerAdapter | None): Optionally can
+            be passed different logger.
 
     Returns:
         dict[str, Any] | None: Return most matching profile or None if none

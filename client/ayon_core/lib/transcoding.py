@@ -16,6 +16,7 @@ from typing import (
     Callable,
     Iterator,
     Literal,
+    Sequence,
     TypeVar,
     overload,
 )
@@ -165,7 +166,7 @@ def get_oiio_info_for_input(
     *,
     subimages: Literal[False] = False,
     verbose: bool = True,
-    logger: logging.Logger | None = None,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
 ) -> dict[str, Any]:
     ...
 
@@ -176,7 +177,7 @@ def get_oiio_info_for_input(
     *,
     subimages: Literal[True],
     verbose: bool = True,
-    logger: logging.Logger | None = None,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
 ) -> list[dict[str, Any]]:
     ...
 
@@ -187,7 +188,7 @@ def get_oiio_info_for_input(
     *,
     subimages: bool = False,
     verbose: bool = True,
-    logger: logging.Logger | None = None,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
 ) -> dict[str, Any] | list[dict[str, Any]]:
     ...
 
@@ -197,7 +198,7 @@ def get_oiio_info_for_input(
     *,
     subimages: bool = False,
     verbose: bool = True,
-    logger: logging.Logger | None = None,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
 ) -> dict[str, Any] | list[dict[str, Any]]:
     """Call oiiotool to get information about input and return stdout.
 
@@ -205,7 +206,8 @@ def get_oiio_info_for_input(
         filepath (str): Path to file.
         subimages (bool): include info about subimages in the output.
         verbose (bool): get the full metadata about each input image.
-        logger (logging.Logger | None): Logger used for logging.
+        logger (logging.Logger | logging.LoggerAdapter | None): Logger used for
+            logging.
 
     Stdout should contain xml format string.
     """
@@ -293,7 +295,7 @@ class RationalToInt:
 def convert_value_by_type_name(
     value_type: str,
     value: str,
-    logger: logging.Logger | None = None,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
 ) -> Any:
     """Convert value to proper type based on type name.
 
@@ -384,7 +386,8 @@ def convert_value_by_type_name(
 
 
 def parse_oiio_xml_output(
-    xml_string: str, logger: logging.Logger | None = None
+    xml_string: str,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
 ) -> dict[str, Any]:
     """Parse xml output from OIIO info command."""
     output: dict[str, Any] = {}
@@ -751,7 +754,7 @@ def should_convert_for_ffmpeg(
 
 
 def _get_attributes_to_erase(
-    input_info: dict[str, Any], logger: logging.Logger
+    input_info: dict[str, Any], logger: logging.Logger | logging.LoggerAdapter
 ) -> list[str]:
     """FFMPEG does not support some attributes in metadata."""
     erase_attrs: dict[str, str] = {}  # Attr name to reason mapping
@@ -785,7 +788,7 @@ def convert_input_paths_for_ffmpeg(
     input_paths: list[str],
     output_dir: str,
     # TODO move 'review_layers' before logger
-    logger: logging.Logger | None = None,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
     *,
     review_layers: list[str] | None = None,
 ) -> None:
@@ -805,7 +808,8 @@ def convert_input_paths_for_ffmpeg(
             expected that contains single file or image sequence of same type.
         output_dir (str): Path to directory where output will be rendered.
             Must not be same as input's directory.
-        logger (logging.Logger | None): Logger used for logging.
+        logger (logging.Logger | logging.LoggerAdapter | None): Logger used for
+            logging.
         review_layers (list[str] | None): List of reviewable layers.
 
     Raises:
@@ -910,14 +914,15 @@ def convert_input_paths_for_ffmpeg(
 
 # FFMPEG functions
 def get_ffprobe_data(
-    path_to_file: str, logger: logging.Logger | None = None
+    path_to_file: str,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
 ) -> dict[str, Any]:
     """Load data about entered filepath via ffprobe.
 
     Args:
         path_to_file (str): absolute path
-        logger (logging.Logger | None): injected logger, if empty new is
-            created
+        logger (logging.Logger | logging.LoggerAdapter | None): injected
+            logger, if empty new is created
     """
     if not logger:
         logger = Logger.get_logger(__name__)
@@ -969,14 +974,15 @@ def get_ffprobe_data(
 
 
 def get_ffprobe_streams(
-    path_to_file: str, logger: logging.Logger | None = None
+    path_to_file: str,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
 ) -> list[dict[str, Any]]:
     """Load streams from entered filepath via ffprobe.
 
     Args:
         path_to_file (str): absolute path
-        logger (logging.Logger | None): injected logger, if empty new is
-            created
+        logger (logging.Logger | logging.LoggerAdapter | None): injected
+            logger, if empty new is created
     """
     return get_ffprobe_data(path_to_file, logger)["streams"]
 
@@ -1176,7 +1182,7 @@ def _get_mov_atoms_info(filepath: str) -> _MovAtomsInfo:
 def get_ffmpeg_codec_args(
     ffprobe_data: dict[str, Any],
     source_ffmpeg_cmd: str | None = None,
-    logger: logging.Logger | None = None,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
 ) -> list[str]:
     """Copy codec from input metadata for output.
 
@@ -1359,7 +1365,7 @@ def _default_av1_crf(stream_data: dict[str, Any]) -> str:
 def _ffmpeg_av1_codec_args(
     stream_data: dict[str, Any],
     source_ffmpeg_cmd: str | None,
-    logger: logging.Logger | None = None,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
 ) -> list[str]:
     if logger is None:
         logger = logging.getLogger(__name__)
@@ -1595,7 +1601,7 @@ def convert_colorspace(
     view: str | None = None,
     display: str | None = None,
     additional_command_args: list[str] | None = None,
-    logger: logging.Logger | None = None,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
 ) -> None:
     """DEPRECATED function use `oiio_color_convert` instead
 
@@ -1614,7 +1620,8 @@ def convert_colorspace(
             (if not 'target_colorspace').
         additional_command_args (list[str] | None): Additional arguments
             for oiiotool (like binary depth for .dpx).
-        logger (logging.Logger | None): Logger used for logging.
+        logger (logging.Logger | logging.LoggerAdapter | None): Logger used for
+            logging.
 
     Returns:
         None: Function returns None.
@@ -1649,7 +1656,7 @@ def oiio_color_convert(
     frames: str | None = None,
     frame_padding: int | None = None,
     parallel_frames: bool = False,
-    logger: logging.Logger | None = None,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
     *,
     review_layers: list[str] | None = None,
 ) -> None:
@@ -1693,7 +1700,8 @@ def oiio_color_convert(
             output when using a sequence filepath.
         parallel_frames (bool): If True, process frames in parallel inside
             the `oiiotool` process. Only supported in OIIO 2.5.20.0+.
-        logger (logging.Logger | None): Logger used for logging.
+        logger (logging.Logger | logging.LoggerAdapter | None): Logger used for
+            logging.
         review_layers (list[str] | None): List of reviewable layers.
     Raises:
         ValueError: if misconfigured
@@ -1850,9 +1858,9 @@ def get_rescaled_command_arguments(
     target_height: int,
     *,
     target_par: float | None = None,
-    bg_color: tuple[int, int, int, float] | None = None,
+    bg_color: Sequence[float] | None = None,
     review_layers: list[str] | None = None,
-    log: logging.Logger | None = None,
+    log: logging.Logger | logging.LoggerAdapter | None = None,
 ) -> list[str]:
     """Get command arguments for rescaling input to target size.
 
@@ -1863,9 +1871,10 @@ def get_rescaled_command_arguments(
         target_width (int): Width of target.
         target_height (int): Height of target.
         target_par (float | None): Pixel aspect ratio of target.
-        bg_color (tuple[int, int, int, float] | None): 8bit int values
+        bg_color (Sequence[float] | None): 8bit int values
             for RGB of background color in range 0 - 255 and alpha.
-        log (logging.Logger | None): Logger used for logging.
+        log (logging.Logger | logging.LoggerAdapter | None): Logger used for
+            logging.
         review_layers (list[str] | None): List of reviewable layers.
 
     Returns:
@@ -1995,14 +2004,16 @@ def get_rescaled_command_arguments(
 
 
 def _get_image_dimensions(
-    application: str, input_path: str, log: logging.Logger | None
+    application: str, input_path: str,
+    log: logging.Logger | logging.LoggerAdapter | None,
 ) -> tuple[int, int, str | None]:
     """Uses 'ffprobe' first and then 'oiiotool' if available to get dim.
 
     Args:
         application (str): "oiiotool"|"ffmpeg"
         input_path (str): path to image file
-        log (logging.Logger | None): Logger used for logging.
+        log (logging.Logger | logging.LoggerAdapter | None): Logger used for
+            logging.
     Returns:
         tuple[int, int, str | None]: (height, width, sample_aspect_ratio)
     Raises:
@@ -2043,14 +2054,14 @@ def _get_image_dimensions(
 
 
 def convert_color_values(
-    application: str, color_value: tuple[int, int, int, float]
+    application: str, color_value: Sequence[float]
 ) -> str:
     """Get color mapping for ffmpeg and oiiotool.
 
     Args:
         application (str): Application for which command should be created.
-        color_value (tuple[int, int, int, float]): List of 8bit int values
-            for RGBA.
+        color_value (Sequence[float]): RGBA values, 8bit int values
+            for RGB and float alpha.
 
     Returns:
         str: ffmpeg returns hex string, oiiotool is string with floats.

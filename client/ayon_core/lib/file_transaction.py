@@ -85,13 +85,13 @@ class FileTransaction:
 
     def __init__(
         self,
-        log: logging.Logger | None = None,
+        log: logging.Logger | logging.LoggerAdapter | None = None,
         allow_queue_replacements: bool = False,
     ) -> None:
         if log is None:
             log = Logger.get_logger("FileTransaction")
 
-        self.log: logging.Logger = log
+        self.log: logging.Logger | logging.LoggerAdapter = log
 
         # The transfer queue
         # todo: make this an actual FIFO queue?
@@ -269,7 +269,7 @@ class FileTransaction:
 def wait_for_future_errors(
     executor: ThreadPoolExecutor,
     futures: list[Future],
-    logger: logging.Logger | None = None
+    logger: logging.Logger | logging.LoggerAdapter | None = None
 ) -> None:
     """For the ThreadPoolExecutor shutdown and cancel futures as soon one of
     the workers raises an error as they complete.

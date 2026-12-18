@@ -149,7 +149,7 @@ class NestedCacheItem:
         self._init_info = _init_info
         self._levels = levels
 
-    def __getitem__(self, key: Hashable) -> NestedCacheItem | CacheItem:
+    def __getitem__(self, key: Hashable) -> Any:
         """Get cached data.
 
         Args:
@@ -191,7 +191,7 @@ class NestedCacheItem:
         cache = self[key]
         cache.update_data(value)
 
-    def get(self, key: Hashable) -> NestedCacheItem | CacheItem:
+    def get(self, key: Hashable) -> Any:
         """Get cached data.
 
         Args:

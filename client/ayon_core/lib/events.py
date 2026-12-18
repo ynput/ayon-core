@@ -9,7 +9,7 @@ import collections
 import weakref
 import logging
 import typing
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 from uuid import uuid4
 
 from .python_module_tools import is_func_signature_supported
@@ -405,18 +405,18 @@ class Event:
 
     Arg:
         topic (str): Identifier of event.
-        data (dict[str, Any] | None): Data specific for event.
+        data (Mapping[str, Any] | None): Data specific for event.
         source (str | None): Identifier of source.
         event_system (EventSystem | None): Event system in which can be event
             triggered.
     """
 
-    _data: dict[str, Any] = {}
+    _data: Mapping[str, Any] = {}
 
     def __init__(
         self,
         topic: str,
-        data: dict[str, Any] | None = None,
+        data: Mapping[str, Any] | None = None,
         source: str | None = None,
         event_system: EventSystem | None = None,
     ) -> None:
@@ -449,7 +449,7 @@ class Event:
         return self._source
 
     @property
-    def data(self) -> dict[str, Any]:
+    def data(self) -> Mapping[str, Any]:
         return self._data
 
     @property
@@ -559,13 +559,13 @@ class EventSystem:
         return event_callback
 
     def create_event(
-        self, topic: str, data: dict[str, Any] | None, source: str | None
+        self, topic: str, data: Mapping[str, Any] | None, source: str | None
     ) -> Event:
         """Create new event which is bound to event system.
 
         Args:
             topic (str): Event topic.
-            data (dict[str, Any] | None): Data related to event.
+            data (Mapping[str, Any] | None): Data related to event.
             source (str | None): Source of event.
 
         Returns:
@@ -575,7 +575,7 @@ class EventSystem:
         return Event(topic, data, source, self)
 
     def emit(
-        self, topic: str, data: dict[str, Any] | None, source: str | None
+        self, topic: str, data: Mapping[str, Any] | None, source: str | None
     ) -> Event:
         """Create event based on passed data and emit it.
 
@@ -583,7 +583,7 @@ class EventSystem:
 
         Args:
             topic (str): Event topic.
-            data (dict[str, Any] | None): Data related to event.
+            data (Mapping[str, Any] | None): Data related to event.
             source (str | None): Source of event.
 
         Returns:
@@ -727,7 +727,7 @@ class GlobalEventSystem:
 
     @classmethod
     def emit(
-        cls, topic: str, data: dict[str, Any] | None, source: str | None
+        cls, topic: str, data: Mapping[str, Any] | None, source: str | None
     ) -> Event:
         event_system = cls.get_global_event_system()
         return event_system.emit(topic, data, source)
@@ -755,14 +755,14 @@ def register_event_callback(
 
 def emit_event(
     topic: str,
-    data: dict[str, Any] | None = None,
+    data: Mapping[str, Any] | None = None,
     source: str | None = None,
 ) -> Event:
     """Emit event with topic and data.
 
     Arg:
         topic (str): Event's topic.
-        data (dict[str, Any] | None): Event's additional data. Optional.
+        data (Mapping[str, Any] | None): Event's additional data. Optional.
         source (str | None): Who emitted the topic. Optional.
 
     Returns:

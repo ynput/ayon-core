@@ -347,7 +347,7 @@ class ButtonDef(UIDef):
     def __init__(
         self,
         key: str,
-        callback: Callable[[], Any] | None,
+        callback: Callable[..., Any] | None,
         text: str | None = None,
         icon: IconBase | None = None,
         **kwargs: Any,
@@ -359,10 +359,10 @@ class ButtonDef(UIDef):
         self.text = text
         super().__init__(key=key, **kwargs)
 
-    def get_callback(self) -> Callable[[], Any] | None:
+    def get_callback(self) -> Callable[..., Any] | None:
         return self._callback
 
-    def set_callback(self, callback: Callable[[], Any] | None) -> None:
+    def set_callback(self, callback: Callable[..., Any] | None) -> None:
         self._callback = callback
 
     callback = property(get_callback, set_callback)
