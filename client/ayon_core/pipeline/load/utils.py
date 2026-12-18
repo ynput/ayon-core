@@ -501,9 +501,10 @@ def update_container(container, version=-1):
             project_name, current_version["productId"]
         )
     elif version == -1:
-        new_version = ayon_api.get_last_version_by_product_id(
-            project_name, current_version["productId"]
-        )
+        product_id = current_version["productId"]
+        new_version = _get_last_versions(project_name, [product_id])[
+            product_id
+        ]
 
     else:
         new_version = ayon_api.get_version_by_name(
@@ -984,8 +985,9 @@ def get_representation_by_names(
         version_entity = ayon_api.get_hero_version_by_product_id(
             project_name, product_id=product_entity["id"])
     elif version_name == "latest":
-        version_entity = ayon_api.get_last_version_by_product_id(
-            project_name, product_id=product_entity["id"])
+        version_entity = _get_last_versions(
+            project_name, [product_entity["id"]]
+        )[product_entity["id"]]
     else:
         version_entity = ayon_api.get_version_by_name(
             project_name, version_name, product_id=product_entity["id"])
@@ -1120,6 +1122,56 @@ def _is_valid_representation_id(repre_id: Any) -> bool:
     return True
 
 
+def _get_last_versions(
+    project_name: str,
+    product_ids: Iterable[str],
+    fields: Optional[Iterable[str]] = None,
+) -> dict[str, Optional[dict[str, Any]]]:
+    """Active non-hero versions with the highest version number.
+
+    Servers before 1.18.0 pick the latest version of a product before
+    inactive versions are filtered out, so a product whose latest version
+    is inactive has no last version. Active versions of those products
+    are queried to find it.
+
+    Args:
+        project_name (str): Project name.
+        product_ids (Iterable[str]): Product ids.
+        fields (Optional[Iterable[str]]): Version fields to query.
+
+    Returns:
+        dict[str, Optional[dict[str, Any]]]: Last versions by product id,
+            'None' if product has no active version.
+
+    """
+    if fields is not None:
+        fields = set(fields) | {"productId", "version"}
+    last_versions = ayon_api.get_last_versions(
+        project_name, product_ids, fields=fields
+    )
+    # TODO Remove this fallback and use 'ayon_api.get_last_versions'
+    #   directly once the required server version is 1.18.0 or newer
+    missing_ids = {
+        product_id
+        for product_id, version_entity in last_versions.items()
+        if version_entity is None
+    }
+    if not missing_ids:
+        return last_versions
+
+    for version_entity in ayon_api.get_versions(
+        project_name, product_ids=missing_ids, hero=False, fields=fields
+    ):
+        product_id = version_entity["productId"]
+        last_version = last_versions[product_id]
+        if (
+            last_version is None
+            or version_entity["version"] > last_version["version"]
+        ):
+            last_versions[product_id] = version_entity
+    return last_versions
+
+
 def filter_containers(containers, project_name):
     """Filter containers and split them into 4 categories.
 
@@ -1229,7 +1281,7 @@ def filter_containers(containers, project_name):
             product_id = version_entity["productId"]
             versions_by_product_id[product_id].append(version_entity)
 
-        last_versions = ayon_api.get_last_versions(
+        last_versions = _get_last_versions(
             l_project_name,
             versions_by_product_id.keys(),
             fields={"id"}
