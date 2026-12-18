@@ -93,8 +93,8 @@ class ContainerItem:
         parent_scene_identifier (str | None): Parent container id. For visual
             purposes.
         scene_data (dict[str, Any] | None): Additional data stored to the
-            scene. 'scene_data' returns a copy, change values with
-            'container[key] = value'.
+            scene. Plain data only, it is deep-copied: 'scene_data' returns
+            a copy, change values with 'container[key] = value'.
         transient_data (dict[str, Any] | None): Internal load plugin data
             related to the container. Could be any object e.g. node.
             Tools that still work with 'host.get_containers()' records,
@@ -144,7 +144,7 @@ class ContainerItem:
             "parent_scene_identifier": self._parent_scene_identifier,
         }
         self._scene_data = scene_data
-        self._origin_scene_data = dict(scene_data)
+        self._origin_scene_data = copy.deepcopy(scene_data)
         self._transient_data = transient_data
 
     # --- Dictionary like methods ---
@@ -224,14 +224,10 @@ class ContainerItem:
         return self._load_plugin_identifier
 
     def get_scene_data(self) -> dict[str, Any]:
-        """Copy of the host record, values are not copied.
-
-        Records may hold scene objects that can't be copied, e.g. a node.
-        """
-        return dict(self._scene_data)
+        return copy.deepcopy(self._scene_data)
 
     def get_origin_scene_data(self) -> dict[str, Any]:
-        return dict(self._origin_scene_data)
+        return copy.deepcopy(self._origin_scene_data)
 
     def get_transient_data(self) -> dict[str, Any]:
         """Transient data are manager by load plugin.
