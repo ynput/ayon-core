@@ -631,15 +631,6 @@ class AbstractLauncherFrontEnd(AbstractLauncherCommon):
         pass
 
     @abstractmethod
-    def refresh_actions(self):
-        """Refresh actions and all related data.
-
-        Triggers 'controller.refresh.actions.started' event at the beginning
-        and 'controller.refresh.actions.finished' at the end.
-        """
-        pass
-
-    @abstractmethod
     def get_my_tasks_entity_ids(
         self, project_name: str
     ) -> dict[str, list[str]]:
