@@ -13,12 +13,15 @@ about its progress.
 from __future__ import annotations
 import os
 import re
+import ast
+import time
 import collections
 import copy
 from abc import ABC, abstractmethod
+from contextlib import contextmanager
 from functools import wraps
 from typing import Optional, Any, overload
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import ayon_api
 from ayon_api import (
@@ -154,6 +157,48 @@ class TemplatePreset:
         return self.path and os.path.exists(self.path)
 
 
+@dataclass
+class PlaceholderPreviewItem:
+    """Single entry of a placeholder preview."""
+    label: str
+    detail: Optional[str] = None
+
+    def to_data(self) -> dict[str, Any]:
+        return {"label": self.label, "detail": self.detail}
+
+    @classmethod
+    def from_data(cls, data: dict[str, Any]) -> "PlaceholderPreviewItem":
+        return cls(**data)
+
+
+@dataclass
+class PlaceholderPreview:
+    """Preview of what a placeholder would do when populated."""
+    title: str = ""
+    items: list[PlaceholderPreviewItem] = field(default_factory=list)
+    hint: Optional[str] = None
+    is_error: bool = False
+    hidden_items_count: int = 0
+
+    def to_data(self) -> dict[str, Any]:
+        return {
+            "title": self.title,
+            "items": [item.to_data() for item in self.items],
+            "hint": self.hint,
+            "is_error": self.is_error,
+            "hidden_items_count": self.hidden_items_count,
+        }
+
+    @classmethod
+    def from_data(cls, data: dict[str, Any]) -> "PlaceholderPreview":
+        data = dict(data)
+        data["items"] = [
+            PlaceholderPreviewItem.from_data(item)
+            for item in data.get("items") or []
+        ]
+        return cls(**data)
+
+
 class AbstractTemplateBuilder(ABC):
     """Abstraction of Template Builder.
 
@@ -189,6 +234,9 @@ class AbstractTemplateBuilder(ABC):
         # Shared data across placeholder plugins
         self._shared_data = {}
         self._shared_populate_data = {}
+        # When set, plugins see an empty scene-scan cache and rebuild it.
+        #   The existing cache is replaced instead of cleared.
+        self._shared_populate_cache_ignored = False
 
         # Where created objects of placeholder plugins will be stored
         self._placeholder_plugins = None
@@ -202,34 +250,108 @@ class AbstractTemplateBuilder(ABC):
         self._current_task_entity = _NOT_SET
         self._linked_folder_entities = _NOT_SET
 
+        # Folder path and task name used instead of the host context
+        self._context_override: Optional[tuple[str, Optional[str]]] = None
+
+        # Errors collected during the last placeholder collection
+        self._placeholder_errors = []
+
+        # Link types of the project, used by load placeholder options
+        self._link_types = None
+        self._link_types_project = None
+
         self._event_system = EventSystem()
 
     @property
     def project_name(self):
         if isinstance(self._host, AbstractHost):
             return self._host.get_current_project_name()
-        return os.getenv("AYON_PROJECT_NAME")
+        from ayon_core.pipeline import context_tools
+
+        return context_tools.get_current_project_name()
 
     @property
     def current_folder_path(self):
-        if isinstance(self._host, AbstractHost):
-            return self._host.get_current_folder_path()
-        return os.getenv("AYON_FOLDER_PATH")
+        return self.get_current_context()["folder_path"]
 
     @property
     def current_task_name(self):
-        if isinstance(self._host, AbstractHost):
-            return self._host.get_current_task_name()
-        return os.getenv("AYON_TASK_NAME")
+        return self.get_current_context()["task_name"]
+
+    def get_selected_placeholder_identifiers(
+        self,
+    ) -> Optional[list[str]]:
+        """Scene identifiers of placeholders selected in the host.
+
+        Hosts can override this to let the tool follow the scene selection.
+        Return ``None`` when the host does not expose a scene selection;
+        return an empty list when nothing is selected.
+
+        Returns:
+            Optional[List[str]]: Selected scene identifiers, or None when
+                selection syncing is not supported.
+
+        """
+        return None
 
     def get_current_context(self):
         if isinstance(self._host, AbstractHost):
-            return self._host.get_current_context()
-        return {
-            "project_name": self.project_name,
-            "folder_path": self.current_folder_path,
-            "task_name": self.current_task_name
-        }
+            context = self._host.get_current_context()
+        else:
+            from ayon_core.pipeline import context_tools
+
+            context = context_tools.get_current_context()
+        if self._context_override is not None:
+            folder_path, task_name = self._context_override
+            context = {
+                **context,
+                "folder_path": folder_path,
+                "task_name": task_name,
+            }
+        return context
+
+    def set_context_override(
+        self,
+        folder_path: Optional[str] = None,
+        task_name: Optional[str] = None,
+    ) -> None:
+        """Use a different folder and task than the host context.
+
+        Placeholders are previewed and populated as if the scene was opened
+        in the passed context, so a template can be tested with production
+        data while it is opened in a different context. The host context
+        itself is not changed.
+
+        Args:
+            folder_path (Optional[str]): Folder path used instead of the
+                host context. The host context is used again when not
+                passed.
+            task_name (Optional[str]): Task name used with the folder path.
+
+        """
+        context_override = None
+        if folder_path:
+            context_override = (folder_path, task_name)
+        if context_override == self._context_override:
+            return
+
+        self._context_override = context_override
+        self._current_folder_entity = _NOT_SET
+        self._current_task_entity = _NOT_SET
+        self._linked_folder_entities = _NOT_SET
+        # Shared data may be based on the context
+        self.clear_shared_data()
+        self.clear_shared_populate_data()
+
+    def get_context_override(self) -> Optional[tuple[str, Optional[str]]]:
+        """Folder path and task name used instead of the host context.
+
+        Returns:
+            Optional[tuple[str, Optional[str]]]: Folder path and task name,
+                None when the host context is used.
+
+        """
+        return self._context_override
 
     @property
     def project_settings(self):
@@ -250,11 +372,14 @@ class AbstractTemplateBuilder(ABC):
         if self._current_task_entity is _NOT_SET:
             task_entity = None
             folder_entity = self.current_folder_entity
-            if folder_entity:
+            # A folder-only context (e.g. a plate context) has no task name.
+            #   Querying the server with None would fail in the GraphQL API.
+            task_name = self.current_task_name
+            if folder_entity and task_name:
                 task_entity = get_task_by_name(
                     self.project_name,
                     folder_entity["id"],
-                    self.current_task_name
+                    task_name
                 )
             self._current_task_entity = task_entity
         return self._current_task_entity
@@ -339,6 +464,11 @@ class AbstractTemplateBuilder(ABC):
 
         self._project_settings = None
 
+        self._placeholder_errors = []
+
+        self._link_types = None
+        self._link_types_project = None
+
         self._event_system = EventSystem()
 
         self.clear_shared_data()
@@ -348,6 +478,25 @@ class AbstractTemplateBuilder(ABC):
         if self._loaders_by_name is None:
             self._loaders_by_name = get_loaders_by_name()
         return self._loaders_by_name
+
+    def get_link_types(self):
+        """Link types available in the current project.
+
+        The result is cached per project, so building load placeholder
+        options does not query the server on every call.
+
+        Returns:
+            list[dict[str, Any]]: Link types of the project.
+
+        """
+        project_name = self.project_name
+        if (
+            self._link_types is None
+            or self._link_types_project != project_name
+        ):
+            self._link_types = ayon_api.get_link_types(project_name)
+            self._link_types_project = project_name
+        return self._link_types
 
     def get_linked_folder_entities(
         self,
@@ -369,6 +518,8 @@ class AbstractTemplateBuilder(ABC):
             for link in links
             if link["entityType"] == "folder"
         }
+        if not linked_folder_ids:
+            return []
 
         return list(get_folders(
             project_name,
@@ -467,8 +618,14 @@ class AbstractTemplateBuilder(ABC):
         Args:
             key (str): Key under which is key stored.
             value (Any): Value that should be stored under the key.
+
+        Returns:
+            Union[None, Any]: Stored value, or None when the cache is being
+                bypassed for a forced scene scan.
         """
 
+        if self._shared_populate_cache_ignored:
+            return None
         return self._shared_populate_data.get(key)
 
     def set_shared_populate_data(self, key, value):
@@ -490,6 +647,22 @@ class AbstractTemplateBuilder(ABC):
         """
 
         self._shared_populate_data[key] = value
+
+    @contextmanager
+    def _ignore_shared_populate_cache(self):
+        """Temporarily make plugins rebuild their scene-scan cache.
+
+        While active, ``get_shared_populate_data`` returns ``None`` so
+        integrations scan the scene and replace their cached values through
+        ``set_shared_populate_data``. Other shared populate data is left
+        untouched.
+        """
+        previous = self._shared_populate_cache_ignored
+        self._shared_populate_cache_ignored = True
+        try:
+            yield
+        finally:
+            self._shared_populate_cache_ignored = previous
 
     @property
     def placeholder_plugins(self):
@@ -533,26 +706,94 @@ class AbstractTemplateBuilder(ABC):
         plugin = self.placeholder_plugins[plugin_identifier]
         return plugin.create_placeholder(placeholder_data)
 
-    def get_placeholders(self):
+    def get_placeholders(self, force_refresh=False):
         """Collect placeholder items from scene.
 
         Each placeholder plugin can collect it's placeholders and return them.
         This method does not use cached values but always go through the scene.
+        A plugin that fails to collect its placeholders is skipped, so one
+        broken plugin does not hide placeholders of other plugins. Use
+        'get_placeholder_errors' to get the errors of the last collection.
+
+        Args:
+            force_refresh (bool): Make plugins ignore their cached scene scan
+                in shared populate data for this collection. The cache is
+                updated again while collecting, instead of being cleared.
 
         Returns:
             List[PlaceholderItem]: Sorted placeholder items.
+
+        Note:
+            This method performs a single collection pass. ``force_refresh``
+            only changes whether integrations reuse their cached scan; it does
+            not collect twice.
         """
 
+        if not force_refresh:
+            return self._collect_placeholders()
+        with self._ignore_shared_populate_cache():
+            return self._collect_placeholders()
+
+    def _collect_placeholders(self):
         placeholders = []
+        errors = []
         for placeholder_plugin in self.placeholder_plugins.values():
-            result = placeholder_plugin.collect_placeholders()
+            try:
+                result = placeholder_plugin.collect_placeholders()
+            except Exception as exc:
+                self.log.warning(
+                    "Failed to collect placeholders with plugin"
+                    " '{}'.".format(placeholder_plugin.identifier),
+                    exc_info=True
+                )
+                errors.append(
+                    "Plugin '{}' failed: {}".format(
+                        placeholder_plugin.identifier, exc
+                    )
+                )
+                continue
             if result:
                 placeholders.extend(result)
 
+        self._placeholder_errors = errors
         return list(sorted(
             placeholders,
             key=lambda placeholder: placeholder.order
         ))
+
+    def get_placeholder_errors(self):
+        """Return short error messages from last placeholder collection."""
+
+        return list(getattr(self, "_placeholder_errors", []))
+
+    def get_placeholder_by_scene_identifier(self, scene_identifier):
+        """Find collected placeholder by its scene identifier."""
+        for placeholder in self.get_placeholders():
+            if placeholder.scene_identifier == scene_identifier:
+                return placeholder
+        return None
+
+    def update_placeholder(self, placeholder_item, placeholder_data):
+        """Update placeholder item with new data."""
+        placeholder_item.plugin.update_placeholder(
+            placeholder_item, placeholder_data
+        )
+
+    def delete_placeholder(self, placeholder_item):
+        """Remove placeholder from the scene."""
+        placeholder_item.plugin.delete_placeholder(placeholder_item)
+
+    def select_placeholder(self, placeholder_item):
+        """Select placeholder in the host scene."""
+        placeholder_item.plugin.select_placeholder(placeholder_item)
+
+    def repopulate_placeholder(self, placeholder_item):
+        """Re-run placeholder, falling back to 'populate_placeholder'."""
+        plugin = placeholder_item.plugin
+        if plugin.is_method_implemented("repopulate_placeholder"):
+            plugin.repopulate_placeholder(placeholder_item)
+        else:
+            plugin.populate_placeholder(placeholder_item)
 
     def _backwards_compatibility_build_template(func):
         """Decorator for backwards compatibility of build_template method.
@@ -605,12 +846,17 @@ class AbstractTemplateBuilder(ABC):
         return inner
 
     @overload
-    def build_template(self, preset: TemplatePreset | None) -> None:
+    def build_template(
+        self, preset: TemplatePreset | None
+    ) -> list[PlaceholderItem]:
         """Build the workfile template from a preset.
 
         Args:
             preset (TemplatePreset | None): Template preset to use. To use
                 default implementation use 'preset=None'.
+
+        Returns:
+            list[PlaceholderItem]: Placeholders processed by the build.
 
         """
         pass
@@ -660,12 +906,15 @@ class AbstractTemplateBuilder(ABC):
     def build_template(
         self,
         preset: TemplatePreset | None,
-    ) -> None:
+    ) -> list[PlaceholderItem]:
         """Build the workfile template from a preset.
 
         Args:
             preset (TemplatePreset | None): Template preset to use. To use
                 default implementation use 'preset=None'.
+
+        Returns:
+            list[PlaceholderItem]: Placeholders processed by the build.
 
         """
         if preset is None:
@@ -683,7 +932,7 @@ class AbstractTemplateBuilder(ABC):
 
         self.log.info(f"Building the workfile template: {preset.path}")
         self.import_template(preset.path)
-        self.populate_scene_placeholders(
+        return self.populate_scene_placeholders(
             keep_placeholders=preset.keep_placeholder
         )
 
@@ -795,22 +1044,70 @@ class AbstractTemplateBuilder(ABC):
         Question:
             Should this also handle subloops as it is possible that another
                 template is loaded during processing?
+
+        Returns:
+            list[PlaceholderItem]: Placeholders that were processed, failed
+                placeholders have errors in 'get_errors()'. Placeholders of
+                plugins that do not support re-running are returned without
+                being processed.
         """
 
         if not self.placeholder_plugins:
             self.log.info("There are no placeholder plugins available.")
-            return
+            return []
 
-        placeholders = self.get_placeholders()
+        placeholders = self.get_placeholders(force_refresh=True)
         if not placeholders:
             self.log.info("No placeholders were found.")
-            return
+            return []
 
         for placeholder in placeholders:
             plugin = placeholder.plugin
-            plugin.repopulate_placeholder(placeholder)
+            if not (
+                plugin.is_method_implemented("repopulate_placeholder")
+                or plugin.is_method_implemented("populate_placeholder")
+            ):
+                self.log.info(
+                    "Placeholder '{}' cannot be re-run: plugin '{}' does not"
+                    " support it.".format(
+                        placeholder.scene_identifier, plugin.identifier
+                    )
+                )
+                continue
+            self.emit_event(
+                topic="template.placeholder_started",
+                data={
+                    "scene_identifier": placeholder.scene_identifier,
+                    "order": placeholder.order,
+                },
+                source="builder",
+            )
+            start = time.perf_counter()
+            try:
+                self.repopulate_placeholder(placeholder)
+            except Exception as exc:
+                self.log.warning(
+                    "Failed to run placeholder '{}'".format(
+                        placeholder.scene_identifier
+                    ),
+                    exc_info=True,
+                )
+                placeholder.set_failed(exc)
+            finally:
+                placeholder.set_finished()
+                self.emit_event(
+                    topic="template.placeholder_finished",
+                    data={
+                        "scene_identifier": placeholder.scene_identifier,
+                        "order": placeholder.order,
+                        "duration": time.perf_counter() - start,
+                        "error": "\n".join(placeholder.get_errors()),
+                    },
+                    source="builder",
+                )
 
         self.clear_shared_populate_data()
+        return placeholders
 
     def open_template(
         self,
@@ -918,30 +1215,37 @@ class AbstractTemplateBuilder(ABC):
 
         This should happen after 'import_template'.
 
-        Collect available placeholders from scene. All of them are processed
-        after that shared data are cleared. Placeholder items are collected
-        again and if there are any new the loop happens again. This is possible
-        to change with defying 'level_limit'.
+        The method intentionally collects placeholders more than once:
 
-        Placeholders are marked as processed so they're not re-processed. To
-        identify which placeholders were already processed is used
-        placeholder's 'scene_identifier'.
+        1. Collect the current placeholders with a forced fresh scene scan.
+        2. Populate them. A load/create placeholder may create or reveal new
+           placeholder items while populating.
+        3. Collect again to discover those new placeholders, then repeat until
+           no new identifiers are found (or ``level_limit`` is reached).
+
+        This is not duplicate work: the later collections only discover
+        placeholders added by the previous population pass. Already processed
+        placeholders are recognised by their ``scene_identifier`` and are not
+        processed again.
 
         Args:
-            level_limit (int): Level of loops that can happen. Default is 1000.
+            level_limit (int): Limit of population loops. Default is 1000.
             keep_placeholders (bool): Add flag to placeholder data for
                 hosts to decide if they want to remove
                 placeholder after it is used.
+
+        Returns:
+            list[PlaceholderItem]: Placeholders processed by the build.
         """
 
         if not self.placeholder_plugins:
             self.log.warning("There are no placeholder plugins available.")
-            return
+            return []
 
-        placeholders = self.get_placeholders()
+        placeholders = self.get_placeholders(force_refresh=True)
         if not placeholders:
             self.log.warning("No placeholders were found.")
-            return
+            return []
 
         # Avoid infinite loop
         # - 1000 iterations of placeholders processing must be enough
@@ -1036,6 +1340,7 @@ class AbstractTemplateBuilder(ABC):
         )
 
         self.refresh()
+        return placeholders
 
     def _get_build_profiles(self):
         """Get build profiles for workfile build template path.
@@ -1326,6 +1631,46 @@ class AbstractTemplateBuilder(ABC):
         )
 
 
+_DEFAULT_LOAD_NAME_RE = re.compile(
+    r"^(context|linked|all)_(?:.+_)?(folder|folders|asset|assets)$"
+)
+_SCENE_ID_SPLIT_RE = re.compile(r"[|/]")
+
+
+def _get_short_scene_identifier(scene_identifier: str) -> str:
+    """Return the leaf node name from a hierarchical scene identifier."""
+    parts = [
+        part for part in _SCENE_ID_SPLIT_RE.split(scene_identifier) if part
+    ]
+    return parts[-1] if parts else scene_identifier
+
+
+def _is_default_placeholder_name(
+    plugin: PlaceholderPlugin, leaf_name: str
+) -> bool:
+    """Return True when the leaf node still has an auto-generated name."""
+    candidate = leaf_name
+    if "." in leaf_name:
+        # Nuke prefixes nodes inside groups ('Group1.PLACEHOLDER1'), while
+        #   Blender appends numeric suffixes ('fake_load.001').
+        tail = leaf_name.rsplit(".", 1)[-1]
+        if tail and not tail.isdigit():
+            candidate = tail
+
+    base = re.sub(r"(?:\.\d+|\d+)$", "", candidate).lower()
+    return (
+        base == "placeholder"
+        or (
+            bool(plugin.identifier)
+            and base == plugin.identifier.replace(".", "_").lower()
+        )
+        or (
+            isinstance(plugin, PlaceholderLoadMixin)
+            and bool(_DEFAULT_LOAD_NAME_RE.match(base))
+        )
+    )
+
+
 class PlaceholderPlugin(ABC):
     """Plugin which care about handling of placeholder items logic.
 
@@ -1343,6 +1688,10 @@ class PlaceholderPlugin(ABC):
     skip_discovery = True
 
     label = None
+    # Icon definition used in UI. Can be any value supported by
+    #   'ayon_core.tools.utils.get_qt_icon'. E.g.
+    #   {"type": "material-symbols", "name": "download", "color": "#FFFFFF"}
+    icon = None
     _log = None
 
     def __init__(self, builder):
@@ -1449,6 +1798,84 @@ class PlaceholderPlugin(ABC):
         option_keys = get_attributes_keys(self.get_placeholder_options())
         option_keys.add("plugin_identifier")
         return option_keys
+
+    def get_placeholder_label(self, placeholder_item):
+        """Return human readable label of a single placeholder item."""
+        leaf_name = _get_short_scene_identifier(
+            placeholder_item.scene_identifier
+        )
+        if _is_default_placeholder_name(self, leaf_name):
+            if isinstance(self, PlaceholderLoadMixin):
+                label = self.get_load_placeholder_label(placeholder_item)
+                if label:
+                    return label
+            elif isinstance(self, PlaceholderCreateMixin):
+                label = self.get_create_placeholder_label(placeholder_item)
+                if label:
+                    return label
+        return leaf_name
+
+    def get_placeholder_preview(self, placeholder_data):
+        """Preview what the placeholder would do with current UI options."""
+        if isinstance(self, PlaceholderLoadMixin):
+            return self.get_load_placeholder_preview(placeholder_data)
+
+        if isinstance(self, PlaceholderCreateMixin):
+            return self.get_create_placeholder_preview(placeholder_data)
+
+        return None
+
+    def get_placeholder_completions(self, placeholder_data):
+        """Return completion suggestions by option key for text inputs."""
+        if isinstance(self, PlaceholderLoadMixin):
+            return self.get_load_placeholder_completions(placeholder_data)
+
+        return {}
+
+    def get_placeholder_enum_items(
+        self, placeholder_data, reset_invalid_representation=False
+    ):
+        """Dynamic enum items for placeholder options by option key."""
+        if isinstance(self, PlaceholderLoadMixin):
+            return self.get_load_placeholder_enum_items(
+                placeholder_data,
+                reset_invalid_representation=reset_invalid_representation,
+            )
+
+        return {}
+
+    def get_placeholder_loader_args_items(
+        self, placeholder_data, preserve_existing=False
+    ):
+        """Enum items for loader arguments of the selected loader."""
+        if isinstance(self, PlaceholderLoadMixin):
+            return self.get_load_placeholder_loader_args_items(
+                placeholder_data, preserve_existing=preserve_existing
+            )
+
+        return None
+
+    def delete_placeholder(self, placeholder_item):
+        """Remove placeholder from the scene."""
+        self.log.debug("Delete of placeholder is not implemented.")
+
+    def select_placeholder(self, placeholder_item):
+        """Select placeholder in the host scene."""
+        self.log.debug("Select of placeholder is not implemented.")
+
+    @classmethod
+    def is_method_implemented(cls, method_name):
+        """Check whether the plugin overrides a method on the base class."""
+        method = getattr(cls, method_name, None)
+        if method is None:
+            return False
+
+        for base_cls in (
+            PlaceholderPlugin, PlaceholderLoadMixin, PlaceholderCreateMixin
+        ):
+            if method is getattr(base_cls, method_name, None):
+                return False
+        return True
 
     def prepare_placeholders(self, placeholders):
         """Preparation part of placeholders.
@@ -1706,6 +2133,217 @@ class PlaceholderItem(object):
         return self._errors
 
 
+@dataclass
+class _LoadQueryResult:
+    """Entities matching options of a load placeholder.
+
+    Attributes:
+        folder_entities_by_id (dict[str, dict]): Folder entities matching
+            builder type and folder filter.
+        product_entities_by_id (dict[str, dict]): Product entities matching
+            product base type and product filter.
+        version_entities_by_id (dict[str, dict]): Last version entities of
+            matching products.
+        representation_entities (list[dict]): Representation entities of
+            matching versions.
+
+    """
+    folder_entities_by_id: dict[str, dict[str, Any]] = field(
+        default_factory=dict
+    )
+    product_entities_by_id: dict[str, dict[str, Any]] = field(
+        default_factory=dict
+    )
+    version_entities_by_id: dict[str, dict[str, Any]] = field(
+        default_factory=dict
+    )
+    representation_entities: list[dict[str, Any]] = field(
+        default_factory=list
+    )
+
+
+def _get_product_base_type(
+    placeholder_data: dict[str, Any],
+) -> Optional[str]:
+    """Return product base type with legacy product_type/family fallback."""
+    return (
+        placeholder_data.get("product_base_type")
+        or placeholder_data.get("product_type")
+        or placeholder_data.get("family")
+    )
+
+
+def _is_loader_compatible_with_representation(
+    loader: Any,
+    representation_name: Optional[str],
+    extensions: Optional[set[str]] = None,
+) -> bool:
+    """Return whether a loader accepts the representation and extensions."""
+    if not representation_name:
+        return True
+
+    get_repres = getattr(loader, "get_representations", None)
+    plugin_repres = (
+        get_repres()
+        if callable(get_repres)
+        else getattr(loader, "representations", None)
+    )
+    if plugin_repres is not None:
+        repres = set(plugin_repres)
+        if "*" not in repres and representation_name not in repres:
+            return False
+
+    loader_exts = getattr(loader, "extensions", None)
+    if loader_exts is None:
+        return True
+
+    allowed = {ext.lstrip(".").lower() for ext in loader_exts}
+    if "*" in allowed:
+        return True
+
+    targets = {
+        ext.lstrip(".").lower() for ext in (extensions or ()) if ext
+    } or {representation_name.lstrip(".").lower()}
+    return bool(targets & allowed)
+
+
+def _get_legacy_opt_value(option: Any, key: str, default: Any = None) -> Any:
+    """Read attribute/dict value from a legacy qargparse option object."""
+    if isinstance(option, dict):
+        return option.get(key, default)
+    return getattr(option, key, default)
+
+
+def _convert_legacy_loader_option(
+    option: Any,
+) -> Optional[attribute_definitions.AbstractAttrDef]:
+    """Convert a legacy qargparse option object into an AbstractAttrDef."""
+    name = _get_legacy_opt_value(option, "name")
+    if not name:
+        return None
+
+    type_name = type(option).__name__
+    label = _get_legacy_opt_value(option, "label") or name
+    tooltip = _get_legacy_opt_value(option, "help")
+    default = _get_legacy_opt_value(option, "default")
+    enabled = _get_legacy_opt_value(option, "enabled", True)
+    if enabled is None:
+        enabled = True
+
+    if type_name == "Boolean":
+        return attribute_definitions.BoolDef(
+            name,
+            label=label,
+            default=bool(default) if default is not None else False,
+            tooltip=tooltip,
+            enabled=bool(enabled),
+        )
+    if type_name == "Choice":
+        items = list(_get_legacy_opt_value(option, "items") or [])
+        if not items:
+            return None
+        return attribute_definitions.EnumDef(
+            name,
+            label=label,
+            items=items,
+            default=default if default in items else items[0],
+            tooltip=tooltip,
+            enabled=bool(enabled),
+        )
+    if type_name in ("Integer", "Float"):
+        is_float = type_name == "Float"
+        min_val = _get_legacy_opt_value(option, "min")
+        max_val = _get_legacy_opt_value(option, "max")
+        default_num = float(default or 0.0) if is_float else int(default or 0)
+        kwargs: dict[str, Any] = {
+            "label": label,
+            "default": default_num,
+            "decimals": 3 if is_float else 0,
+            "tooltip": tooltip,
+            "enabled": bool(enabled),
+        }
+        if min_val is not None:
+            kwargs["minimum"] = float(min_val) if is_float else int(min_val)
+        if max_val is not None:
+            kwargs["maximum"] = float(max_val) if is_float else int(max_val)
+        return attribute_definitions.NumberDef(name, **kwargs)
+    if type_name in ("String", "Info"):
+        return attribute_definitions.TextDef(
+            name,
+            label=label,
+            default="" if default is None else str(default),
+            placeholder=_get_legacy_opt_value(option, "placeholder"),
+            tooltip=tooltip,
+            enabled=bool(enabled) and type_name != "Info",
+        )
+    return None
+
+
+def _get_loader_option_defs(
+    loader: Any,
+) -> list[attribute_definitions.AbstractAttrDef]:
+    """Return deduplicated AbstractAttrDef copies defined by ``loader``."""
+    raw_options = None
+    get_options = getattr(loader, "get_options", None)
+    if callable(get_options):
+        try:
+            raw_options = get_options([])
+        except Exception:
+            raw_options = None
+
+    if not raw_options:
+        raw_options = getattr(loader, "options", None) or []
+
+    option_defs: list[attribute_definitions.AbstractAttrDef] = []
+    seen_keys: set[str] = set()
+    for opt in raw_options:
+        if isinstance(opt, attribute_definitions.AbstractAttrDef):
+            attr_def = copy.deepcopy(opt)
+        else:
+            attr_def = _convert_legacy_loader_option(opt)
+            if attr_def is None:
+                continue
+
+        if attr_def.is_value_def:
+            if attr_def.key in seen_keys:
+                continue
+            seen_keys.add(attr_def.key)
+        option_defs.append(attr_def)
+    return option_defs
+
+
+def _build_loader_args_items_from_defs(
+    option_defs: list[attribute_definitions.AbstractAttrDef],
+) -> list[dict[str, Any]]:
+    """Build EnumDef items from a loader's option definitions."""
+    entries: list[dict[str, Any]] = []
+    for opt in option_defs:
+        if not opt.is_value_def:
+            continue
+        opt_label = opt.label or opt.key
+        if isinstance(opt, attribute_definitions.EnumDef):
+            for choice in opt.items:
+                entries.append({
+                    "label": f"{opt_label}: {choice['label']}",
+                    "value": repr({opt.key: choice["value"]}),
+                })
+        elif isinstance(opt, attribute_definitions.BoolDef):
+            for flag in (True, False):
+                entries.append({
+                    "label": f"{opt_label}: {flag}",
+                    "value": repr({opt.key: flag}),
+                })
+        else:
+            entries.append({
+                "label": f"{opt_label}: {opt.default}",
+                "value": repr({opt.key: opt.default}),
+            })
+
+    if not entries:
+        return [{"label": "<No options>", "value": ""}]
+    return [{"label": "<Default>", "value": ""}, *entries]
+
+
 class PlaceholderLoadMixin(object):
     """Mixin prepared for loading placeholder plugins.
 
@@ -1718,6 +2356,46 @@ class PlaceholderLoadMixin(object):
     - 'load_failed' - called when loading of one representation failed
     - 'load_succeed' - called when loading of one representation succeeded
     """
+
+    def _build_loader_enum_items(
+        self,
+        representation_name: Optional[str] = None,
+        extensions: Optional[set[str]] = None,
+    ) -> list[dict[str, Any]]:
+        """Build sorted loader enum items filtered by representation."""
+        loaders_by_name = self.builder.get_loaders_by_name()
+        host_name = self.builder.host_name
+
+        def loader_sort_key(item):
+            loader_name, loader = item
+            label = loader.label or loader_name
+            hosts = getattr(loader, "hosts", None) or []
+            if isinstance(hosts, str):
+                hosts = [hosts]
+            # Loaders explicitly marked for the current host are most
+            #   likely the relevant ones. Keep everything else alphabetical.
+            host_priority = 0 if host_name in hosts else 1
+            return host_priority, label.casefold()
+
+        loader_items = [
+            {
+                "value": loader_name,
+                "label": loader.label or loader_name,
+            }
+            for loader_name, loader in sorted(
+                loaders_by_name.items(), key=loader_sort_key
+            )
+            if _is_loader_compatible_with_representation(
+                loader, representation_name, extensions
+            )
+        ]
+        if not loader_items:
+            # EnumDef requires at least one item. An empty loader list usually
+            #   means the host has no matching loader plugins.
+            loader_items.append(
+                {"label": "<No loaders>", "value": None}
+            )
+        return loader_items
 
     def get_load_plugin_options(self, options=None):
         """Unified attribute definitions for load placeholder.
@@ -1735,12 +2413,6 @@ class PlaceholderLoadMixin(object):
         """
 
         loaders_by_name = self.builder.get_loaders_by_name()
-        loader_items = [
-            {"value": loader_name, "label": loader.label or loader_name}
-            for loader_name, loader in loaders_by_name.items()
-        ]
-
-        loader_items = list(sorted(loader_items, key=lambda i: i["label"]))
         options = options or {}
 
         # Get product base types from all loaders excluding "*"
@@ -1755,6 +2427,8 @@ class PlaceholderLoadMixin(object):
 
         # Sort for readability
         product_base_types = list(sorted(product_base_types))
+        if not product_base_types:
+            product_base_types.append("<No product base types>")
 
         builder_type_enum_items = [
             {"label": "Current folder", "value": "context_folder"},
@@ -1762,7 +2436,7 @@ class PlaceholderLoadMixin(object):
             {"label": "All folders", "value": "all_folders"},
         ]
 
-        link_types = ayon_api.get_link_types(self.builder.project_name)
+        link_types = self.builder.get_link_types()
 
         # Filter link types for folder to folder links
         link_types_enum_items = [
@@ -1791,16 +2465,47 @@ class PlaceholderLoadMixin(object):
             " used."
         )
 
-        product_base_type = options.get("product_base_type")
-        if product_base_type is None:
-            product_base_type = options.get("product_type")
-            if product_base_type is None:
-                product_base_type = options.get("family")
+        product_base_type = _get_product_base_type(options)
+
+        effective_product_base_type = product_base_type
+        if (
+            effective_product_base_type is None
+            and product_base_types != ["<No product base types>"]
+        ):
+            effective_product_base_type = product_base_types[0]
+
+        effective_link_type = options.get("link_type")
+        if effective_link_type is None and link_types_enum_items:
+            effective_link_type = link_types_enum_items[0]["value"]
+
+        selected_repre = options.get("representation") or ""
+        initial_data = {
+            "builder_type": options.get("builder_type") or "context_folder",
+            "link_type": effective_link_type,
+            "product_base_type": effective_product_base_type,
+            "representation": selected_repre,
+            "version": options.get("version", "latest"),
+            "folder_path": options.get("folder_path") or "",
+            "product_name": options.get("product_name") or "",
+        }
+        enum_items = self.get_load_placeholder_enum_items(initial_data)
+
+        selected_loader = options.get("loader")
+        if not selected_loader and enum_items["loader"]:
+            selected_loader = enum_items["loader"][0].get("value")
+        loader_args_items, selected_loader_args = (
+            self._resolve_loader_args_enum_items(
+                selected_loader,
+                existing_value=options.get("loader_args") or "",
+            )
+        )
+        has_loader_args = any(
+            item.get("value") not in (None, "") for item in loader_args_items
+        )
 
         return [
             attribute_definitions.UISeparatorDef(),
-            attribute_definitions.UILabelDef("Main attributes"),
-            attribute_definitions.UISeparatorDef(),
+            attribute_definitions.UILabelDef("**What to load**"),
 
             attribute_definitions.EnumDef(
                 "builder_type",
@@ -1826,11 +2531,11 @@ class PlaceholderLoadMixin(object):
                 default=product_base_type,
                 items=product_base_types
             ),
-            attribute_definitions.TextDef(
+            attribute_definitions.EnumDef(
                 "representation",
                 label="Representation name",
-                default=options.get("representation"),
-                placeholder="ma, abc, ..."
+                default=selected_repre,
+                items=enum_items["representation"],
             ),
             attribute_definitions.EnumDef(
                 "version",
@@ -1850,11 +2555,13 @@ class PlaceholderLoadMixin(object):
                     " in the hero version, are skipped."
                 )
             ),
+            attribute_definitions.UISeparatorDef(),
+            attribute_definitions.UILabelDef("**How to load**"),
             attribute_definitions.EnumDef(
                 "loader",
                 label="Loader",
                 default=options.get("loader"),
-                items=loader_items,
+                items=enum_items["loader"],
                 tooltip=(
                     "Loader"
                     "\nDefines what AYON loader will be used to"
@@ -1863,17 +2570,18 @@ class PlaceholderLoadMixin(object):
                     "\nField is case sensitive."
                 )
             ),
-            attribute_definitions.TextDef(
+            attribute_definitions.EnumDef(
                 "loader_args",
                 label="Loader Arguments",
-                default=options.get("loader_args"),
-                placeholder='{"camera":"persp", "lights":True}',
+                default=selected_loader_args,
+                items=loader_args_items,
+                enabled=has_loader_args,
                 tooltip=(
-                    "Loader"
-                    "\nDefines a dictionary of arguments used to load assets."
-                    "\nUseable arguments depend on current placeholder Loader."
-                    "\nField should be a valid python dict."
-                    " Anything else will be ignored."
+                    "Loader Arguments\n"
+                    "\nDefines loader-specific arguments used to load"
+                    " assets."
+                    "\nAvailable options come from the selected Loader and"
+                    " are disabled when the loader has none."
                 )
             ),
             attribute_definitions.NumberDef(
@@ -1890,11 +2598,10 @@ class PlaceholderLoadMixin(object):
                 )
             ),
             attribute_definitions.UISeparatorDef(),
-            attribute_definitions.UILabelDef("Optional attributes"),
-            attribute_definitions.UISeparatorDef(),
+            attribute_definitions.UILabelDef("**Filters** (optional)"),
             attribute_definitions.TextDef(
                 "folder_path",
-                label="Folder filter",
+                label="Folder path",
                 default=options.get("folder_path"),
                 placeholder="regex filtering by folder path",
                 tooltip=(
@@ -1904,7 +2611,7 @@ class PlaceholderLoadMixin(object):
             ),
             attribute_definitions.TextDef(
                 "product_name",
-                label="Product filter",
+                label="Product name",
                 default=options.get("product_name"),
                 placeholder="regex filtering by product name",
                 tooltip=(
@@ -1929,16 +2636,20 @@ class PlaceholderLoadMixin(object):
         if not loader_args:
             return {}
 
+        if isinstance(loader_args, dict):
+            return dict(loader_args)
+
         try:
-            parsed_args = eval(loader_args)
+            parsed_args = ast.literal_eval(loader_args)
             if isinstance(parsed_args, dict):
                 return parsed_args
 
         except Exception as err:
-            print(
+            self.log.warning(
                 "Error while parsing loader arguments '{}'.\n{}: {}\n\n"
                 "Continuing with default arguments. . .".format(
-                    loader_args, err.__class__.__name__, err))
+                    loader_args, err.__class__.__name__, err)
+            )
 
         return {}
 
@@ -1971,20 +2682,165 @@ class PlaceholderLoadMixin(object):
                 ayon_api.get_hero_versions(
                     project_name,
                     product_ids=product_ids,
-                    fields={"id"},
+                    fields={"id", "version", "productId"},
             ))
 
         else:
             version_entities.extend(
                 version_entity
                 for version_entity in get_last_versions(
-                    project_name, product_ids, fields={"id"}
+                    project_name,
+                    product_ids,
+                    fields={"id", "version", "productId"},
                 ).values()
                 # Version may be none if a product has no versions
                 if version_entity is not None
             )
 
         return version_entities
+
+    def _get_load_folder_entities(self, placeholder_data):
+        """Return folder entities matching 'builder_type' of load options."""
+        project_name = self.builder.project_name
+        builder_type = placeholder_data.get("builder_type")
+        folder_path_regex = placeholder_data.get("folder_path", "")
+
+        if builder_type == "all_folders":
+            return list(get_folders(
+                project_name,
+                folder_path_regex=folder_path_regex,
+                fields={"id", "path"}
+            ))
+
+        if builder_type == "context_folder":
+            folder_entity = self.builder.current_folder_entity
+            if not folder_entity:
+                return []
+            return [folder_entity]
+
+        if builder_type == "linked_folders":
+            if not isinstance(self.builder, AbstractTemplateBuilder):
+                return []
+            # link type from placeholder data or default to "template"
+            link_type = placeholder_data.get("link_type", "template")
+            return list(self.builder.get_linked_folder_entities(
+                link_type=link_type,
+                folder_path_regex=folder_path_regex
+            ))
+
+        return []
+
+    def _validate_load_option_regexes(self, placeholder_data):
+        """Validate regex filters before querying the server."""
+        errors = []
+        for key, label in (
+            ("folder_path", "Folder path"),
+            ("product_name", "Product name"),
+        ):
+            value = placeholder_data.get(key)
+            if not value:
+                continue
+            try:
+                re.compile(value)
+            except re.error as exc:
+                errors.append(
+                    "Invalid {} filter '{}': {}".format(label, value, exc)
+                )
+        if errors:
+            raise ValueError("\n".join(errors))
+
+    def _query_load_options(
+        self,
+        placeholder_data,
+        filter_representation_name=True,
+        filter_product_name=True,
+        placeholder=None,
+    ):
+        """Query folder/product/version/repre entities for load options."""
+        self._validate_load_option_regexes(placeholder_data)
+
+        project_name = self.builder.project_name
+
+        product_base_type = placeholder_data.get("product_base_type")
+        if product_base_type is None:
+            product_base_type = placeholder_data.get("product_type")
+            if product_base_type is None:
+                product_base_type = placeholder_data["family"]
+
+        folder_entities_by_id = {
+            folder_entity["id"]: folder_entity
+            for folder_entity in self._get_load_folder_entities(
+                placeholder_data
+            )
+        }
+        if not folder_entities_by_id:
+            return _LoadQueryResult()
+
+        filter_key = "product_base_types"
+        if ayon_api.get_server_version_tuple() < (1, 14, 0):
+            filter_key = "product_types"
+        filter_kwargs = {
+            filter_key: {product_base_type},
+        }
+
+        product_name_regex = None
+        if filter_product_name:
+            product_name_regex_value = placeholder_data.get("product_name")
+            if product_name_regex_value:
+                product_name_regex = re.compile(product_name_regex_value)
+
+        product_entities_by_id = {
+            product_entity["id"]: product_entity
+            for product_entity in get_products(
+                project_name,
+                folder_ids=set(folder_entities_by_id),
+                **filter_kwargs,
+                fields={"id", "name", "folderId"}
+            )
+            if (
+                product_name_regex is None
+                or product_name_regex.match(product_entity["name"])
+            )
+        }
+        if not product_entities_by_id:
+            return _LoadQueryResult(
+                folder_entities_by_id=folder_entities_by_id
+            )
+
+        if placeholder is None:
+            placeholder = PlaceholderItem("", placeholder_data, self)
+
+        version_entities_by_id = {
+            version_entity["id"]: version_entity
+            for version_entity in self._get_version_entities(
+                project_name,
+                set(product_entities_by_id),
+                placeholder
+            )
+        }
+        if not version_entities_by_id:
+            return _LoadQueryResult(
+                folder_entities_by_id=folder_entities_by_id,
+                product_entities_by_id=product_entities_by_id,
+            )
+
+        representation_names = None
+        if filter_representation_name:
+            representation_name = placeholder_data.get("representation")
+            if representation_name:
+                representation_names = [representation_name]
+
+        representation_entities = list(get_representations(
+            project_name,
+            representation_names=representation_names,
+            version_ids=set(version_entities_by_id)
+        ))
+        return _LoadQueryResult(
+            folder_entities_by_id=folder_entities_by_id,
+            product_entities_by_id=product_entities_by_id,
+            version_entities_by_id=version_entities_by_id,
+            representation_entities=representation_entities,
+        )
 
     def _get_representations(self, placeholder):
         """Prepared query of representations based on load options.
@@ -2012,98 +2868,304 @@ class PlaceholderLoadMixin(object):
         if "asset" in placeholder.data:
             return []
 
-        representation_names = None
-        representation_name: str = placeholder.data["representation"]
-        if representation_name:
-            representation_names = [representation_name]
+        return self._query_load_options(
+            placeholder.data, placeholder=placeholder
+        ).representation_entities
 
-        project_name = self.builder.project_name
-        current_folder_entity = self.builder.current_folder_entity
+    def get_load_placeholder_preview(self, placeholder_data):
+        """Products that would be loaded with current load options.
 
-        folder_path_regex = placeholder.data["folder_path"]
-        product_name_regex_value = placeholder.data["product_name"]
-        product_name_regex = None
-        if product_name_regex_value:
-            product_name_regex = re.compile(product_name_regex_value)
-        product_base_type = placeholder.data.get("product_base_type")
-        if product_base_type is None:
-            product_base_type = placeholder.data.get("product_type")
-            if product_base_type is None:
-                product_base_type = placeholder.data["family"]
+        Use it in 'get_placeholder_preview'. Default implementation of
+        'PlaceholderPlugin.get_placeholder_preview' calls it automatically.
 
-        builder_type = placeholder.data["builder_type"]
-        folder_ids = []
-        if builder_type == "all_folders":
-            folder_ids = {
-                folder_entity["id"]
-                for folder_entity in get_folders(
-                    project_name,
-                    folder_path_regex=folder_path_regex,
-                    fields={"id"}
-                )
-            }
+        Args:
+            placeholder_data (dict[str, Any]): Placeholder options.
 
-        elif builder_type == "context_folder":
-            folder_ids = [current_folder_entity["id"]]
+        Returns:
+            PlaceholderPreview: Products matching the options.
 
-        elif builder_type == "linked_folders":
-            # link type from placeholder data or default to "template"
-            link_type = placeholder.data.get("link_type", "template")
-            # Get all linked folders for the current folder
-            if hasattr(self, "builder") and isinstance(
-                    self.builder, AbstractTemplateBuilder):
-                # self.builder: AbstractTemplateBuilder
-                folder_ids = [
-                    linked_folder_entity["id"]
-                    for linked_folder_entity in (
-                        self.builder.get_linked_folder_entities(
-                            link_type=link_type,
-                            folder_path_regex=folder_path_regex
-                        )
-                    )
-                ]
-
-        if not folder_ids:
-            return []
-
-        filter_key = "product_base_types"
-        if ayon_api.get_server_version_tuple() < (1, 14, 0):
-            filter_key = "product_types"
-        filter_kwargs = {
-            filter_key: {product_base_type},
-        }
-
-        products = list(get_products(
-            project_name,
-            folder_ids=folder_ids,
-            **filter_kwargs,
-            fields={"id", "name"}
-        ))
-        filtered_product_ids = set()
-        for product in products:
-            if (
-                product_name_regex is None
-                or product_name_regex.match(product["name"])
-            ):
-                filtered_product_ids.add(product["id"])
-
-        if not filtered_product_ids:
-            return []
-
-        version_ids = set(
-            version["id"]
-            for version in self._get_version_entities(
-                project_name,
-                filtered_product_ids,
-                placeholder
+        """
+        if "asset" in placeholder_data:
+            return PlaceholderPreview(
+                title="Legacy placeholder",
+                hint=(
+                    "Placeholder was created in OpenPype and can't be"
+                    " populated in AYON. Create a new placeholder to"
+                    " replace it."
+                ),
+                is_error=True,
             )
+
+        product_base_type = _get_product_base_type(placeholder_data)
+        if not product_base_type:
+            return PlaceholderPreview(
+                title="Nothing to load",
+                hint=(
+                    "Fill in 'Product base type' to see which products"
+                    " would be loaded."
+                ),
+            )
+
+        if (
+            placeholder_data.get("builder_type") == "all_folders"
+            and not placeholder_data.get("folder_path")
+        ):
+            return PlaceholderPreview(
+                title="Filter folders for preview",
+                hint=(
+                    "Enter a folder path filter to preview what would be"
+                    " loaded from all folders. Unfiltered all-folders"
+                    " previews can query the whole project."
+                ),
+            )
+
+        try:
+            result = self._query_load_options(placeholder_data)
+        except Exception as exc:
+            return PlaceholderPreview(
+                title="Preview failed",
+                hint=str(exc),
+                is_error=True,
+            )
+
+        items = []
+        for repre_entity in result.representation_entities:
+            version_entity = result.version_entities_by_id.get(
+                repre_entity["versionId"]
+            )
+            if version_entity is None:
+                continue
+            product_entity = result.product_entities_by_id.get(
+                version_entity.get("productId")
+            )
+            if product_entity is None:
+                continue
+            folder_entity = result.folder_entities_by_id.get(
+                product_entity["folderId"]
+            )
+            folder_path = "<unknown>"
+            if folder_entity is not None:
+                folder_path = folder_entity.get("path") or folder_path
+
+            version = version_entity.get("version")
+            if version is None:
+                version_label = "v???"
+            elif version < 0:
+                # Hero versions have negative version numbers
+                version_label = "HERO"
+            else:
+                version_label = "v{:0>3}".format(version)
+
+            items.append(PlaceholderPreviewItem(
+                label="{}/{}".format(folder_path, product_entity["name"]),
+                detail="{} - {}".format(version_label, repre_entity["name"]),
+            ))
+
+        items.sort(key=lambda item: (item.label, item.detail or ""))
+
+        hint = None
+        loader_name = placeholder_data.get("loader")
+        if not loader_name:
+            hint = "No loader is selected, nothing will be loaded."
+        elif loader_name not in self.builder.get_loaders_by_name():
+            hint = "Loader '{}' is not available in this host.".format(
+                loader_name
+            )
+
+        if not items:
+            return PlaceholderPreview(
+                title="Nothing to load",
+                hint=hint or (
+                    "No representations match the filled in options in the"
+                    " current context."
+                ),
+                is_error=bool(hint),
+            )
+
+        max_items = 30
+        hidden_items_count = max(0, len(items) - max_items)
+        return PlaceholderPreview(
+            title="Would load {} representation{}".format(
+                len(items), "" if len(items) == 1 else "s"
+            ),
+            items=items[:max_items],
+            hint=hint,
+            is_error=bool(hint),
+            hidden_items_count=hidden_items_count,
         )
 
-        return list(get_representations(
-            project_name,
-            representation_names=representation_names,
-            version_ids=version_ids
-        ))
+    def _get_folder_path_completions(self, placeholder_data):
+        """Return sorted folder paths available for current builder type."""
+        try:
+            folders = self._get_load_folder_entities(
+                dict(placeholder_data, folder_path="")
+            )
+        except Exception:
+            self.log.debug(
+                "Failed to collect folder path completions.", exc_info=True
+            )
+            return []
+        return sorted({
+            folder["path"] for folder in folders if folder.get("path")
+        })
+
+    def get_load_placeholder_completions(self, placeholder_data):
+        """Return completion suggestions by option key for load options."""
+        output = {}
+        folder_paths = self._get_folder_path_completions(placeholder_data)
+        if folder_paths:
+            output["folder_path"] = folder_paths
+
+        product_base_type = _get_product_base_type(placeholder_data)
+        if not product_base_type:
+            return output
+
+        if (
+            placeholder_data.get("builder_type") == "all_folders"
+            and not placeholder_data.get("folder_path")
+        ):
+            # Avoid querying the whole project for suggestions.
+            return output
+
+        try:
+            result = self._query_load_options(
+                placeholder_data,
+                filter_representation_name=False,
+                filter_product_name=False,
+            )
+        except Exception:
+            self.log.debug(
+                "Failed to collect placeholder completions.", exc_info=True
+            )
+            return output
+
+        output["representation"] = sorted({
+            repre_entity["name"]
+            for repre_entity in result.representation_entities
+        })
+        output["product_name"] = sorted({
+            product_entity["name"]
+            for product_entity in result.product_entities_by_id.values()
+        })
+        return output
+
+    def _query_representation_extensions(
+        self, placeholder_data: dict[str, Any]
+    ) -> dict[str, set[str]]:
+        """Query extensions grouped by representation name for load options."""
+        if not _get_product_base_type(placeholder_data):
+            return {}
+
+        try:
+            result = self._query_load_options(
+                placeholder_data,
+                filter_representation_name=False,
+                filter_product_name=False,
+            )
+        except Exception:
+            self.log.debug(
+                "Failed to query representation extensions.", exc_info=True
+            )
+            return {}
+
+        exts_by_repre: dict[str, set[str]] = {}
+        for repre_entity in result.representation_entities:
+            name = repre_entity.get("name")
+            if not name:
+                continue
+            exts = exts_by_repre.setdefault(name, set())
+            ext = repre_entity.get("context", {}).get("ext", "")
+            if not ext:
+                path = repre_entity.get("attrib", {}).get("path", "")
+                if path:
+                    ext = os.path.splitext(path)[-1] or ""
+
+            ext = ext.lstrip(".").lower()
+            if ext:
+                exts.add(ext)
+        return exts_by_repre
+
+    def get_load_placeholder_enum_items(
+        self,
+        placeholder_data: dict[str, Any],
+        reset_invalid_representation: bool = False,
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Synchronize ``representation`` and ``loader`` dropdown items."""
+        exts_by_repre = self._query_representation_extensions(placeholder_data)
+        repre_items: list[dict[str, Any]] = [{"label": "<Any>", "value": ""}]
+        for name in sorted(exts_by_repre):
+            exts = sorted(exts_by_repre[name])
+            label = (
+                f"{name} ({', '.join(exts)})"
+                if exts and exts != [name.lower()]
+                else name
+            )
+            repre_items.append({"label": label, "value": name})
+
+        selected = placeholder_data.get("representation") or ""
+        if reset_invalid_representation:
+            effective_repre = (
+                selected if selected and selected in exts_by_repre else ""
+            )
+        else:
+            effective_repre = selected
+            if selected and selected not in exts_by_repre:
+                repre_items.append({"label": selected, "value": selected})
+
+        loader_items = self._build_loader_enum_items(
+            representation_name=effective_repre,
+            extensions=exts_by_repre.get(effective_repre),
+        )
+        return {"representation": repre_items, "loader": loader_items}
+
+    def _resolve_loader_args_enum_items(
+        self,
+        loader_name: Optional[str],
+        existing_value: Any = "",
+    ) -> tuple[list[dict[str, Any]], str]:
+        """Build loader_args items and normalize an existing selection."""
+        option_defs: list[attribute_definitions.AbstractAttrDef] = []
+        if loader_name:
+            loader = self.builder.get_loaders_by_name().get(loader_name)
+            if loader is not None:
+                option_defs = _get_loader_option_defs(loader)
+        items = _build_loader_args_items_from_defs(option_defs)
+
+        existing_str = (
+            repr(existing_value)
+            if isinstance(existing_value, dict)
+            else (existing_value or "")
+        )
+        if not existing_str:
+            return items, ""
+
+        parsed_existing = self.parse_loader_args(existing_str)
+        if parsed_existing:
+            for item in items:
+                val = item.get("value")
+                if val and self.parse_loader_args(val) == parsed_existing:
+                    return items, val
+        if any(item.get("value") == existing_str for item in items):
+            return items, existing_str
+        items.append({"label": existing_str, "value": existing_str})
+        return items, existing_str
+
+    def get_load_placeholder_loader_args_items(
+        self,
+        placeholder_data: dict[str, Any],
+        preserve_existing: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Return loader_args enum items for the selected loader."""
+        existing = (
+            placeholder_data.get("loader_args") or ""
+            if preserve_existing
+            else ""
+        )
+        items, _ = self._resolve_loader_args_enum_items(
+            placeholder_data.get("loader"),
+            existing_value=existing,
+        )
+        return items
 
     def _before_placeholder_load(self, placeholder):
         """Can be overridden. It's called before placeholder representations
@@ -2279,6 +3341,39 @@ class PlaceholderLoadMixin(object):
 
         pass
 
+    def get_load_placeholder_label(self, placeholder_item):
+        """Build a concise label from a load placeholder's options.
+
+        Includes ``product_base_type``, the ``product_name`` filter when set
+        (ignoring a catch-all ``.*``), and ``representation``.
+
+        Args:
+            placeholder_item (PlaceholderItem): Placeholder item to label.
+
+        Returns:
+            str: Formatted label, or empty string when no fields are set.
+
+        """
+        data = placeholder_item.data
+        product_base_type = (
+            data.get("product_base_type")
+            or data.get("product_type")
+            or data.get("family")
+            or ""
+        ).strip()
+        product_name = (data.get("product_name") or "").strip()
+        if product_name == ".*":
+            product_name = ""
+        representation = (data.get("representation") or "").strip()
+
+        main_parts = [
+            part for part in (product_base_type, product_name) if part
+        ]
+        main = " \u00b7 ".join(main_parts)
+        if main and representation:
+            return "{} ({})".format(main, representation)
+        return main or representation
+
     def delete_placeholder(self, placeholder):
         """Called when all item population is done."""
         self.log.debug("Clean up of placeholder is not implemented.")
@@ -2323,8 +3418,7 @@ class PlaceholderCreateMixin(object):
         options = options or {}
         return [
             attribute_definitions.UISeparatorDef(),
-            attribute_definitions.UILabelDef("Main attributes"),
-            attribute_definitions.UISeparatorDef(),
+            attribute_definitions.UILabelDef("**What to create**"),
 
             attribute_definitions.EnumDef(
                 "creator",
@@ -2375,6 +3469,83 @@ class PlaceholderCreateMixin(object):
                 )
             )
         ]
+
+    def get_create_placeholder_label(self, placeholder_item):
+        """Build a concise label from a create placeholder's options."""
+        data = placeholder_item.data
+        creator_name = (data.get("creator") or "").strip()
+        variant = (data.get("create_variant") or "").strip()
+
+        creator_label = creator_name
+        if creator_name:
+            creator = self.builder.get_creators_by_name().get(creator_name)
+            if creator is not None and creator.label:
+                creator_label = creator.label
+
+        parts = [part for part in (creator_label, variant) if part]
+        return " \u00b7 ".join(parts)
+
+    def get_create_placeholder_preview(self, placeholder_data):
+        """Preview publish instance created with current create options."""
+        creator_name = placeholder_data.get("creator")
+        if not creator_name:
+            return PlaceholderPreview(
+                title="Nothing to create",
+                hint=(
+                    "Fill in 'Creator' to see which publish instance would"
+                    " be created."
+                ),
+            )
+
+        creator_plugin = self.builder.get_creators_by_name().get(creator_name)
+        if creator_plugin is None:
+            return PlaceholderPreview(
+                title="Preview failed",
+                hint="Creator '{}' is not available in this host.".format(
+                    creator_name
+                ),
+                is_error=True,
+            )
+
+        folder_entity = self.builder.current_folder_entity
+        if not folder_entity:
+            return PlaceholderPreview(
+                title="Preview failed",
+                hint="Current context does not have set folder.",
+                is_error=True,
+            )
+
+        create_variant = placeholder_data.get("create_variant") or ""
+        try:
+            product_name = creator_plugin.get_product_name(
+                self.builder.project_name,
+                folder_entity,
+                self.builder.current_task_entity,
+                create_variant,
+                self.builder.host_name,
+            )
+        except Exception as exc:
+            return PlaceholderPreview(
+                title="Preview failed",
+                hint=str(exc),
+                is_error=True,
+            )
+
+        state = "active"
+        if not placeholder_data.get("active", True):
+            state = "inactive"
+
+        return PlaceholderPreview(
+            title="Would create 1 publish instance",
+            items=[PlaceholderPreviewItem(
+                label="{}/{}".format(
+                    folder_entity["path"], product_name
+                ),
+                detail="{} - {}".format(
+                    creator_plugin.label or creator_name, state
+                ),
+            )],
+        )
 
     def populate_create_placeholder(self, placeholder, pre_create_data=None):
         """Create placeholder is going to create matching publishabe instance.
