@@ -1201,22 +1201,79 @@ def _ffmpeg_prores_codec_args(stream_data, source_ffmpeg_cmd):
     return output
 
 
+# ffprobe h264 profile names mapped to libx264 '-profile:v' values. Intra
+# profiles are left out on purpose, libx264 has no option for them.
+_H264_PROFILES = {
+    "Constrained Baseline": "baseline",
+    "Baseline": "baseline",
+    "Main": "main",
+    "High": "high",
+    "High 10": "high10",
+    "High 4:2:2": "high422",
+    "High 4:4:4 Predictive": "high444",
+}
+
+
+def _get_source_video_encoder(args: list[str]) -> Optional[str]:
+    """Video encoder set in ffmpeg command arguments, if any."""
+    for idx, arg in enumerate(args[:-1]):
+        if arg in ("-c:v", "-codec:v", "-vcodec"):
+            return args[idx + 1]
+    return None
+
+
+def _is_libx264_source(stream_data, source_args: list[str]) -> bool:
+    """Was the input encoded with libx264.
+
+    The 'encoder' tag (e.g. 'Lavc61.19.100 libx264') is written by ffmpeg
+    to mov/mp4 streams. When it is missing, the encoder from the source
+    command is used, where 'h264' (or no encoder) resolves to libx264.
+    """
+    tags = stream_data.get("tags") or {}
+    encoder_tag = tags.get("encoder")
+    if encoder_tag:
+        return encoder_tag.endswith("libx264")
+    encoder = _get_source_video_encoder(source_args)
+    return encoder in (None, "h264", "libx264")
+
+
 def _ffmpeg_h264_codec_args(stream_data, source_ffmpeg_cmd):
     output = ["-codec:v", "h264"]
 
-    # Use arguments from source if are available source arguments
+    source_args = []
     if source_ffmpeg_cmd:
-        copy_args = (
-            "-crf",
-            "-b:v", "-vb",
-            "-minrate", "-minrate:",
-            "-maxrate", "-maxrate:",
-            "-bufsize", "-bufsize:"
-        )
-        args = source_ffmpeg_cmd.split(" ")
-        for idx, arg in enumerate(args):
-            if arg in copy_args:
-                output.extend([arg, args[idx + 1]])
+        source_args = source_ffmpeg_cmd.split(" ")
+
+    copy_args = {
+        "-crf",
+        "-b:v", "-vb",
+        "-minrate", "-minrate:",
+        "-maxrate", "-maxrate:",
+        "-bufsize", "-bufsize:",
+    }
+    # Encoder options are libx264 specific, e.g. h264_nvenc uses different
+    #   preset names that would make libx264 fail.
+    is_libx264 = _is_libx264_source(stream_data, source_args)
+    if is_libx264:
+        copy_args |= {
+            "-preset", "-tune",
+            "-profile", "-profile:v",
+            "-level", "-level:v",
+            "-x264-params", "-x264opts",
+        }
+
+    # Use arguments from source if are available source arguments
+    copied = set()
+    for idx, arg in enumerate(source_args[:-1]):
+        if arg in copy_args:
+            output.extend([arg, source_args[idx + 1]])
+            copied.add(arg.split(":")[0])
+
+    # Keep profile of the input when the source command did not set it
+    if is_libx264 and "-profile" not in copied:
+        profile = _H264_PROFILES.get(stream_data.get("profile"))
+        if profile:
+            output.extend(["-profile:v", profile])
 
     pix_fmt = stream_data.get("pix_fmt")
     if pix_fmt:
