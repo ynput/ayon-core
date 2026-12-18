@@ -50,9 +50,19 @@ def test_get_section_label(plugin, expected):
     assert plugin.get_section_label() == expected
 
 
+class SubmitOptional(ValidateOptional):
+    section_label = "Farm"
+
+
 def test_optional_toggle_section():
     """Only the toggle is in the optional section, options of the plugin
     stay in its own section."""
     toggle, option = ValidateOptional.get_attribute_defs()
     assert toggle.section == "Optional plug-ins"
+    assert option.section is None
+
+
+def test_optional_toggle_follows_section_label():
+    toggle, option = SubmitOptional.get_attribute_defs()
+    assert toggle.section == "Farm"
     assert option.section is None

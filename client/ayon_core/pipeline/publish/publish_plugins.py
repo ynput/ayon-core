@@ -361,7 +361,7 @@ class OptionalPyblishPluginMixin(AYONPyblishPluginMixin):
                 default=active,
                 label=label,
                 tooltip=cls.optional_tooltip,
-                section="Optional plug-ins",
+                section=cls.section_label or "Optional plug-ins",
             )
         ]
 
