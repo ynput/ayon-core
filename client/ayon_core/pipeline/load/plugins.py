@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 import collections
+import contextlib
 import logging
 import os
 import typing
@@ -546,6 +547,25 @@ class LoadPlugin(ABC):
     def post_initialize(self) -> None:
         """Called when all plugins are discovered and initialized."""
         pass
+
+    @contextlib.contextmanager
+    def operation_scope(self, operation: str):
+        """Scope around the plugin's calls during one load operation.
+
+        'LoadContext' enters it when it first calls the plugin during an
+            operation and leaves it when the operation finishes, e.g. to
+            make the operation one undo step or to pause viewport updates.
+            Plugins with the same implementation, e.g. from a host's base
+            plugin, share one scope: a switch between them or a layout
+            that loads its elements is one step. Plugins that can't be
+            undone keep this default, which does nothing.
+
+        Args:
+            operation (str): "load", "update", "remove" or "switch" of the
+                outermost operation, e.g. to name the undo step.
+
+        """
+        yield
 
     def apply_settings(self, project_settings: dict[str, Any]) -> None:
         """Apply project settings to the plugin.

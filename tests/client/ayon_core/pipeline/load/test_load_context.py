@@ -4,6 +4,7 @@ Plugins are injected through a patched discovery, no server is needed.
 """
 from __future__ import annotations
 
+import contextlib
 import uuid
 from types import SimpleNamespace
 
@@ -885,53 +886,48 @@ def test_default_loader_action_loads_whole_selection(load_context_factory):
     assert plugin.options == [{"count": 4}] * 3
 
 
-class OperationHost(FakeHost):
-    def __init__(self, records=None):
-        super().__init__(records)
-        self.operations = []
+class ScopedPlugin(SceneLoadPlugin):
+    """Plugin with an operation scope, e.g. from a host's base plugin."""
+    scopes = []
 
-    def load_operation(self, operation):
-        import contextlib
+    @contextlib.contextmanager
+    def operation_scope(self, operation):
+        ScopedPlugin.scopes.append(operation)
+        yield
+        ScopedPlugin.scopes.append("exit")
 
-        @contextlib.contextmanager
-        def scope():
-            self.operations.append(operation)
-            yield
-            self.operations.append("exit")
-
-        return scope()
-
-
-class SharedDataPlugin(SceneLoadPlugin):
     def load(self, item):
         data = self.load_context.operation_shared_data
         data["loads"] = data.get("loads", 0) + 1
         return super().load(item)
 
-    def remove(self, container):
-        data = self.load_context.operation_shared_data
-        data.setdefault("removed", []).append(container.id)
-        super().remove(container)
+
+class OtherScopedPlugin(ScopedPlugin):
+    pass
 
 
 def test_operation_scope_wraps_nested_calls(load_context_factory):
-    host = OperationHost()
+    ScopedPlugin.scopes = []
     load_context = load_context_factory(
-        [SharedDataPlugin, OtherScenePlugin], host=host
+        [ScopedPlugin, OtherScopedPlugin, SceneLoadPlugin]
     )
     old = load_context.load_representations(
-        "OtherScenePlugin", [make_context()]
+        "OtherScopedPlugin", [make_context()]
     ).containers[0]
-    assert host.operations == ["load", "exit"]
+    assert ScopedPlugin.scopes == ["load", "exit"]
 
-    # Switch loads, then removes through another plugin in the same scope
+    # Switch loads, then removes through the other plugin in the same scope
     result = load_context.switch_containers(
-        "SharedDataPlugin", [(old, make_context())]
+        "ScopedPlugin", [(old, make_context())]
     )
     assert result.success, result.errors
-    assert host.operations == ["load", "exit", "switch", "exit"]
+    assert ScopedPlugin.scopes == ["load", "exit", "switch", "exit"]
     with pytest.raises(UnavailableSharedData):
         load_context.operation_shared_data
+
+    # A plugin without a scope enters none
+    load_context.load_representations("SceneLoadPlugin", [make_context()])
+    assert ScopedPlugin.scopes == ["load", "exit", "switch", "exit"]
 
 
 def test_default_options_are_filled(load_context_factory):

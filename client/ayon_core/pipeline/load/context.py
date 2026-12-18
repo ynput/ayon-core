@@ -49,8 +49,8 @@ def _operation(operation: str):
     """Run a public 'LoadContext' method as one load operation.
 
     Args:
-        operation (str): Name of the operation passed to the host's
-            'load_operation', "load", "update", "remove" or "switch".
+        operation (str): Name of the operation passed to the plugins'
+            'operation_scope', "load", "update", "remove" or "switch".
     """
     def decorator(method):
         @functools.wraps(method)
@@ -77,6 +77,9 @@ class LoadContext:
         self._host: AbstractHost = host
         self._collection_shared_data: dict[str, Any] | None = None
         self._operation_shared_data: dict[str, Any] | None = None
+        self._operation: str | None = None
+        self._operation_stack: contextlib.ExitStack | None = None
+        self._operation_scopes: set[Callable] = set()
         self._plugins: dict[str, LoadPlugin] = {}
         self._plugins_discovered: bool = False
         self._project_settings: dict[str, Any] | None = None
@@ -216,23 +219,43 @@ class LoadContext:
     def _operation_scope(self, operation: str):
         """Scope of one operation, entered once also for nested calls.
 
-        The host's 'load_operation' wraps the operation, e.g. to make it
-            one undo step. Nested calls run in the outermost operation.
+        Plugin scopes entered during the operation are left when it
+            finishes, see '_enter_plugin_scope'. Nested calls run in the
+            outermost operation.
         """
         if self._operation_shared_data is not None:
             yield
             return
 
         self._operation_shared_data = {}
+        self._operation = operation
         try:
-            load_operation = getattr(self._host, "load_operation", None)
-            if load_operation is None:
+            with contextlib.ExitStack() as stack:
+                self._operation_stack = stack
                 yield
-            else:
-                with load_operation(operation):
-                    yield
         finally:
             self._operation_shared_data = None
+            self._operation = None
+            self._operation_stack = None
+            self._operation_scopes = set()
+
+    def _enter_plugin_scope(self, plugin: LoadPlugin) -> None:
+        """Enter the plugin's 'operation_scope' once per operation.
+
+        Plugins with the same implementation share one scope.
+        """
+        if self._operation_stack is None:
+            return
+        scope = type(plugin).operation_scope
+        if (
+            scope is LoadPlugin.operation_scope
+            or scope in self._operation_scopes
+        ):
+            return
+        self._operation_scopes.add(scope)
+        self._operation_stack.enter_context(
+            plugin.operation_scope(self._operation)
+        )
 
     def get_representation_contexts(
         self,
@@ -704,6 +727,7 @@ class LoadContext:
         if not items:
             return []
         try:
+            self._enter_plugin_scope(plugin)
             results = list(method(items))
         except Exception as exc:
             self.log.warning(
