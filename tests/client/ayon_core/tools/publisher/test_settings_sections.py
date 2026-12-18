@@ -280,6 +280,7 @@ def test_plugin_toggle_disables_options_in_all_sections(qtbot, tmp_path):
     publish_defs = [_plugin_info("ExtractA", "Extract A", [
         BoolDef("active", label="Extract A", default=True),
         BoolDef("a_option", label="A option", default=False),
+        BoolDef("a_locked", label="A locked", enabled=False),
         BoolDef("a_farm", label="A on farm", section="Farm"),
     ], {"active": False})]
     widget = _make_widget(qtbot, tmp_path, [], publish_defs)
@@ -297,6 +298,30 @@ def test_plugin_toggle_disables_options_in_all_sections(qtbot, tmp_path):
     assert sections[0].enabled is True
     assert widgets["a_option"].isEnabled()
     assert widgets["a_farm"].isEnabled()
+    assert not widgets["a_locked"].isEnabled()
+
+
+def test_reused_option_widget_is_enabled(qtbot, tmp_path):
+    """Widget disabled by plugin toggle is enabled when reused."""
+    off_defs = [_plugin_info("ExtractA", "Extract A", [
+        BoolDef("active", label="Extract A", default=True),
+        BoolDef("a_option", label="A option", default=False),
+    ], {"active": False})]
+    widget = _make_widget(qtbot, tmp_path, [], off_defs)
+    widget.set_current_instances([SimpleNamespace(id=INSTANCE_ID)], False, [])
+    attrs_widget = widget.publish_attrs_widget
+    option_widget = _widgets_by_key(attrs_widget)["a_option"]
+    assert not option_widget.isEnabled()
+
+    attrs_widget._controller._publish_defs = [
+        _plugin_info("ExtractA", "Extract A", [
+            BoolDef("a_option", label="A option", default=False),
+        ])
+    ]
+    widget.set_current_instances([SimpleNamespace(id=INSTANCE_ID)], False, [])
+
+    assert _widgets_by_key(attrs_widget)["a_option"] is option_widget
+    assert option_widget.isEnabled()
 
 
 def test_creator_sections_after_settings_without_section(qtbot, tmp_path):

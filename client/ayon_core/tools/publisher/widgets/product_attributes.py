@@ -131,6 +131,17 @@ def _is_active_def(attr_def: AbstractAttrDef) -> bool:
     return isinstance(attr_def, BoolDef) and attr_def.key == "active"
 
 
+def _set_plugin_widgets_enabled(
+    widgets: list[QtWidgets.QWidget], enabled: bool
+) -> None:
+    """Options of disabled plugin are not used."""
+    for widget in widgets:
+        if isinstance(widget, BaseAttrDefWidget):
+            widget.setEnabled(enabled and widget.attr_def.enabled)
+        else:
+            widget.setEnabled(enabled)
+
+
 @dataclass
 class _PluginSectionDefs:
     """Definitions of a publish plugin in one section.
@@ -410,6 +421,9 @@ class _BaseAttrsWidget(QtWidgets.QWidget):
             widget.revert_to_default_requested.connect(
                 self._on_request_revert_to_default
             )
+        else:
+            # Toggle of plugin may have disabled the widget
+            widget.setEnabled(attr_def.enabled)
         self._attr_def_widgets.append(widget)
         return widget
 
@@ -805,13 +819,11 @@ class PublishPluginAttrsWidget(_BaseAttrsWidget):
                     (section.anchor, first_row, len(self._filter_rows))
                 )
 
-        # Options of disabled plugin are not used
         for attr_def_info, enabled in toggles:
             attr_def_info.plugin_widgets = widgets_by_plugin[
                 attr_def_info.plugin_name
             ]
-            for widget in attr_def_info.plugin_widgets:
-                widget.setEnabled(enabled)
+            _set_plugin_widgets_enabled(attr_def_info.plugin_widgets, enabled)
 
         self._finish_content(prev_widgets)
 
@@ -959,8 +971,7 @@ class PublishPluginAttrsWidget(_BaseAttrsWidget):
             value
         )
         # Changes made in UI are not emitted back as value changes
-        for widget in attr_def_info.plugin_widgets:
-            widget.setEnabled(bool(value))
+        _set_plugin_widgets_enabled(attr_def_info.plugin_widgets, bool(value))
         section = attr_def_info.plugin_section
         if section is not None:
             section.enabled = bool(value)
