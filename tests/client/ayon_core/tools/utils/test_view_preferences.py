@@ -479,6 +479,9 @@ class _WorkfilesController(_Controller):
     def get_user_items_by_name(self):
         return {}
 
+    def get_published_version_items(self, folder_id, rootless_paths):
+        return {}
+
     def set_selected_workfile_path(self, rootless_path, path, entity_id):
         self.selected_paths.append(path)
 
