@@ -210,8 +210,7 @@ def _widgets_by_key(attrs_widget):
 def test_section_titles(qtbot, tmp_path):
     """Plugin options are titled by the plugin section label.
 
-    A label after a separator in product settings is an outline entry,
-    without html tags. A label of plugin options stays a row.
+    Labels are rows, also a label after a separator.
     """
     creator_defs = _creator_info([
         BoolDef("use_cache", label="Use cache", default=False),
@@ -230,7 +229,7 @@ def test_section_titles(qtbot, tmp_path):
     widget.set_current_instances([SimpleNamespace(id=INSTANCE_ID)], False, [])
 
     titles = [entry.title for entry in widget._outline_widget._entries]
-    assert titles == ["Product settings", "Export", "Extract USD"]
+    assert titles == ["Product settings", "Extract USD"]
     assert _visible_keys(widget.publish_attrs_widget) == [
         "usd_label", "strip"
     ]

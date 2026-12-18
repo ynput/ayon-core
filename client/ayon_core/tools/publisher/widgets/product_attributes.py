@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import html
-import re
 import typing
 from dataclasses import dataclass, field
 from typing import Dict, List, Any
@@ -119,11 +118,6 @@ class _SectionHeader(QtWidgets.QWidget):
     def set_toggle_widget(self, widget: QtWidgets.QWidget) -> None:
         self.layout().insertWidget(0, widget, 0)
         widget.setVisible(True)
-
-
-def _get_title_text(label: str) -> str:
-    """Plain text of label that may contain html tags."""
-    return html.unescape(re.sub(r"<[^>]+>", "", label)).strip()
 
 
 def _is_active_def(attr_def: AbstractAttrDef) -> bool:
@@ -597,7 +591,6 @@ class CreatorAttrsWidget(_BaseAttrsWidget):
                 self._section_infos.append(AttrsSectionInfo(title, header))
                 row += 1
             first_row = len(self._filter_rows)
-            prev_def = None
             for attr_def, info_by_id in items:
                 if isinstance(attr_def, ButtonDef):
                     inner_callback = CreateButtonCallback(
@@ -648,18 +641,12 @@ class CreatorAttrsWidget(_BaseAttrsWidget):
                 label = attr_def.label
                 if isinstance(attr_def, UILabelDef):
                     label = None
-                    # Label after a separator is a title of group of settings
-                    if isinstance(prev_def, UISeparatorDef):
-                        self._section_infos.append(AttrsSectionInfo(
-                            _get_title_text(attr_def.label), widget
-                        ))
 
                 elif attr_def.is_value_def:
                     is_overriden = any(
                         item["value"] != item["default"]
                         for item in info_by_id.values()
                     )
-                prev_def = attr_def
 
                 row_widgets = [widget]
                 if label:
