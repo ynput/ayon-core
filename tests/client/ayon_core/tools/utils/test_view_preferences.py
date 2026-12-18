@@ -500,7 +500,7 @@ def test_workfiles_columns(qtbot, task_queue, menus):
     menu = menus[-1]
     assert [action.text() for action in menu.actions()] == ["Columns"]
     assert not _get_action(menu, "Author").isChecked()
-    _get_action(menu, "Date Modified").trigger()
+    _get_action(menu, "Date modified").trigger()
     assert view.isColumnHidden(2)
     assert controller.stored == [
         ("files", {"author": False, "date_modified": False})
