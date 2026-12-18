@@ -59,7 +59,7 @@ class PublishAttrDefsInfo:
     attr_defs: list[AbstractAttrDef]
     values: dict[str, list[tuple[str, Any, Any]]]
     instance_ids: list[str | None]
-    plugin_label: str = ""
+    section_label: str
 
     def to_data(self) -> dict[str, Any]:
         return dict(
@@ -67,7 +67,7 @@ class PublishAttrDefsInfo:
             attr_defs=serialize_attr_defs(self.attr_defs),
             values=self.values,
             instance_ids=self.instance_ids,
-            plugin_label=self.plugin_label,
+            section_label=self.section_label,
         )
 
     @classmethod
@@ -77,7 +77,7 @@ class PublishAttrDefsInfo:
             attr_defs=deserialize_attr_defs(data["attr_defs"]),
             values=data["values"],
             instance_ids=data["instance_ids"],
-            plugin_label=data["plugin_label"],
+            section_label=data["section_label"],
         )
 
 
