@@ -324,11 +324,18 @@ def _create_window(qtbot, controller):
     other_splitter = QtWidgets.QSplitter(window)
     other_splitter.addWidget(QtWidgets.QWidget(other_splitter))
     other_splitter.addWidget(QtWidgets.QWidget(other_splitter))
+    view = QtWidgets.QTreeView(window)
+    model = QtGui.QStandardItemModel(0, 3, view)
+    view.setModel(model)
     layout = QtWidgets.QVBoxLayout(window)
     layout.addWidget(splitter)
     layout.addWidget(other_splitter)
+    layout.addWidget(view)
     keeper = WindowStateKeeper(
-        window, controller, {"main": splitter, "other": other_splitter}
+        window,
+        controller,
+        {"main": splitter, "other": other_splitter},
+        {"view": view.header()},
     )
     return keeper, window, splitter, other_splitter
 
@@ -354,6 +361,7 @@ def test_window_state_is_restored(qtbot):
         "geometry": [40, 50, 400, 300],
         "maximized": False,
         "splitters": {"main": sizes},
+        "columns": {},
     }
 
     keeper, window, splitter, other_splitter = _create_window(
@@ -404,6 +412,68 @@ def test_window_state_off_screen_is_not_restored(qtbot, geometry):
     # Sizes of splitters belong to the size of the window
     first, second = splitter.sizes()
     assert abs(first - second) <= 1
+
+
+def _resize_column(header, column, size):
+    """Resize column while mouse is pressed on header, like a user."""
+    viewport = header.viewport()
+    for event_type, buttons in (
+        (QtCore.QEvent.MouseButtonPress, QtCore.Qt.LeftButton),
+        (QtCore.QEvent.MouseButtonRelease, QtCore.Qt.NoButton),
+    ):
+        if event_type == QtCore.QEvent.MouseButtonRelease:
+            header.resizeSection(column, size)
+        event = QtGui.QMouseEvent(
+            event_type,
+            QtCore.QPointF(1, 1),
+            QtCore.QPointF(viewport.mapToGlobal(QtCore.QPoint(1, 1))),
+            QtCore.Qt.LeftButton,
+            buttons,
+            QtCore.Qt.NoModifier,
+        )
+        QtWidgets.QApplication.sendEvent(viewport, event)
+
+
+def test_window_state_columns(qtbot):
+    controller = _StateController()
+    keeper, window, _, _ = _create_window(qtbot, controller)
+    window.setGeometry(40, 50, 400, 300)
+    window.show()
+    qtbot.waitExposed(window)
+    header = window.findChild(QtWidgets.QTreeView).header()
+
+    # Widths set by the tool are not stored
+    header.resizeSection(1, 60)
+    window.close()
+    assert controller.state["columns"] == {}
+
+    window.show()
+    _resize_column(header, 0, 150)
+    widths = [header.sectionSize(column) for column in range(3)]
+    window.close()
+    assert controller.state["columns"] == {"view": widths}
+
+    keeper, window, _, _ = _create_window(qtbot, controller)
+    assert keeper.restore()
+    header = window.findChild(QtWidgets.QTreeView).header()
+    assert header.sectionSize(0) == 150
+    assert header.sectionSize(1) == 60
+
+
+def test_window_state_is_stored_on_quit(qtbot):
+    controller = _StateController()
+    keeper, window, splitter, _ = _create_window(qtbot, controller)
+    window.setGeometry(40, 50, 400, 300)
+    window.show()
+    qtbot.waitExposed(window)
+    splitter.setSizes([100, 300])
+    splitter.splitterMoved.emit(100, 1)
+
+    # E.g. tray restarts while the window is shown
+    QtWidgets.QApplication.instance().aboutToQuit.emit()
+
+    assert controller.state["geometry"] == [40, 50, 400, 300]
+    assert controller.state["splitters"] == {"main": splitter.sizes()}
 
 
 def _show_projects_widget(qtbot, controller):

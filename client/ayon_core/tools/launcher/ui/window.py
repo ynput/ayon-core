@@ -182,6 +182,7 @@ class LauncherWindow(AYContainer):
                 "content": content_body,
                 "hierarchy": hierarchy_page.get_splitter(),
             },
+            {"workfiles": hierarchy_page.get_workfiles_header()},
         )
 
         self._window_state = window_state

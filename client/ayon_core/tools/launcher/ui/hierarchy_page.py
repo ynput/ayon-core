@@ -177,6 +177,10 @@ class HierarchyPage(QtWidgets.QWidget):
         """Splitter of folders, tasks and workfiles."""
         return self._content_body
 
+    def get_workfiles_header(self) -> QtWidgets.QHeaderView:
+        """Header of workfiles view, with widths of its columns."""
+        return self._workfiles_page.get_header()
+
     def set_folders_loading_delay(self, delay: int) -> None:
         """Delay before loading placeholder shows in folders.
 
