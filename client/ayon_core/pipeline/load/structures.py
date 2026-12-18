@@ -3,15 +3,12 @@ from __future__ import annotations
 
 import copy
 import traceback
-import uuid
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
-from ayon_core.lib import Logger, TrackDictChangesItem
+from ayon_core.lib import TrackDictChangesItem
 
 from .utils import LoadError
-
-_log = Logger.get_logger(__name__)
 
 
 @dataclass
@@ -96,10 +93,12 @@ class ContainerItem:
         parent_scene_identifier (str | None): Parent container id. For visual
             purposes.
         scene_data (dict[str, Any] | None): Additional data stored to the
-            scene, e.g. the host record. 'scene_data' returns a copy, change
-            values with 'container[key] = value'.
+            scene. 'scene_data' returns a copy, change values with
+            'container[key] = value'.
         transient_data (dict[str, Any] | None): Internal load plugin data
             related to the container. Could be any object e.g. node.
+            Tools that still work with 'host.get_containers()' records,
+            e.g. inventory actions, use the record in 'host_record'.
 
     """
     def __init__(
@@ -190,15 +189,9 @@ class ContainerItem:
         """Point the container to another representation.
 
         Called by 'LoadContext' after the plugin updated the container.
-            The host record in 'scene_data' is updated too, legacy loaders
-            receive it.
         """
         self._project_name = project_name
         self._representation_id = repre_id
-        if "representation" in self._scene_data:
-            self._scene_data["representation"] = repre_id
-        if "project_name" in self._scene_data:
-            self._scene_data["project_name"] = project_name
 
     def get_label(self) -> str:
         return self._label
@@ -376,55 +369,3 @@ class LoadResult:
     @property
     def success(self) -> bool:
         return not self.errors
-
-
-def container_from_host_record(
-    record: dict[str, Any],
-    load_plugin_identifier: str,
-    default_project_name: str,
-) -> ContainerItem | None:
-    """Convert a container record from 'host.get_containers()'.
-
-    The container is identified by the record's 'scene_identifier', or by
-        its 'objectName' when it has none.
-
-    Args:
-        record (dict[str, Any]): Container data listed by the host.
-        load_plugin_identifier (str): Identifier of the plugin that loaded
-            the container.
-        default_project_name (str): Project used when the record has none.
-
-    Returns:
-        ContainerItem | None: Container, or None when the record has no
-            valid representation id.
-
-    """
-    object_name = record.get("objectName")
-    repre_id = record.get("representation")
-    try:
-        uuid.UUID(repre_id)
-    except (ValueError, TypeError, AttributeError):
-        _log.warning(
-            f"Container '{object_name}' is skipped, its representation id"
-            f" '{repre_id}' is not valid."
-        )
-        return None
-
-    scene_identifier = record.get("scene_identifier") or object_name
-    if not scene_identifier:
-        scene_identifier = uuid.uuid4().hex
-        _log.warning(
-            f"Container of '{load_plugin_identifier}' has no 'objectName',"
-            " it gets a new identifier on each listing."
-        )
-
-    return ContainerItem(
-        load_plugin_identifier=load_plugin_identifier,
-        scene_identifier=scene_identifier,
-        project_name=record.get("project_name") or default_project_name,
-        representation_id=repre_id,
-        label=record.get("name"),
-        namespace=record.get("namespace"),
-        version_locked=bool(record.get("version_locked")),
-        scene_data=record,
-    )

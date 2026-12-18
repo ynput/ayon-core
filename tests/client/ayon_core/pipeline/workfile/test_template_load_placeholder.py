@@ -48,6 +48,9 @@ class BatchPlugin(LoadPlugin):
     def initialize(self):
         self.batches = []
 
+    def collect_containers(self):
+        return []
+
     def load_batch(self, items):
         self.batches.append(len(items))
         return [

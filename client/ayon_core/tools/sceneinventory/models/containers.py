@@ -5,7 +5,6 @@ import ayon_api
 from ayon_api.graphql import GraphQlQuery
 
 from ayon_core.lib import Logger
-from ayon_core.host import ILoadHost
 from ayon_core.tools.common_models.projects import StatusStates
 
 
@@ -131,17 +130,15 @@ class ContainerItem:
         self.version_locked = version_locked
 
     @classmethod
-    def from_container_data(cls, current_project_name, container):
+    def from_load_container(cls, container):
         return cls(
-            representation_id=container["representation"],
-            loader_name=container["loader"],
-            namespace=container["namespace"],
-            object_name=container["objectName"],
-            item_id=uuid.uuid4().hex,
-            project_name=container.get(
-                "project_name", current_project_name
-            ),
-            version_locked=container.get("version_locked", False),
+            representation_id=container.representation_id,
+            loader_name=container.load_plugin_identifier,
+            namespace=container.namespace,
+            object_name=container.scene_identifier,
+            item_id=container.id,
+            project_name=container.project_name,
+            version_locked=container.version_locked,
         )
 
 
@@ -246,14 +243,26 @@ class ContainersModel:
         self._repre_info_by_id = {}
 
     def get_containers(self):
+        """Host records of the containers, e.g. for inventory actions.
+
+        Containers without a host record are skipped.
+        """
         self._update_cache()
-        return list(self._containers_by_id.values())
+        return list(
+            self.get_containers_by_item_ids(self._containers_by_id).values()
+        )
 
     def get_containers_by_item_ids(self, item_ids):
-        return {
-            item_id: self._containers_by_id.get(item_id)
-            for item_id in item_ids
-        }
+        """Host records by item id, items without a record are skipped."""
+        output = {}
+        for item_id in item_ids:
+            container = self._containers_by_id.get(item_id)
+            if container is None:
+                continue
+            record = container.transient_data.get("host_record")
+            if record is not None:
+                output[item_id] = record
+        return output
 
     def get_container_items(self):
         self._update_cache()
@@ -413,13 +422,10 @@ class ContainersModel:
         if self._items_cache is not None:
             return
 
-        host = self._controller.get_host()
         containers = []
         try:
-            if isinstance(host, ILoadHost):
-                containers = list(host.get_containers())
-            elif hasattr(host, "ls"):
-                containers = list(host.ls())
+            load_context = self._controller.get_load_context()
+            containers = list(load_context.get_containers().values())
         except Exception:
             self._log.error("Failed to get containers", exc_info=True)
 
@@ -427,14 +433,9 @@ class ContainersModel:
         containers_by_id = {}
         container_items_by_id = {}
         invalid_ids_mapping = {}
-        current_project_name = self._controller.get_current_project_name()
         for container in containers:
-            if not container:
-                continue
-
             try:
-                item = ContainerItem.from_container_data(
-                    current_project_name, container)
+                item = ContainerItem.from_load_container(container)
                 repre_id = item.representation_id
                 try:
                     uuid.UUID(repre_id)

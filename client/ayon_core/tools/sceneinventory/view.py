@@ -1144,13 +1144,13 @@ class SceneInventoryView(QtWidgets.QTreeView):
         for project_name, container_ids in (
             container_ids_by_project_name.items()
         ):
-            containers_by_id = self._controller.get_containers_by_item_ids(
-                container_ids
-            )
             dialog = SwitchAssetDialog(
                 self._controller,
                 project_name,
-                containers_by_id,
+                {
+                    container_id: container_items_by_id[container_id]
+                    for container_id in container_ids
+                },
                 self
             )
             dialog.switched.connect(self.data_changed.emit)

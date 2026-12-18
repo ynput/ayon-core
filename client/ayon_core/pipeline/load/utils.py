@@ -463,19 +463,20 @@ def _get_container_loader(container):
 def _get_load_plugin_container(container):
     """LoadContext and container item for a container of a 'LoadPlugin'.
 
+    The container item is the one with the record's 'objectName' as scene
+        identifier.
+
     Returns:
         tuple[LoadContext, ContainerItem] | None: None when no load plugin
-            with the container's loader identifier exists.
+            lists the container.
 
     """
     from ayon_core.pipeline import registered_host
     from .context import LoadContext
 
     load_context = LoadContext(registered_host())
-    item = load_context.container_from_host_record(container)
+    item = load_context.get_container_by_id(container.get("objectName"))
     if item is None:
-        return None
-    if load_context.get_plugin(item.load_plugin_identifier) is None:
         return None
     return load_context, item
 

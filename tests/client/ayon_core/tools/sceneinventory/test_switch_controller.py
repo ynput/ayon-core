@@ -23,6 +23,7 @@ from ayon_core.pipeline.load.structures import (
 from ayon_core.tools.sceneinventory.control import SceneInventoryController
 
 PROJECT_NAME = "test_project"
+SCENE: dict[str, ContainerItem] = {}
 
 
 class FakeHost:
@@ -63,6 +64,13 @@ class AbcPlugin(LoadPlugin):
     def initialize(self):
         self.updated = []
 
+    def collect_containers(self):
+        return [
+            container
+            for container in SCENE.values()
+            if container.load_plugin_identifier == self.identifier
+        ]
+
     def update(self, container, context):
         self.updated.append(container.id)
 
@@ -93,6 +101,7 @@ class LegacyAbcLoader(LoaderPlugin):
 @pytest.fixture
 def controller(monkeypatch):
     contexts = {}
+    SCENE.clear()
     monkeypatch.setattr(
         context_module, "get_project_settings", lambda project_name: {}
     )
@@ -115,22 +124,19 @@ def controller(monkeypatch):
         },
     )
     controller = SceneInventoryController(FakeHost())
-    records = {}
-    controller.get_containers_by_item_ids = lambda item_ids: {
-        item_id: records[item_id] for item_id in item_ids
-    }
 
-    def add_record(loader):
+    def add_container(plugin_id):
         context = make_context()
         contexts[context.representation_id] = context
         item_id = uuid.uuid4().hex
-        records[item_id] = {
-            "objectName": item_id,
-            "loader": loader,
-            "representation": context.representation_id,
-            "name": "modelMain",
-            "namespace": "ns",
-        }
+        SCENE[item_id] = ContainerItem(
+            load_plugin_identifier=plugin_id,
+            scene_identifier=item_id,
+            project_name=PROJECT_NAME,
+            representation_id=context.representation_id,
+            label="modelMain",
+            namespace="ns",
+        )
         return item_id
 
     def add_context(repre_name="abc"):
@@ -138,13 +144,13 @@ def controller(monkeypatch):
         contexts[context.representation_id] = context
         return context.representation_id
 
-    controller.add_record = add_record
+    controller.add_container = add_container
     controller.add_context = add_context
     return controller
 
 
 def test_switch_loader_items(controller):
-    item_id = controller.add_record("AbcPlugin")
+    item_id = controller.add_container("AbcPlugin")
 
     items = controller.get_switch_loader_items(
         PROJECT_NAME, [item_id], [controller.add_context("abc")]
@@ -155,10 +161,10 @@ def test_switch_loader_items(controller):
 
 
 def test_switch_containers_groups_by_own_plugin(controller):
-    abc_id = controller.add_record("AbcPlugin")
-    usd_id = controller.add_record("UsdPlugin")
-    missing_id = controller.add_record("MissingPlugin")
-    load_context = controller._get_load_context()
+    abc_id = controller.add_container("AbcPlugin")
+    usd_id = controller.add_container("UsdPlugin")
+    missing_id = controller.add_container("MissingPlugin")
+    load_context = controller.get_load_context()
 
     errors = controller.switch_containers(
         PROJECT_NAME,
@@ -171,8 +177,7 @@ def test_switch_containers_groups_by_own_plugin(controller):
         ],
     )
 
-    assert errors == [
-        (missing_id, "Load plugin 'MissingPlugin' was not found")
-    ]
+    # No plugin lists the container of a missing plugin
+    assert errors == [(missing_id, "Invalid container or representation")]
     assert load_context.get_plugin("AbcPlugin").updated == [abc_id]
     assert load_context.get_plugin("UsdPlugin").updated == [usd_id]

@@ -128,9 +128,11 @@ class SceneInventoryController:
 
     # Containers methods
     def get_containers(self):
+        """Host records of the containers, e.g. for inventory actions."""
         return self._containers_model.get_containers()
 
     def get_containers_by_item_ids(self, item_ids):
+        """Host records by item id, items without a record are skipped."""
         return self._containers_model.get_containers_by_item_ids(item_ids)
 
     def get_container_items(self):
@@ -154,26 +156,23 @@ class SceneInventoryController:
                 of items that failed.
 
         """
-        records = self.get_containers_by_item_ids(item_ids)
         containers_by_id = self._get_load_containers(item_ids)
         errors = []
         update_item_ids = []
         update_versions = []
         containers = []
         for item_id, version in zip(item_ids, versions):
-            if records[item_id].get("version_locked"):
-                continue
             container = containers_by_id[item_id]
             if container is None:
-                errors.append((
-                    item_id, version, "Invalid representation id"
-                ))
+                errors.append((item_id, version, "Container not found"))
+                continue
+            if container.version_locked:
                 continue
             update_item_ids.append(item_id)
             update_versions.append(version)
             containers.append(container)
 
-        result = self._get_load_context().update_containers(
+        result = self.get_load_context().update_containers(
             containers, update_versions
         )
         for item_id, version, item_result in zip(
@@ -201,12 +200,12 @@ class SceneInventoryController:
         for item_id in item_ids:
             container = containers_by_id[item_id]
             if container is None:
-                errors.append((item_id, "Invalid representation id"))
+                errors.append((item_id, "Container not found"))
                 continue
             remove_item_ids.append(item_id)
             containers.append(container)
 
-        result = self._get_load_context().remove_containers(containers)
+        result = self.get_load_context().remove_containers(containers)
         for item_id, item_result in zip(remove_item_ids, result.items):
             if not item_result.success:
                 errors.append((item_id, item_result.error))
@@ -228,7 +227,7 @@ class SceneInventoryController:
                 load plugin.
 
         """
-        load_context = self._get_load_context()
+        load_context = self.get_load_context()
         contexts = load_context.get_representation_contexts(
             representation_ids, project_name
         ).values()
@@ -280,7 +279,7 @@ class SceneInventoryController:
                 failed.
 
         """
-        load_context = self._get_load_context()
+        load_context = self.get_load_context()
         contexts = load_context.get_representation_contexts(
             representation_ids, project_name
         )
@@ -316,19 +315,16 @@ class SceneInventoryController:
                     errors.append((item_id, item_result.error))
         return errors
 
-    def _get_load_context(self) -> LoadContext:
+    def get_load_context(self) -> LoadContext:
         if self._load_context is None:
             self._load_context = LoadContext(self._host)
         return self._load_context
 
     def _get_load_containers(self, item_ids):
-        """Load containers by item id, None for invalid records."""
-        load_context = self._get_load_context()
-        records = self.get_containers_by_item_ids(item_ids)
+        """Load containers by item id, None when not found."""
+        load_context = self.get_load_context()
         return {
-            item_id: load_context.container_from_host_record(
-                records[item_id]
-            )
+            item_id: load_context.get_container_by_id(item_id)
             for item_id in item_ids
         }
 

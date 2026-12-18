@@ -7,10 +7,15 @@ from .exceptions import MissingMethodsError
 
 
 class ILoadHost(AbstractHost):
-    """Host that can list containers loaded by load plugins.
+    """DEPRECATED Implementation requirements to be load representations.
 
-    The loading logic lives in load plugins. The host lists the containers
-        in the scene once for all load plugins, see 'get_containers'.
+    The loading logic was moved to load plugins and host does not need any
+        special implementation to use load logic.
+
+    This interface is deprecated and will be removed in future releases.
+
+    The load plugins can do referencing even without implementation of methods
+    here, but switch and removement of containers would not be possible.
     """
 
     @staticmethod
@@ -24,21 +29,16 @@ class ILoadHost(AbstractHost):
         pass
 
     def get_containers(self):
-        """Containers in the scene, the way the host stores them.
+        """Retrieve referenced containers from scene.
 
-        'LoadContext' calls this once and gives each load plugin the records
-            with its identifier in 'loader'. Records of unknown loaders are
-            still listed, so missing load plugins can be detected.
+        This can be implemented in hosts where referencing can be used.
+            Legacy loaders get their containers from it.
 
-        Load plugins that keep their containers somewhere this does not
-            look override 'LoadPlugin.collect_containers'.
+        DEPRECATION:
+            Container selection was moved to load plugins.
 
         Returns:
-            list[dict]: Container records. Each has at least 'objectName',
-                'loader', 'representation' and 'project_name'. Records may
-                hold scene objects, e.g. the node. A record has a unique
-                'scene_identifier' when 'objectName' is not unique in the
-                scene, e.g. the name of a node inside a node tree.
+            list[dict]: Information about loaded containers.
         """
         return []
 

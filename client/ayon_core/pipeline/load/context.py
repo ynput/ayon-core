@@ -29,7 +29,6 @@ from .structures import (
     LoadItem,
     LoadItemResult,
     LoadResult,
-    container_from_host_record,
 )
 from .exceptions import UnavailableSharedData
 from .utils import (
@@ -170,10 +169,10 @@ class LoadContext:
     def collection_shared_data(self) -> dict[str, Any]:
         """Data shared between load plugins while collecting containers.
 
-        Plugins that list their containers themselves can keep a scene scan
-            here, so other plugins reuse it instead of scanning again.
-            The data are cleared when the collection finishes, so they
-            can't get stale.
+        Plugins list their containers themselves. Keep a scene scan here,
+            e.g. in a host's base plugin, so other plugins reuse it instead
+            of scanning again. The data are cleared when the collection
+            finishes, so they can't get stale.
 
         Raises:
             UnavailableSharedData: When used outside of collection.
@@ -384,26 +383,6 @@ class LoadContext:
             # Updates replaced containers, list the scene again
             self.reset_containers()
         return result
-
-    def container_from_host_record(
-        self, record: dict[str, Any]
-    ) -> ContainerItem | None:
-        """Container from a record listed by 'host.get_containers()'.
-
-        Lets callers that already have host records, e.g. the scene
-            inventory, use LoadContext without collecting again.
-
-        Args:
-            record (dict[str, Any]): Container record.
-
-        Returns:
-            ContainerItem | None: Container, or None when the record has
-                no valid representation id.
-
-        """
-        return container_from_host_record(
-            record, record.get("loader") or "", self.get_project_name()
-        )
 
     @_operation("update")
     def update_containers(
@@ -894,11 +873,9 @@ class LoadContext:
         self._containers = {}
         self._collection_shared_data = {}
         try:
-            records_by_plugin_id = self._get_host_records_by_plugin_id()
             for plugin_id, plugin in self.get_plugins().items():
-                records = records_by_plugin_id.pop(plugin_id, [])
                 try:
-                    containers = plugin.collect_containers(records)
+                    containers = plugin.collect_containers()
                 except Exception:
                     self.log.warning(
                         f"Failed to collect containers of '{plugin_id}'",
@@ -906,41 +883,5 @@ class LoadContext:
                     )
                     continue
                 self.add_containers(containers or [])
-
-            # Keep containers of unknown or missing plugins listed, so they
-            #   can be found and reported.
-            project_name = self.get_project_name()
-            for plugin_id, records in records_by_plugin_id.items():
-                self.add_containers([
-                    container
-                    for record in records
-                    if (container := container_from_host_record(
-                        record, plugin_id, project_name
-                    )) is not None
-                ])
         finally:
             self._collection_shared_data = None
-
-    def _get_host_records_by_plugin_id(
-        self
-    ) -> dict[str, list[dict[str, Any]]]:
-        """Containers listed by the host, by loader identifier.
-
-        The host lists containers once for all plugins.
-        """
-        get_containers = getattr(self._host, "get_containers", None)
-        if get_containers is None:
-            return {}
-
-        try:
-            records = list(get_containers())
-        except Exception:
-            self.log.error("Failed to get containers from host", exc_info=True)
-            return {}
-
-        records_by_plugin_id = collections.defaultdict(list)
-        for record in records:
-            plugin_id = record.get("loader")
-            if plugin_id:
-                records_by_plugin_id[plugin_id].append(record)
-        return records_by_plugin_id

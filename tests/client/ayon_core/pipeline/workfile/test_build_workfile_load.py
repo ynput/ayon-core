@@ -38,6 +38,9 @@ class FailingPlugin(LoadPlugin):
     product_base_types = {"*"}
     representations = {"*"}
 
+    def collect_containers(self):
+        return []
+
     def load(self, item):
         raise RuntimeError("failed")
 
@@ -45,6 +48,9 @@ class FailingPlugin(LoadPlugin):
 class AbcPlugin(LoadPlugin):
     product_base_types = {"*"}
     representations = {"*"}
+
+    def collect_containers(self):
+        return []
 
     def load(self, item):
         return [ContainerItem(

@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+import collections
 import logging
 import os
 import typing
+import uuid
 from typing import Any, Optional, Type
 
 from ayon_core.lib import Logger
@@ -23,7 +25,6 @@ from .structures import (
     ContainerItem,
     LoadItem,
     LoadItemResult,
-    container_from_host_record,
 )
 from .utils import LoadError, get_representation_path_from_context
 
@@ -577,36 +578,25 @@ class LoadPlugin(ABC):
                 )
             setattr(self, key, value)
 
-    def collect_containers(
-        self, host_containers: list[dict[str, Any]]
-    ) -> list[ContainerItem]:
+    @abstractmethod
+    def collect_containers(self) -> list[ContainerItem]:
         """Containers of this plugin in the current scene.
 
-        The host lists its containers once for all plugins,
-            'host_containers' are the records loaded by this plugin, i.e.
-            their 'loader' is this plugin's identifier.
+        The plugin decides how it finds its containers and what identifies
+            them. 'scene_identifier' must be unique in the scene and stay
+            the same between collections. Keep live scene objects, e.g. the
+            node, in 'transient_data'.
 
-        Override when the plugin keeps its containers where the host listing
-            does not find them. Use 'load_context.collection_shared_data'
-            to share a scene scan with other plugins.
-
-        Args:
-            host_containers (list[dict[str, Any]]): Records from
-                'host.get_containers()' loaded by this plugin.
+        Plugins of one host usually find their containers the same way.
+            Implement it once in the host's base plugin and keep the scene
+            scan in 'load_context.collection_shared_data', so the scene is
+            scanned once for all plugins.
 
         Returns:
             list[ContainerItem]: Containers of the plugin.
 
         """
-        project_name = self.load_context.get_project_name()
-        containers = []
-        for record in host_containers:
-            container = container_from_host_record(
-                record, self.identifier, project_name
-            )
-            if container is not None:
-                containers.append(container)
-        return containers
+        pass
 
     def is_representation_compatible(
         self,
@@ -930,6 +920,11 @@ class LegacyLoadPlugin(LoadPlugin):
     A new loader instance is created per call, as before. Legacy loaders
         don't report their containers, the return value of their 'load'
         is available as 'LoadItemResult.legacy_result'.
+
+    Containers are listed with 'host.get_containers()', once for all
+        legacy loaders. Each container keeps its record as
+        'transient_data["host_record"]', legacy loaders get that record
+        unchanged.
     """
     def __init__(
         self,
@@ -988,6 +983,20 @@ class LegacyLoadPlugin(LoadPlugin):
             representation_name
         )
 
+    def collect_containers(self) -> list[ContainerItem]:
+        shared_data = self.load_context.collection_shared_data
+        records_by_loader = shared_data.get("legacy_host_records")
+        if records_by_loader is None:
+            records_by_loader = self._list_host_records()
+            shared_data["legacy_host_records"] = records_by_loader
+
+        containers = []
+        for record in records_by_loader.get(self.identifier, []):
+            container = self._container_from_host_record(record)
+            if container is not None:
+                containers.append(container)
+        return containers
+
     def load(self, item: LoadItem) -> list[ContainerItem]:
         self._load_legacy(item)
         return []
@@ -1010,12 +1019,12 @@ class LegacyLoadPlugin(LoadPlugin):
         container: ContainerItem,
         context: RepresentationContext,
     ) -> None:
-        self._plugin_cls().update(
-            container.scene_data, context.to_legacy_dict()
-        )
+        record = self._get_host_record(container)
+        self._plugin_cls().update(record, context.to_legacy_dict())
+        self._sync_host_record(record, context)
 
     def remove(self, container: ContainerItem) -> None:
-        self._plugin_cls().remove(container.scene_data)
+        self._plugin_cls().remove(self._get_host_record(container))
 
     def can_switch_container(self, container: ContainerItem) -> bool:
         # Legacy loaders take over containers only with their 'switch'
@@ -1031,9 +1040,9 @@ class LegacyLoadPlugin(LoadPlugin):
     ) -> list[ContainerItem]:
         if not hasattr(self._plugin_cls, "switch"):
             return super().switch(container, context)
-        self._plugin_cls().switch(
-            container.scene_data, context.to_legacy_dict()
-        )
+        record = self._get_host_record(container)
+        self._plugin_cls().switch(record, context.to_legacy_dict())
+        self._sync_host_record(record, context)
         return [container]
 
     def switch_batch(
@@ -1052,6 +1061,75 @@ class LegacyLoadPlugin(LoadPlugin):
                 self.log.warning("Switch failed", exc_info=True)
                 results.append(LoadItemResult.from_exception(item, exc))
         return results
+
+    def _list_host_records(self) -> dict[str, list[dict[str, Any]]]:
+        """Records of 'host.get_containers()' by loader identifier."""
+        records_by_loader = collections.defaultdict(list)
+        get_containers = getattr(
+            self.load_context.host, "get_containers", None
+        )
+        if get_containers is None:
+            return records_by_loader
+        try:
+            for record in get_containers():
+                records_by_loader[record.get("loader")].append(record)
+        except Exception:
+            self.log.error(
+                "Failed to get containers from host", exc_info=True
+            )
+        return records_by_loader
+
+    def _container_from_host_record(
+        self, record: dict[str, Any]
+    ) -> ContainerItem | None:
+        object_name = record.get("objectName")
+        repre_id = record.get("representation")
+        try:
+            uuid.UUID(repre_id)
+        except (ValueError, TypeError, AttributeError):
+            self.log.warning(
+                f"Container '{object_name}' is skipped, its representation"
+                f" id '{repre_id}' is not valid."
+            )
+            return None
+
+        if not object_name:
+            object_name = uuid.uuid4().hex
+            self.log.warning(
+                f"Container of '{self.identifier}' has no 'objectName',"
+                " it gets a new identifier on each listing."
+            )
+
+        return ContainerItem(
+            load_plugin_identifier=self.identifier,
+            scene_identifier=object_name,
+            project_name=(
+                record.get("project_name")
+                or self.load_context.get_project_name()
+            ),
+            representation_id=repre_id,
+            label=record.get("name"),
+            namespace=record.get("namespace"),
+            version_locked=bool(record.get("version_locked")),
+            transient_data={"host_record": record},
+        )
+
+    def _get_host_record(self, container: ContainerItem) -> dict[str, Any]:
+        record = container.transient_data.get("host_record")
+        if record is None:
+            raise LoadError(
+                f"Container '{container.label}' has no host record, legacy"
+                f" loader '{self.identifier}' can't use it."
+            )
+        return record
+
+    @staticmethod
+    def _sync_host_record(
+        record: dict[str, Any], context: RepresentationContext
+    ) -> None:
+        record["representation"] = context.representation_id
+        if "project_name" in record:
+            record["project_name"] = context.project_name
 
     def _load_legacy(self, item: LoadItem) -> Any:
         context = item.context

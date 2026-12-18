@@ -288,7 +288,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
 
     def _prepare_content_data(self):
         repre_ids = {
-            item["representation"]
+            item.representation_id
             for item in self._items.values()
         }
 
@@ -1321,7 +1321,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
         hero_version_entities_by_product_id,
         repre_entities_by_name_version_id,
     ):
-        container_repre_id = container["representation"]
+        container_repre_id = container.representation_id
         container_repre = self._repre_entities_by_id[container_repre_id]
         container_repre_name = container_repre["name"]
         container_version_id = container_repre["versionId"]

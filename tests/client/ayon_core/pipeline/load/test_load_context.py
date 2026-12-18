@@ -91,8 +91,8 @@ class SceneLoadPlugin(LoadPlugin):
         self.removed = []
         self.updated = []
 
-    def collect_containers(self, host_containers):
-        return super().collect_containers(host_containers) + self.scene
+    def collect_containers(self):
+        return list(self.scene)
 
     def load(self, item):
         if item.options.get("fail"):
@@ -321,7 +321,7 @@ class SharedScanPlugin(SceneLoadPlugin):
     """Lists containers from a scan shared with other plugins."""
     scans = 0
 
-    def collect_containers(self, host_containers):
+    def collect_containers(self):
         shared = self.load_context.collection_shared_data
         if "scan" not in shared:
             SharedScanPlugin.scans += 1
@@ -340,19 +340,24 @@ class SharedScanPlugin(SceneLoadPlugin):
 
 
 class OtherSharedScanPlugin(SharedScanPlugin):
-    def collect_containers(self, host_containers):
+    def collect_containers(self):
         assert "scan" in self.load_context.collection_shared_data
         return []
 
 
-def test_host_lists_containers_once_for_all_plugins(load_context_factory):
+class OtherLegacyAbcLoader(LegacyAbcLoader):
+    pass
+
+
+def test_legacy_loaders_list_host_once(load_context_factory):
     host = FakeHost([
-        make_record("SceneLoadPlugin", "a"),
-        make_record("OtherScenePlugin", "b"),
-        make_record("SceneLoadPlugin", "c"),
+        make_record("LegacyAbcLoader", "a"),
+        make_record("OtherLegacyAbcLoader", "b"),
+        make_record("LegacyAbcLoader", "c"),
+        make_record("RemovedLoader", "orphan"),
     ])
     load_context = load_context_factory(
-        [SceneLoadPlugin, OtherScenePlugin], host=host
+        [SceneLoadPlugin], [LegacyAbcLoader, OtherLegacyAbcLoader], host=host
     )
 
     containers = load_context.get_containers()
@@ -362,24 +367,18 @@ def test_host_lists_containers_once_for_all_plugins(load_context_factory):
         container_id: container.load_plugin_identifier
         for container_id, container in containers.items()
     } == {
-        "a": "SceneLoadPlugin",
-        "b": "OtherScenePlugin",
-        "c": "SceneLoadPlugin",
+        "a": "LegacyAbcLoader",
+        "b": "OtherLegacyAbcLoader",
+        "c": "LegacyAbcLoader",
     }
 
 
-def test_containers_of_unknown_plugins_are_listed(load_context_factory):
-    host = FakeHost([
-        make_record("SceneLoadPlugin", "known"),
-        make_record("RemovedLoader", "orphan"),
-    ])
+def test_load_plugins_collect_without_host(load_context_factory):
+    host = FakeHost([make_record("SceneLoadPlugin", "a")])
     load_context = load_context_factory([SceneLoadPlugin], host=host)
 
-    orphan = load_context.get_container_by_id("orphan")
-
-    assert orphan is not None
-    assert orphan.load_plugin_identifier == "RemovedLoader"
-    assert load_context.get_plugin("RemovedLoader") is None
+    assert load_context.get_containers() == {}
+    assert host.get_containers_calls == 0
 
 
 def test_shared_data_only_during_collection(load_context_factory):
@@ -775,7 +774,7 @@ def test_legacy_switch_rules(load_context_factory):
         representation_id=context.representation_id,
         label="legacy",
         namespace="ns",
-        scene_data={"objectName": "legacy_CON"},
+        transient_data={"host_record": {"objectName": "legacy_CON"}},
     )
 
     assert load_context.can_switch_container(
@@ -797,7 +796,7 @@ def test_legacy_switch_rules(load_context_factory):
         representation_id=context.representation_id,
         label="own",
         namespace="ns",
-        scene_data={"objectName": "own_CON"},
+        transient_data={"host_record": {"objectName": "own_CON"}},
     )
     result = load_context.switch_containers(
         "LegacySwitchLoader", [(own_container, make_context())]
@@ -1062,31 +1061,13 @@ def test_load_plugin_wins_over_legacy_loader_of_same_name(
     assert type(plugin) is SceneLoadPlugin
 
 
-def test_record_scene_identifier_wins_over_object_name(
-    load_context_factory
-):
-    first = make_record("SceneLoadPlugin", "Image Texture")
-    second = make_record("SceneLoadPlugin", "Image Texture")
-    first["scene_identifier"] = uuid.uuid4().hex
-    second["scene_identifier"] = uuid.uuid4().hex
-    load_context = load_context_factory(
-        [SceneLoadPlugin], host=FakeHost([first, second])
-    )
-
-    containers = load_context.get_containers()
-
-    assert set(containers) == {
-        first["scene_identifier"], second["scene_identifier"]
-    }
-
-
 def test_records_without_valid_ids_warn(load_context_factory, caplog):
-    bad_repre = make_record("SceneLoadPlugin", "bad_CON")
+    bad_repre = make_record("LegacyAbcLoader", "bad_CON")
     bad_repre["representation"] = "not-an-id"
-    no_name = make_record("SceneLoadPlugin")
+    no_name = make_record("LegacyAbcLoader")
     del no_name["objectName"]
     load_context = load_context_factory(
-        [SceneLoadPlugin], host=FakeHost([bad_repre, no_name])
+        [], [LegacyAbcLoader], host=FakeHost([bad_repre, no_name])
     )
 
     with caplog.at_level("WARNING"):
@@ -1097,21 +1078,6 @@ def test_records_without_valid_ids_warn(load_context_factory, caplog):
     assert "has no 'objectName'" in caplog.text
 
 
-def test_update_keeps_scene_data_in_sync(load_context_factory):
-    record = make_record("SceneLoadPlugin")
-    load_context = load_context_factory(
-        [SceneLoadPlugin], host=FakeHost([record])
-    )
-    container = load_context.get_container_by_id(record["objectName"])
-    context = make_context()
-
-    load_context.change_representations([(container, context)])
-
-    assert container.scene_data["representation"] == (
-        context.representation_id
-    )
-
-
 class SceneNode:
     """Scene object in a host record that can't be copied."""
 
@@ -1119,19 +1085,20 @@ class SceneNode:
         raise TypeError("cannot pickle 'SwigPyObject' object")
 
 
-def test_host_records_may_hold_scene_objects(load_context_factory):
+def test_legacy_loaders_get_host_record_unchanged(load_context_factory):
     LegacyNoSwitchLoader.updated = []
-    node = SceneNode()
     record = make_record("LegacyNoSwitchLoader")
-    record["node"] = node
+    record["node"] = SceneNode()
     load_context = load_context_factory(
         [], [LegacyNoSwitchLoader], host=FakeHost([record])
     )
     container = load_context.get_container_by_id(record["objectName"])
+    context = make_context()
 
-    assert container.scene_data["node"] is node
-    result = load_context.change_representations(
-        [(container, make_context())]
-    )
+    result = load_context.change_representations([(container, context)])
+
     assert result.success, result.errors
+    assert container.transient_data["host_record"] is record
+    assert container.scene_data == {}
     assert LegacyNoSwitchLoader.updated == [record["objectName"]]
+    assert record["representation"] == context.representation_id
