@@ -183,6 +183,7 @@ class BrowserTable(AYContainer):
         self._model = VisibilityAwarePaginatedTableModel(
             fetch_page=self._controller.fetch_versions_page,
             fetch_page_batch=(self._controller.fetch_versions_page_batch),
+            prepare_fetch=self._controller.prepare_column_providers,
             columns=columns,
             page_size=250,
         )
