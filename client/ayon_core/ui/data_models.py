@@ -172,6 +172,7 @@ class FileModel:
     thumb_local_path: str = ""
     frame: int = 0
     start_frame: int = 0  # for sequences, to compute the actual frame number
+    filename: str = ""
 
 
 @dataclass(unsafe_hash=True)
