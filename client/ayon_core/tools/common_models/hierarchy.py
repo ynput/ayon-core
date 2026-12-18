@@ -6,7 +6,7 @@ import contextlib
 from dataclasses import dataclass
 import threading
 import time
-from typing import Any, Generator
+from typing import Any, Generator, Iterable
 
 import ayon_api
 
@@ -575,16 +575,21 @@ class HierarchyModel:
             levels=1, default_factory=dict, lifetime=self.lifetime)
         self._folders_by_id = NestedCacheItem(
             levels=2, default_factory=dict, lifetime=self.lifetime)
+        # Folder items queried by path before all folders are cached
+        self._folder_items_by_path = NestedCacheItem(
+            levels=2, lifetime=self.lifetime)
 
         self._task_items = NestedCacheItem(
-            levels=2, default_factory=dict, lifetime=self.lifetime)
+            levels=2, default_factory=list, lifetime=self.lifetime)
         self._tasks_by_id = NestedCacheItem(
             levels=2, default_factory=dict, lifetime=self.lifetime)
 
         self._entity_ids_by_assignee = NestedCacheItem(
             levels=2, default_factory=dict, lifetime=self.lifetime)
 
-        self._tasks_refreshing = set()
+        # Thread ids querying tasks by project name and folder id
+        self._tasks_refreshing: dict[tuple[str, str], int] = {}
+        self._tasks_refreshing_cond = threading.Condition()
         self._controller = controller
 
     def reset(self, force: bool = False) -> None:
@@ -603,6 +608,7 @@ class HierarchyModel:
             _SHARED_FOLDERS_CACHE.reset()
         self._tags_by_entity_type.reset()
         self._folders_by_id.reset()
+        self._folder_items_by_path.reset()
 
         self._task_items.reset()
         self._tasks_by_id.reset()
@@ -683,10 +689,10 @@ class HierarchyModel:
     def get_folder_items_by_paths(
         self, project_name: str, folder_paths: set[str] | list[str]
     ) -> dict[str, FolderItem | None]:
-        """Get folder items by ids.
+        """Get folder items by paths.
 
-        This function will query folders if they are not in cache. But the
-        queried items are not added to cache back.
+        This function will query folders if they are not in cache. The
+        queried items are cached by path until reset or lifetime expires.
 
         Args:
             project_name (str): Name of project where to look for folders.
@@ -710,15 +716,29 @@ class HierarchyModel:
                 if folder_item.path in folder_paths:
                     output[folder_item.path] = folder_item
             return output
+
+        project_cache = self._folder_items_by_path[project_name]
+        missing_paths = set()
+        for folder_path in folder_paths:
+            cache = project_cache[folder_path]
+            if cache.is_valid:
+                output[folder_path] = cache.get_data()
+            else:
+                missing_paths.add(folder_path)
+
+        if not missing_paths:
+            return output
+
         folders = ayon_api.get_folders(
             project_name,
-            folder_paths=folder_paths,
+            folder_paths=missing_paths,
             fields=FOLDER_FIELDS,
         )
-        # Make sure all folder ids are in output
         for folder in folders:
             item = FolderItem.from_entity(folder)
             output[item.path] = item
+        for folder_path in missing_paths:
+            project_cache[folder_path].update_data(output[folder_path])
         return output
 
     def get_folder_item(
@@ -747,8 +767,7 @@ class HierarchyModel:
     ) -> FolderItem | None:
         """Get folder item by path.
 
-        This function will query folder if they is not in cache. But the
-        queried items are not added to cache back.
+        This function will query folder if it is not in cache.
 
         Args:
             project_name (str): Name of project where to look for folders.
@@ -795,11 +814,47 @@ class HierarchyModel:
     ) -> list[TaskItem]:
         if not project_name or not folder_id:
             return []
+        return self.get_task_items_by_folder_ids(
+            project_name, [folder_id], sender
+        )[folder_id]
 
-        task_cache = self._task_items[project_name][folder_id]
-        if not task_cache.is_valid:
-            self._refresh_tasks_cache(project_name, folder_id, sender)
-        return task_cache.get_data()
+    def get_task_items_by_folder_ids(
+        self,
+        project_name: str | None,
+        folder_ids: Iterable[str | None],
+        sender: str | None,
+    ) -> dict[str, list[TaskItem]]:
+        """Get task items of folders.
+
+        Tasks of all folders that are not cached are queried at once.
+
+        Args:
+            project_name (str | None): Project name.
+            folder_ids (Iterable[str | None]): Folder ids.
+            sender (str | None): Who requested the task items.
+
+        Returns:
+            dict[str, list[TaskItem]]: Task items by folder id, in order
+                of passed folder ids.
+
+        """
+        output = {folder_id: [] for folder_id in folder_ids}
+        if not project_name:
+            return output
+
+        project_cache = self._task_items[project_name]
+        missing_ids = {
+            folder_id
+            for folder_id in output
+            if folder_id and not project_cache[folder_id].is_valid
+        }
+        if missing_ids:
+            self._refresh_tasks_cache(project_name, missing_ids, sender)
+
+        for folder_id in output:
+            if folder_id:
+                output[folder_id] = project_cache[folder_id].get_data()
+        return output
 
     def get_folder_entities(
         self, project_name: str | None, folder_ids: set[str] | list[str]
@@ -968,24 +1023,11 @@ class HierarchyModel:
 
     @contextlib.contextmanager
     def _task_refresh_event_manager(
-        self, project_name: str, folder_id: str, sender: str | None
+        self, project_name: str, folder_ids: set[str], sender: str | None
     ) -> Generator[None, None, None]:
-        self._tasks_refreshing.add(folder_id)
-        self._controller.emit_event(
-            "tasks.refresh.started",
-            {
-                "project_name": project_name,
-                "folder_id": folder_id,
-                "sender": sender,
-            },
-            HIERARCHY_MODEL_SENDER
-        )
-        try:
-            yield
-
-        finally:
+        for folder_id in folder_ids:
             self._controller.emit_event(
-                "tasks.refresh.finished",
+                "tasks.refresh.started",
                 {
                     "project_name": project_name,
                     "folder_id": folder_id,
@@ -993,7 +1035,20 @@ class HierarchyModel:
                 },
                 HIERARCHY_MODEL_SENDER
             )
-            self._tasks_refreshing.discard(folder_id)
+        try:
+            yield
+
+        finally:
+            for folder_id in folder_ids:
+                self._controller.emit_event(
+                    "tasks.refresh.finished",
+                    {
+                        "project_name": project_name,
+                        "folder_id": folder_id,
+                        "sender": sender,
+                    },
+                    HIERARCHY_MODEL_SENDER
+                )
 
     def _refresh_folders_cache(
         self, project_name: str, sender: str | None = None
@@ -1081,25 +1136,62 @@ class HierarchyModel:
             project_cache[task_id].update_data(task)
 
     def _refresh_tasks_cache(
-        self, project_name: str, folder_id: str, sender: str | None = None
+        self, project_name: str, folder_ids: set[str], sender: str | None
     ) -> None:
-        if folder_id in self._tasks_refreshing:
-            while folder_id in self._tasks_refreshing:
-                time.sleep(0.01)
-            return
+        project_cache = self._task_items[project_name]
+        refreshing = self._tasks_refreshing
+        cond = self._tasks_refreshing_cond
+        thread_id = threading.get_ident()
+        while folder_ids:
+            to_query = set()
+            to_wait = set()
+            with cond:
+                for folder_id in folder_ids:
+                    key = (project_name, folder_id)
+                    refreshing_thread = refreshing.get(key)
+                    if refreshing_thread is None:
+                        if not project_cache[folder_id].is_valid:
+                            refreshing[key] = thread_id
+                            to_query.add(folder_id)
+                    # Same thread means re-entered from a refresh event
+                    #   callback, other thread is querying the folder.
+                    elif refreshing_thread != thread_id:
+                        to_wait.add(key)
 
-        cache = self._task_items[project_name][folder_id]
-        with self._task_refresh_event_manager(
-            project_name, folder_id, sender
-        ):
-            cache.update_data(self._query_tasks(project_name, folder_id))
+            if to_query:
+                try:
+                    with self._task_refresh_event_manager(
+                        project_name, to_query, sender
+                    ):
+                        task_items = self._query_tasks(
+                            project_name, to_query
+                        )
+                        for folder_id, items in task_items.items():
+                            project_cache[folder_id].update_data(items)
+                finally:
+                    with cond:
+                        for folder_id in to_query:
+                            refreshing.pop((project_name, folder_id), None)
+                        cond.notify_all()
+
+            if not to_wait:
+                return
+
+            with cond:
+                cond.wait_for(lambda: refreshing.keys().isdisjoint(to_wait))
+            # Query again what other thread failed to query
+            folder_ids = {
+                folder_id
+                for _, folder_id in to_wait
+                if not project_cache[folder_id].is_valid
+            }
 
     def _query_tasks(
-        self, project_name: str, folder_id: str
-    ) -> list[TaskItem]:
+        self, project_name: str, folder_ids: set[str]
+    ) -> dict[str, list[TaskItem]]:
         tasks = list(ayon_api.get_tasks(
             project_name,
-            folder_ids=[folder_id],
+            folder_ids=folder_ids,
             fields={
                 "id",
                 "name",
@@ -1118,7 +1210,9 @@ class HierarchyModel:
             task_type.name: index
             for index, task_type in enumerate(task_type_items)
         }
-        return [
-            TaskItem.from_entity(task, order_by_task_type[task["type"]])
-            for task in tasks
-        ]
+        output = {folder_id: [] for folder_id in folder_ids}
+        for task in tasks:
+            output[task["folderId"]].append(
+                TaskItem.from_entity(task, order_by_task_type[task["type"]])
+            )
+        return output

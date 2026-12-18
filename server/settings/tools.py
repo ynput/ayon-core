@@ -2,23 +2,10 @@ from pydantic import validator
 from ayon_server.settings import (
     BaseSettingsModel,
     SettingsField,
-    normalize_name,
     ensure_unique_names,
     task_types_enum,
     anatomy_template_items_enum
 )
-
-
-class ProductTypeSmartSelectModel(BaseSettingsModel):
-    _layout = "expanded"
-    name: str = SettingsField("", title="Product type")
-    task_names: list[str] = SettingsField(
-        default_factory=list, title="Task names"
-    )
-
-    @validator("name")
-    def normalize_value(cls, value):
-        return normalize_name(value)
 
 
 class ProductNameProfile(BaseSettingsModel):
@@ -75,16 +62,9 @@ class FilterCreatorProfile(BaseSettingsModel):
 
 
 class CreatorToolModel(BaseSettingsModel):
-    # TODO this was dynamic dictionary '{name: task_names}'
-    product_types_smart_select: list[ProductTypeSmartSelectModel] = (
-        SettingsField(
-            default_factory=list,
-            title="Create Smart Select"
-        )
-    )
     # TODO: change to False in next releases
     use_legacy_product_names_for_renders: bool = SettingsField(
-        True,
+        False,
         title="Use legacy product names for renders",
         description="Use product naming templates for renders. "
                     "This is for backwards compatibility enabled by default."
@@ -105,11 +85,6 @@ class CreatorToolModel(BaseSettingsModel):
             " profile matches the context."
         ),
     )
-
-    @validator("product_types_smart_select")
-    def validate_unique_name(cls, value):
-        ensure_unique_names(value)
-        return value
 
 
 class WorkfileTemplateProfile(BaseSettingsModel):
@@ -355,6 +330,59 @@ class LoaderActionsModel(BaseSettingsModel):
     )
 
 
+class BrowserDefaultActionProfile(BaseSettingsModel):
+    _layout = "expanded"
+    # TODO this should use hosts enum
+    host_names: list[str] = SettingsField(
+        default_factory=list,
+        title="Host names",
+    )
+    task_types: list[str] = SettingsField(
+        default_factory=list,
+        title="Task types",
+        enum_resolver=task_types_enum,
+        description=(
+            "Type of the task you work in, e.g. of the open workfile."
+            " Not the task of the version."
+        ),
+    )
+    task_names: list[str] = SettingsField(
+        default_factory=list,
+        title="Task names",
+        description=(
+            "Name of the task you work in, e.g. of the open workfile."
+            " Not the task of the version."
+        ),
+    )
+    product_base_types: list[str] = SettingsField(
+        default_factory=list,
+        title="Product base types"
+    )
+    double_click_actions: list[str] = SettingsField(
+        default_factory=list,
+        title="Double click actions",
+        section="Default actions",
+        description=(
+            "Actions to try when a version is double clicked. The first"
+            " one available for that version runs. Type the action as it"
+            " reads in the version's right-click menu, e.g. 'Open file'."
+            " For one entry of a submenu type 'Submenu / Entry', e.g."
+            " 'Open file / h264_mp4' or 'Load image / exr'; the submenu"
+            " name alone uses its first entry. Not case sensitive. Leave"
+            " empty to do nothing."
+        ),
+    )
+    spacebar_actions: list[str] = SettingsField(
+        default_factory=list,
+        title="Space bar actions",
+        description=(
+            "Actions to try when the space bar is pressed on a selected"
+            " version. Takes the same values as 'Double click actions'."
+            " Leave empty to do nothing."
+        ),
+    )
+
+
 class LoaderToolModel(BaseSettingsModel):
     use_legacy_loader: bool = SettingsField(
         False,
@@ -367,6 +395,18 @@ class LoaderToolModel(BaseSettingsModel):
     )
     product_type_filter_profiles: list[LoaderProductTypeFilterProfile] = (
         SettingsField(default_factory=list, title="Product type filtering")
+    )
+    default_action_profiles: list[BrowserDefaultActionProfile] = (
+        SettingsField(
+            default_factory=list,
+            title="Default action profiles",
+            description=(
+                "Which action runs when a version is double clicked or the"
+                " space bar is pressed, in the Browser only, not in the"
+                " legacy loader. Profiles match the host and task you work"
+                " in and the product base type of the version."
+            ),
+        )
     )
 
 
@@ -633,40 +673,6 @@ DEFAULT_TOOLS_VALUES = {
         "version_up_current_workfile": False
     },
     "creator": {
-        "product_types_smart_select": [
-            {
-                "name": "Render",
-                "task_names": [
-                    "light",
-                    "render"
-                ]
-            },
-            {
-                "name": "Model",
-                "task_names": [
-                    "model"
-                ]
-            },
-            {
-                "name": "Layout",
-                "task_names": [
-                    "layout"
-                ]
-            },
-            {
-                "name": "Look",
-                "task_names": [
-                    "look"
-                ]
-            },
-            {
-                "name": "Rig",
-                "task_names": [
-                    "rigging",
-                    "rig"
-                ]
-            }
-        ],
         "product_name_profiles": [
             {
                 "product_base_types": [],
@@ -832,7 +838,25 @@ DEFAULT_TOOLS_VALUES = {
             "calculate_versions_size": True,
             "create_hero_version": True
         },
-        "product_type_filter_profiles": []
+        "product_type_filter_profiles": [],
+        "default_action_profiles": [
+            {
+                "host_names": [],
+                "task_types": [],
+                "task_names": [],
+                "product_base_types": [
+                    "image",
+                    "plate",
+                    "prerender",
+                    "render",
+                    "review",
+                    "texture",
+                    "textures"
+                ],
+                "double_click_actions": [],
+                "spacebar_actions": ["Open file"]
+            }
+        ]
     },
     "publish": {
         "template_name_profiles": [

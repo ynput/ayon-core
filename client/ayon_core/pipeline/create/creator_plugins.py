@@ -6,6 +6,7 @@ import collections
 import copy
 import os
 from typing import TYPE_CHECKING, Any, Callable
+import warnings
 
 from ayon_core.lib import (
     Logger,
@@ -358,36 +359,32 @@ class BaseCreator(ABC):
         or falls back to product type if product base type is not set.
 
         """
-        identifier = self.product_base_type
-        if not identifier:
-            identifier = self.product_type
-        return identifier
+        return self.product_base_type
 
     @property
     @abstractmethod
-    def product_type(self) -> str:
-        """Family that plugin represents.
-
-        DEPRECATED - use 'product_base_type' instead. This is kept for
-            backwards compatibility and should be removed when
-            'product_base_type' is required.
-
-        """
-
-    @property
-    def product_base_type(self) -> str | None:
+    def product_base_type(self) -> str:
         """Product base type that plugin represents.
 
-        Todo (antirotor): This should be required in future - it
-            should be made abstract then.
-
         Returns:
-            str | None: Product base type that plugin represents.
-                If not set, it is assumed that the creator plugin is obsolete
-                and does not support product base type.
+            str: Product base type that plugin represents.
 
         """
-        return None
+        pass
+
+    @property
+    def product_type(self) -> str:
+        """DEPRECATED use 'product_base_type' instead.
+
+        Kept for backwards compatibility. Warning added 2026/07/16.
+
+        """
+        warnings.warn(
+            "'product_type' is deprecated, use 'product_base_type' instead.",
+            DeprecationWarning,
+            stacklevel=2
+        )
+        return self.product_base_type
 
     @property
     def project_name(self) -> str:
@@ -471,9 +468,6 @@ class BaseCreator(ABC):
         if not product_base_type:
             product_base_type = self.product_base_type
 
-        if not product_base_type:
-            product_base_type = self.product_type
-
         if product_type is None:
             product_type = product_base_type
 
@@ -519,7 +513,7 @@ class BaseCreator(ABC):
         self.create_context.creator_removed_instance(instance)
 
     @abstractmethod
-    def create(self):
+    def create(self) -> Any:
         """Trigger creation logic usually to create new instance/s."""
 
     @abstractmethod
@@ -602,7 +596,7 @@ class BaseCreator(ABC):
     def get_product_name(
         self,
         project_name: str,
-        folder_entity: dict[str, Any],
+        folder_entity: dict[str, Any] | None,
         task_entity: dict[str, Any] | None,
         variant: str,
         host_name: str | None = None,
@@ -617,8 +611,8 @@ class BaseCreator(ABC):
 
         Args:
             project_name (str): Project name.
-            folder_entity (dict): Folder entity.
-            task_entity (dict | None): Task entity.
+            folder_entity (dict[str, Any] | None): Folder entity.
+            task_entity (dict[str, Any] | None): Task entity.
             variant (str): Product name variant. In most of cases user input.
             host_name (str | None): Which host creates product. Defaults
                 to host name on create context.
@@ -635,19 +629,14 @@ class BaseCreator(ABC):
         if host_name is None:
             host_name = self.create_context.host_name
 
-        # Backwards compatibility for create plugins that don't implement
-        #   'product_base_type'.
-        # TODO Remove when 'product_base_type' is required
         product_base_type = self.product_base_type
-        if not product_base_type:
-            product_base_type = self.product_type
-
         if product_type is None:
             for product_type_item in self.get_product_type_items():
                 product_type = product_type_item.product_type
                 break
-            else:
-                product_type = product_base_type
+
+        if product_type is None:
+            product_type = product_base_type
 
         cur_project_name = self.create_context.get_current_project_name()
         if not project_entity and project_name == cur_project_name:
@@ -744,7 +733,7 @@ class BaseCreator(ABC):
 
     def get_next_versions_for_instances(
         self, instances: list[CreatedInstance]
-    ) -> dict[str, int]:
+    ) -> dict[str, int | None]:
         """Prepare next versions for instances.
 
         This is helper method to receive next possible versions for instances.
@@ -758,7 +747,8 @@ class BaseCreator(ABC):
                 versions.
 
         Returns:
-            dict[str, int]: Next versions by instance id.
+            dict[str, int | None]: Next versions by instance id. Version
+                is 'None' if instance has no folder path or product name.
         """
 
         return get_next_versions_for_instances(
@@ -822,14 +812,14 @@ class Creator(BaseCreator):
     # - similar to instance attribute definitions
     pre_create_attr_defs: list[AbstractAttrDef] = []
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
         cls = self.__class__
 
         # Fix backwards compatibility for plugins which override
         #   'default_variant' attribute directly
         if not isinstance(cls.default_variant, property):
             # Move value from 'default_variant' to '_default_variant'
-            self._default_variant = self.default_variant
+            cls._default_variant = cls.default_variant
             # Create property 'default_variant' on the class
             cls.default_variant = property(
                 cls._get_default_variant_wrap,
@@ -865,11 +855,11 @@ class Creator(BaseCreator):
                 attributes. Those may affect how creator works.
         """
 
-    def get_description(self):
+    def get_description(self) -> str | None:
         """Short description of product base type and plugin.
 
         Returns:
-            str: Short description of product base type.
+            str | None: Short description of product base type.
 
         """
         return self.description
@@ -880,7 +870,8 @@ class Creator(BaseCreator):
         Can be detailed with markdown or html tags.
 
         Returns:
-            str: Detailed description of product base type for artist.
+            str | None: Detailed description of product base type for
+                artist.
 
         """
         return self.detailed_description
@@ -1140,33 +1131,50 @@ def discover_create_plugins() -> tuple[DiscoverResult, DiscoverResult]:
     return result[BaseCreator], result[ProductConvertorPlugin]
 
 
-def discover_creator_plugins(*args, **kwargs):
+def discover_creator_plugins(
+    *args: Any, **kwargs: Any
+) -> list[type[BaseCreator]] | DiscoverResult:
     """DEPRECATED Discover creator plugins.
 
     Use `discover_create_plugins` instead which discovers both creator and
         convertor plugins together.
 
+    Args:
+        *args (Any): Positional arguments passed to 'discover'.
+        **kwargs (Any): Keyword arguments passed to 'discover'.
+
     Returns:
-        DiscoverResult: Discovery result for creator plugins.
+        list[type[BaseCreator]] | DiscoverResult: Discovered creator
+            plugins, or discovery result if 'return_report' is 'True'.
 
     """
     return discover(BaseCreator, *args, **kwargs)
 
 
-def discover_convertor_plugins(*args, **kwargs):
+def discover_convertor_plugins(
+    *args: Any, **kwargs: Any
+) -> list[type[ProductConvertorPlugin]] | DiscoverResult:
     """DEPRECATED Discover convertor plugins.
 
     Use `discover_create_plugins` instead which discovers both creator and
         convertor plugins together.
 
+    Args:
+        *args (Any): Positional arguments passed to 'discover'.
+        **kwargs (Any): Keyword arguments passed to 'discover'.
+
     Returns:
-        DiscoverResult: Discovery result for creator plugins.
+        list[type[ProductConvertorPlugin]] | DiscoverResult: Discovered
+            convertor plugins, or discovery result if 'return_report'
+            is 'True'.
 
     """
     return discover(ProductConvertorPlugin, *args, **kwargs)
 
 
-def register_creator_plugin(plugin):
+def register_creator_plugin(
+    plugin: type[BaseCreator] | type[ProductConvertorPlugin],
+) -> None:
     if issubclass(plugin, BaseCreator):
         register_plugin(BaseCreator, plugin)
 
@@ -1174,7 +1182,9 @@ def register_creator_plugin(plugin):
         register_plugin(ProductConvertorPlugin, plugin)
 
 
-def deregister_creator_plugin(plugin):
+def deregister_creator_plugin(
+    plugin: type[BaseCreator] | type[ProductConvertorPlugin],
+) -> None:
     if issubclass(plugin, BaseCreator):
         deregister_plugin(BaseCreator, plugin)
 
@@ -1182,12 +1192,12 @@ def deregister_creator_plugin(plugin):
         deregister_plugin(ProductConvertorPlugin, plugin)
 
 
-def register_creator_plugin_path(path):
+def register_creator_plugin_path(path: str) -> None:
     register_plugin_path(BaseCreator, path)
     register_plugin_path(ProductConvertorPlugin, path)
 
 
-def deregister_creator_plugin_path(path):
+def deregister_creator_plugin_path(path: str) -> None:
     deregister_plugin_path(BaseCreator, path)
     deregister_plugin_path(ProductConvertorPlugin, path)
 

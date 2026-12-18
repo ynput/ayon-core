@@ -43,7 +43,7 @@ class CollectInstanceEntities(pyblish.api.ContextPlugin):
     label = "Collect Instance entities"
 
     def process(self, context):
-        self.log.debug("Collecting entities all instances.")
+        self.log.debug("Collecting entities for all instances.")
         self.fill_project_entity(context)
         self.fill_folder_entities(context)
         self.fill_task_entities(context)
@@ -73,10 +73,11 @@ class CollectInstanceEntities(pyblish.api.ContextPlugin):
             instance_folder_path = instance.data.get("folderPath")
 
             # There is possibility that folderEntity on instance is set
-            if instance_folder_entity:
-                instance_folder_path = instance_folder_entity["path"]
-                if instance_folder_path == instance_folder_path:
-                    continue
+            if (
+                instance_folder_entity
+                and instance_folder_entity["path"] == instance_folder_path
+            ):
+                continue
 
             if not instance_folder_path:
                 continue
@@ -282,14 +283,15 @@ class CollectInstanceEntities(pyblish.api.ContextPlugin):
         if missing_paths:
             joined_paths = ", ".join(f"\"{path}\"" for path in missing_paths)
             self.log.warning(
-                f"Not found {entity_type} entities with paths {joined_paths}."
+                f"{entity_type.capitalize()} entities not found for paths"
+                f" {joined_paths}."
             )
 
         if promised_paths:
             joined_paths = ", ".join(f"\"{path}\"" for path in promised_paths)
             self.log.debug(
-                f"Not found {entity_type} entities with paths {joined_paths}"
-                " (instances have promised context)."
+                f"{entity_type.capitalize()} entities not found for paths"
+                f" {joined_paths} (instances have promised context)."
             )
 
     def _get_create_context_task_entities(
