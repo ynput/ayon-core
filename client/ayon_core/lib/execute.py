@@ -261,7 +261,7 @@ def run_detached_process(
     """Execute process with passed arguments as separated process.
 
     Example:
-        >>> run_detached_process("run", "./path_to.py")
+        >>> run_detached_process(["run", "./path_to.py"])
 
 
     Args:
