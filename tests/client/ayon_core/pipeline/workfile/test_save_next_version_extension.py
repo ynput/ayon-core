@@ -99,6 +99,7 @@ def test_save_next_version_uses_save_extension(
         project_entity={"name": "test"},
         anatomy=anatomy,
         project_settings={},
+        workfile_entities=[],
     )
 
     workfile_utils.save_next_version(prepared_data=prepared_data)
