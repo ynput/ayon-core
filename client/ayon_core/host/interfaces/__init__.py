@@ -33,6 +33,7 @@ from .interfaces import (
     INewPublisher,
     ILoadHost,
 )
+from .task_in_use import ITaskInUseHost
 
 
 __all__ = (
@@ -70,4 +71,6 @@ __all__ = (
     "IPublishHost",
     "INewPublisher",
     "ILoadHost",
+
+    "ITaskInUseHost",
 )

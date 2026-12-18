@@ -62,8 +62,8 @@ class CollectExplicitResolution(
             }
 
         raise PublishError(
-            f"Invalid resolution value: {resolution_value} "
-            f"expected choices: {resolution_items}"
+            f"Invalid resolution value: {resolution_value}. "
+            f"Expected one of: {resolution_items}"
         )
 
     @classmethod

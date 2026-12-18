@@ -1,16 +1,26 @@
 from __future__ import annotations
 
+import os
 import re
+import typing
 
 from qtpy import QtWidgets, QtCore
 
+from ayon_core.lib import MaterialSymbolsIcon
 from ayon_core.ui.components.tree_view import TreeViewItemDelegate
 from ayon_core.ui.components.user_avatars import (
     ITEM_AVATAR_SIZE,
     UserAvatarCache,
     set_avatar_decoration,
 )
+from ayon_core.tools.utils import get_qt_icon
 from ayon_core.tools.utils.delegates import pretty_timestamp
+from ayon_core.tools.task_in_use import TaskInUseDialog
+
+if typing.TYPE_CHECKING:
+    from ayon_core.tools.workfiles.abstract import (
+        AbstractWorkfilesFrontend,
+    )
 
 
 def save_changes_prompt(parent: QtWidgets.QWidget) -> bool | None:
@@ -30,7 +40,7 @@ def save_changes_prompt(parent: QtWidgets.QWidget) -> bool | None:
         messagebox.windowFlags() | QtCore.Qt.FramelessWindowHint
     )
     messagebox.setIcon(QtWidgets.QMessageBox.Warning)
-    messagebox.setWindowTitle("Unsaved Changes!")
+    messagebox.setWindowTitle("Unsaved changes")
     messagebox.setText(
         "There are unsaved changes to the current file."
         "\nDo you want to save the changes?"
@@ -49,8 +59,86 @@ def save_changes_prompt(parent: QtWidgets.QWidget) -> bool | None:
     return None
 
 
+INCREMENT_AND_OPEN_IDENTIFIER = "core.increment-and-open"
+
+
+def confirm_task_in_use(
+    controller: AbstractWorkfilesFrontend,
+    task_id: str,
+    parent: QtWidgets.QWidget,
+    workfile: str | None = None,
+) -> bool:
+    """Ask user before working on a task that is in use by other users.
+
+    Nothing is shown if the task is not in use. The user is not asked
+    again about confirmed sessions, until the application works on
+    another task.
+
+    If other user has opened the selected workfile that is about to be
+    opened, the user can choose 'Increment and open' workfile action
+    instead.
+
+    Args:
+        controller (AbstractWorkfilesFrontend): Controller of the
+            Workfiles tool.
+        task_id (str): Task id.
+        parent (QtWidgets.QWidget): Parent widget of the dialog.
+        workfile (str | None): Workfile that is about to be opened.
+
+    Returns:
+        bool: False if user did cancel, or did choose 'Increment and
+            open' which was triggered.
+
+    """
+    items = controller.get_task_usage_items(task_id)
+    if not items:
+        return True
+
+    increment_selection = None
+    filename = os.path.basename(workfile or "").lower()
+    if filename and any(
+        (item.workfile or "").lower() == filename for item in items
+    ):
+        selection = controller.get_workfile_action_selection(False)
+        if (
+            selection.filepath
+            and os.path.normpath(selection.filepath)
+            == os.path.normpath(workfile)
+            and any(
+                action_item.identifier == INCREMENT_AND_OPEN_IDENTIFIER
+                for action_item in controller.get_workfile_action_items(
+                    selection
+                )
+            )
+        ):
+            increment_selection = selection
+
+    dialog = TaskInUseDialog(
+        items,
+        parent=parent,
+        increment_and_open=increment_selection is not None,
+    )
+    confirmed = dialog.exec_() == QtWidgets.QDialog.Accepted
+    increment_and_open = dialog.is_increment_requested()
+    dialog.deleteLater()
+    if not confirmed:
+        return False
+
+    controller.confirm_task_usage_items(task_id, items)
+    if increment_and_open:
+        controller.trigger_workfile_action(
+            INCREMENT_AND_OPEN_IDENTIFIER, increment_selection, None, {}
+        )
+        return False
+    return True
+
+
 # Login name of the user shown in the 'Author' column
 USERNAME_ROLE = QtCore.Qt.UserRole + 50
+# Versions published from the workfile, list of 'PublishedVersionItem'
+PUBLISHED_VERSIONS_ROLE = QtCore.Qt.UserRole + 51
+
+PUBLISHED_ICON_SIZE = 16
 
 _NUMBERS_RE = re.compile(r"(\d+)")
 
@@ -112,7 +200,9 @@ class NaturalSortProxyModel(QtCore.QSortFilterProxyModel):
 class WorkfilesDelegate(TreeViewItemDelegate):
     """Unified delegate for the workfiles tree view.
 
-    Column 0: workfile name with middle-elide.
+    Column 0: workfile name with middle-elide, and a publish icon on the
+        right when versions were published from the workfile. Hovering
+        the icon shows the versions in a popup, a click pins it.
     Column 1: author name with the avatar of the user.
     Column 2: pretty-printed timestamp (falls back to ``"N/A"``).
 
@@ -121,11 +211,76 @@ class WorkfilesDelegate(TreeViewItemDelegate):
             view should be repainted when an avatar is updated.
         parent (QtWidgets.QWidget): The parent widget.
         style_model (StyleData): Style data of the tree view.
+        published_versions_popup (PublishedVersionsPopup | None): Popup
+            showing versions published from a workfile.
     """
 
-    def __init__(self, avatar_cache, parent=None, style_model=None):
+    def __init__(
+        self,
+        avatar_cache,
+        parent=None,
+        style_model=None,
+        published_versions_popup=None,
+    ):
         super().__init__(parent=parent, style_model=style_model)
         self._avatar_cache = avatar_cache
+        self._published_versions_popup = published_versions_popup
+        self._published_icon = get_qt_icon(
+            MaterialSymbolsIcon(name="chip_extraction")
+        )
+
+    def paint(self, painter, option, index):
+        super().paint(painter, option, index)
+        icon_rect = self._get_published_icon_rect(option, index)
+        if icon_rect is not None:
+            self._published_icon.paint(painter, icon_rect)
+
+    def helpEvent(self, event, view, option, index):
+        icon_rect = self._get_published_icon_rect(option, index)
+        if (
+            event.type() == QtCore.QEvent.ToolTip
+            and icon_rect is not None
+            and icon_rect.contains(event.pos())
+            and self._published_versions_popup is not None
+        ):
+            self._published_versions_popup.show_versions(
+                index.data(PUBLISHED_VERSIONS_ROLE), icon_rect
+            )
+            return True
+        return super().helpEvent(event, view, option, index)
+
+    def editorEvent(self, event, model, option, index):
+        # Click on the icon pins the popup with the versions
+        if (
+            event.type() == QtCore.QEvent.MouseButtonPress
+            and event.button() == QtCore.Qt.LeftButton
+            and self._published_versions_popup is not None
+        ):
+            icon_rect = self._get_published_icon_rect(option, index)
+            if icon_rect is not None and icon_rect.contains(event.pos()):
+                self._published_versions_popup.show_versions(
+                    index.data(PUBLISHED_VERSIONS_ROLE),
+                    icon_rect,
+                    pinned=True,
+                )
+                return True
+        return super().editorEvent(event, model, option, index)
+
+    def _get_reserved_right_width(self, option, index):
+        if self._get_published_icon_rect(option, index) is None:
+            return 0
+        return PUBLISHED_ICON_SIZE + 6  # padding
+
+    @staticmethod
+    def _get_published_icon_rect(option, index):
+        if index.column() != 0 or not index.data(PUBLISHED_VERSIONS_ROLE):
+            return None
+        icon_rect = QtCore.QRect(
+            0, 0, PUBLISHED_ICON_SIZE, PUBLISHED_ICON_SIZE
+        )
+        icon_rect.moveCenter(option.rect.center())
+        icon_rect.moveRight(option.rect.right() - 4)
+        return icon_rect
 
     def initStyleOption(self, option, index):
         super().initStyleOption(option, index)
