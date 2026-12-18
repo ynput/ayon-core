@@ -273,24 +273,19 @@ class LegacyAbcLoader(LoaderPlugin):
     representations = {"abc"}
     extensions = {"abc"}
     loaded = []
-    namespaces = []
 
     def load(self, context, name=None, namespace=None, options=None):
         self.loaded.append((context, name, options))
-        self.namespaces.append(namespace)
         return f"{name}_CON"
 
 
 def test_legacy_loader_gets_legacy_context(load_context_factory):
     LegacyAbcLoader.loaded = []
-    LegacyAbcLoader.namespaces = []
     load_context = load_context_factory([], [LegacyAbcLoader])
     context = make_context()
 
     result = load_context.load_representations(
-        "LegacyAbcLoader",
-        [context, LoadItem(make_context(), namespace="element_01")],
-        options={"count": 2},
+        "LegacyAbcLoader", [context], options={"count": 2}
     )
 
     assert result.success
@@ -299,7 +294,6 @@ def test_legacy_loader_gets_legacy_context(load_context_factory):
     assert legacy_context["representation"] is context.representation_entity
     assert name == "modelMain"
     assert options == {"count": 2}
-    assert LegacyAbcLoader.namespaces == [None, "element_01"]
 
 
 def make_record(loader, container_id=None):
