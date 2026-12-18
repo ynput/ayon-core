@@ -197,7 +197,8 @@ class AYONPyblishPluginMixin:
         """Get section label for plugin.
 
         Returns:
-            str | None: Section label or None if not defined.
+            str: Section label, plugin label or class name if neither
+                is defined.
 
         """
         return cls.section_label or cls.label or cls.__name__
