@@ -128,6 +128,9 @@ class AbstractAttrDef(metaclass=AbstractAttrDefMeta):
         enabled (Optional[bool]): Item is enabled (for UI purposes).
         hidden (Optional[bool]): DEPRECATED: Use 'visible' instead.
         disabled (Optional[bool]): DEPRECATED: Use 'enabled' instead.
+        section (Optional[str]): Label of section in UI where the item is
+            shown. Items of publish plugins without a section are in
+            the section of the plugin.
 
     """
     type_attributes = []
@@ -145,6 +148,7 @@ class AbstractAttrDef(metaclass=AbstractAttrDefMeta):
         enabled: Optional[bool] = None,
         hidden: Optional[bool] = None,
         disabled: Optional[bool] = None,
+        section: Optional[str] = None,
     ):
         if is_label_horizontal is None:
             is_label_horizontal = True
@@ -163,6 +167,7 @@ class AbstractAttrDef(metaclass=AbstractAttrDefMeta):
         self.is_label_horizontal: bool = is_label_horizontal
         self.visible: bool = visible
         self.enabled: bool = enabled
+        self.section: Optional[str] = section
         self._id: str = uuid.uuid4().hex
 
         self.__init__class__ = AbstractAttrDef
@@ -269,7 +274,8 @@ class AbstractAttrDef(metaclass=AbstractAttrDefMeta):
             "default": self.default,
             "is_label_horizontal": self.is_label_horizontal,
             "visible": self.visible,
-            "enabled": self.enabled
+            "enabled": self.enabled,
+            "section": self.section,
         }
         for attr in self.type_attributes:
             data[attr] = getattr(self, attr)
