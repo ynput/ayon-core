@@ -4,15 +4,6 @@ import ayon_api
 from qtpy import QtWidgets, QtCore
 import qtawesome
 
-from ayon_core.pipeline.load import (
-    discover_loader_plugins,
-    switch_container,
-    get_repres_contexts,
-    loaders_from_repre_context,
-    LoaderSwitchNotImplementedError,
-    IncompatibleLoaderError,
-    LoaderNotFoundError
-)
 from ayon_core.lib import Logger
 from ayon_core.tools.utils import get_qt_icon
 
@@ -297,8 +288,8 @@ class SwitchAssetDialog(QtWidgets.QDialog):
 
     def _prepare_content_data(self):
         repre_ids = {
-            item["representation"]
-            for item in self._items
+            item.representation_id
+            for item in self._items.values()
         }
 
         project_name = self._source_project_name
@@ -445,97 +436,42 @@ class SwitchAssetDialog(QtWidgets.QDialog):
 
     def _build_loaders_menu(self):
         repre_ids = self._get_current_output_repre_ids()
-        project_name = self._project_name
-        loaders = self._get_loaders(repre_ids, project_name)
+        loader_items = self._get_loaders(repre_ids, self._project_name)
         # Get and destroy the action group
         self._accept_btn.clear_actions()
 
-        if not loaders:
+        if not loader_items:
             return
 
-        loader_items = []
-        for loader in loaders:
-            label = getattr(loader, "label", None)
-            if label is None:
-                label = loader.__name__
-            loader_items.append((label, loader))
-
-        # Sort by loader order and label like the Loader tool does. Class
-        #   name is used to keep the order stable for loaders with the same
-        #   order and label.
+        # Sort by loader order and label like the Loader tool does.
+        #   Identifier is used to keep the order stable for loaders with the
+        #   same order and label.
         loader_items.sort(
-            key=lambda item: (item[1].order, item[0], item[1].__name__)
+            key=lambda item: (item["order"], item["label"], item["identifier"])
         )
 
         # Build new action group
         group = QtWidgets.QActionGroup(self._accept_btn)
 
-        for label, loader in loader_items:
-            action = group.addAction(label)
-            # action = QtWidgets.QAction(label)
-            action.setData(loader)
-
-            # Support font-awesome icons using the `.icon` and `.color`
-            # attributes on plug-ins.
-            icon = getattr(loader, "icon", None)
-            if isinstance(icon, str):
-                icon = {
-                    "type": "awesome-font",
-                    "name": icon,
-                    "color": getattr(loader, "color", None) or "white",
-                }
-            if icon is not None:
-                action.setIcon(get_qt_icon(icon))
+        for loader_item in loader_items:
+            action = group.addAction(loader_item["label"])
+            action.setData(loader_item["identifier"])
+            if loader_item["icon"] is not None:
+                action.setIcon(get_qt_icon(loader_item["icon"]))
 
             self._accept_btn.add_action(action)
 
         group.triggered.connect(self._on_action_clicked)
 
     def _on_action_clicked(self, action):
-        loader_plugin = action.data()
-        self._trigger_switch(loader_plugin)
+        self._trigger_switch(action.data())
 
     def _get_loaders(self, repre_ids, project_name):
-        repre_contexts = None
-        if repre_ids:
-            repre_contexts = get_repres_contexts(repre_ids, project_name)
-
-        if not repre_contexts:
-            return list()
-
-        available_loaders = []
-        for loader_plugin in discover_loader_plugins():
-            # Skip loaders without switch method
-            if not hasattr(loader_plugin, "switch"):
-                continue
-
-            # Skip utility loaders
-            if (
-                hasattr(loader_plugin, "is_utility")
-                and loader_plugin.is_utility
-            ):
-                continue
-            available_loaders.append(loader_plugin)
-
-        loaders = None
-        for repre_context in repre_contexts.values():
-            _loaders = set(loaders_from_repre_context(
-                available_loaders, repre_context
-            ))
-            if loaders is None:
-                loaders = _loaders
-            else:
-                loaders = _loaders.intersection(loaders)
-
-            if not loaders:
-                break
-
-        if loaders is None:
-            loaders = []
-        else:
-            loaders = list(loaders)
-
-        return loaders
+        if not repre_ids:
+            return []
+        return self._controller.get_switch_loader_items(
+            project_name, list(self._items), repre_ids
+        )
 
     def _fill_combobox(self, values, combobox_type):
         if combobox_type == "project":
@@ -1343,10 +1279,11 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             name = repre_entity["name"]
             repre_entities_by_name_version_id[version_id][name] = repre_entity
 
-        for container in self._items:
-            self._switch_container(
+        item_ids = []
+        repre_ids = []
+        for item_id, container in self._items.items():
+            repre_entity = self._get_switch_repre_entity(
                 container,
-                loader,
                 selected_folder_id,
                 selected_product_name,
                 selected_representation,
@@ -1355,15 +1292,27 @@ class SwitchAssetDialog(QtWidgets.QDialog):
                 hero_version_entities_by_product_id,
                 repre_entities_by_name_version_id,
             )
+            item_ids.append(item_id)
+            repre_ids.append(repre_entity["id"])
+
+        errors = self._controller.switch_containers(
+            project_name, loader, item_ids, repre_ids
+        )
+        if errors:
+            for item_id, error in errors:
+                log.warning("Couldn't switch asset: %s", error)
+            dialog = QtWidgets.QMessageBox(self)
+            dialog.setWindowTitle("Switch asset failed")
+            dialog.setText("\n".join(error for _, error in errors))
+            dialog.exec_()
 
         self.switched.emit()
 
         self.close()
 
-    def _switch_container(
+    def _get_switch_repre_entity(
         self,
         container,
-        loader,
         selected_folder_id,
         selected_product_name,
         selected_representation,
@@ -1372,7 +1321,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
         hero_version_entities_by_product_id,
         repre_entities_by_name_version_id,
     ):
-        container_repre_id = container["representation"]
+        container_repre_id = container.representation_id
         container_repre = self._repre_entities_by_id[container_repre_id]
         container_repre_name = container_repre["name"]
         container_version_id = container_repre["versionId"]
@@ -1439,32 +1388,4 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             else:
                 repre_entity = repres_by_name[container_repre_name]
 
-        error = None
-        try:
-            switch_container(
-                container,
-                repre_entity,
-                loader,
-                project_name=self._project_name
-            )
-        except (
-            LoaderSwitchNotImplementedError,
-            IncompatibleLoaderError,
-            LoaderNotFoundError,
-        ) as exc:
-            error = str(exc)
-            log.warning("Couldn't switch asset: %s", exc)
-        except Exception:
-            error = (
-                "Switch asset failed. "
-                "Search console log for more details."
-            )
-        if error is not None:
-            log.warning((
-                "Couldn't switch asset. "
-                "See traceback for more information."
-            ), exc_info=True)
-            dialog = QtWidgets.QMessageBox(self)
-            dialog.setWindowTitle("Switch asset failed")
-            dialog.setText(error)
-            dialog.exec_()
+        return repre_entity

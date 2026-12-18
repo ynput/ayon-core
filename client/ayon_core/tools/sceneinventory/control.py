@@ -1,4 +1,5 @@
-from typing import Optional
+import collections
+from typing import Any, Optional
 
 import ayon_api
 
@@ -8,6 +9,7 @@ from ayon_core.pipeline import (
     registered_host,
     get_current_context,
 )
+from ayon_core.pipeline.load import LoadContext
 from ayon_core.tools.common_models import (
     HierarchyModel,
     ProjectsModel,
@@ -30,6 +32,7 @@ class SceneInventoryController:
         if host is None:
             host = registered_host()
         self._host = host
+        self._load_context = None
         self._current_context = None
         self._current_project = None
         self._current_folder_id = None
@@ -69,6 +72,7 @@ class SceneInventoryController:
         self._event_system.add_callback(topic, callback)
 
     def reset(self, force=False):
+        self._load_context = None
         self._current_context = None
         self._current_project = None
         self._current_folder_id = None
@@ -124,9 +128,11 @@ class SceneInventoryController:
 
     # Containers methods
     def get_containers(self):
+        """Host records of the containers, e.g. for inventory actions."""
         return self._containers_model.get_containers()
 
     def get_containers_by_item_ids(self, item_ids):
+        """Host records by item id, items without a record are skipped."""
         return self._containers_model.get_containers_by_item_ids(item_ids)
 
     def get_container_items(self):
@@ -134,6 +140,193 @@ class SceneInventoryController:
 
     def get_container_items_by_id(self, item_ids):
         return self._containers_model.get_container_items_by_id(item_ids)
+
+    def update_containers(self, item_ids, versions):
+        """Update containers to versions, one version per item.
+
+        Entities are queried for all containers together and load plugins
+            are discovered once.
+
+        Args:
+            item_ids (list[str]): Container item ids.
+            versions (list[Union[int, HeroVersionType]]): Version per item.
+
+        Returns:
+            list[tuple[str, Any, str]]: Item id, version and error message
+                of items that failed.
+
+        """
+        containers_by_id = self._get_load_containers(item_ids)
+        errors = []
+        update_item_ids = []
+        update_versions = []
+        containers = []
+        for item_id, version in zip(item_ids, versions):
+            container = containers_by_id[item_id]
+            if container is None:
+                errors.append((item_id, version, "Container not found"))
+                continue
+            if container.version_locked:
+                continue
+            update_item_ids.append(item_id)
+            update_versions.append(version)
+            containers.append(container)
+
+        result = self.get_load_context().update_containers(
+            containers, update_versions
+        )
+        for item_id, version, item_result in zip(
+            update_item_ids, update_versions, result.items
+        ):
+            if not item_result.success:
+                errors.append((item_id, version, item_result.error))
+        return errors
+
+    def remove_containers(self, item_ids):
+        """Remove containers with their content from the scene.
+
+        Args:
+            item_ids (list[str]): Container item ids.
+
+        Returns:
+            list[tuple[str, str]]: Item id and error message of items that
+                failed.
+
+        """
+        containers_by_id = self._get_load_containers(item_ids)
+        errors = []
+        remove_item_ids = []
+        containers = []
+        for item_id in item_ids:
+            container = containers_by_id[item_id]
+            if container is None:
+                errors.append((item_id, "Container not found"))
+                continue
+            remove_item_ids.append(item_id)
+            containers.append(container)
+
+        result = self.get_load_context().remove_containers(containers)
+        for item_id, item_result in zip(remove_item_ids, result.items):
+            if not item_result.success:
+                errors.append((item_id, item_result.error))
+        return errors
+
+    def get_switch_loader_items(
+        self, project_name, item_ids, representation_ids
+    ) -> list[dict[str, Any]]:
+        """Load plugins that can switch containers to representations.
+
+        Args:
+            project_name (str): Project of the representations.
+            item_ids (Iterable[str]): Container item ids to switch.
+            representation_ids (Iterable[str]): Representations to switch
+                to.
+
+        Returns:
+            list[dict[str, Any]]: Identifier, label, order and icon of each
+                load plugin.
+
+        """
+        load_context = self.get_load_context()
+        contexts = load_context.get_representation_contexts(
+            representation_ids, project_name
+        ).values()
+        if not contexts:
+            return []
+        containers = [
+            container
+            for container in self._get_load_containers(item_ids).values()
+            if container is not None
+        ]
+        output = []
+        for plugin in load_context.get_plugins().values():
+            if not plugin.enabled:
+                continue
+            if not all(
+                plugin.is_representation_compatible(context)
+                for context in contexts
+            ):
+                continue
+            if not all(
+                load_context.can_switch_container(
+                    plugin.identifier, container
+                )
+                for container in containers
+            ):
+                continue
+            output.append({
+                "identifier": plugin.identifier,
+                "label": plugin.label or plugin.identifier,
+                "order": plugin.order,
+                "icon": plugin.icon,
+            })
+        return output
+
+    def switch_containers(
+        self, project_name, loader_identifier, item_ids, representation_ids
+    ):
+        """Switch containers to representations.
+
+        Args:
+            project_name (str): Project of the representations.
+            loader_identifier (Optional[str]): Load plugin to switch with.
+                The plugin of each container is used when None.
+            item_ids (list[str]): Container item ids.
+            representation_ids (list[str]): Representation id per item.
+
+        Returns:
+            list[tuple[str, str]]: Item id and error message of items that
+                failed.
+
+        """
+        load_context = self.get_load_context()
+        contexts = load_context.get_representation_contexts(
+            representation_ids, project_name
+        )
+        containers_by_id = self._get_load_containers(item_ids)
+        errors = []
+        items_by_identifier = collections.defaultdict(list)
+        for item_id, repre_id in zip(item_ids, representation_ids):
+            container = containers_by_id[item_id]
+            context = contexts.get(repre_id)
+            if container is None or context is None:
+                errors.append((
+                    item_id, "Invalid container or representation"
+                ))
+                continue
+            identifier = loader_identifier or container.load_plugin_identifier
+            items_by_identifier[identifier].append(
+                (item_id, container, context)
+            )
+
+        for identifier, items in items_by_identifier.items():
+            if load_context.get_plugin(identifier) is None:
+                errors.extend(
+                    (item_id, f"Load plugin '{identifier}' was not found")
+                    for item_id, _, _ in items
+                )
+                continue
+            result = load_context.switch_containers(
+                identifier,
+                [(container, context) for _, container, context in items],
+            )
+            for (item_id, _, _), item_result in zip(items, result.items):
+                if not item_result.success:
+                    errors.append((item_id, item_result.error))
+        return errors
+
+    def get_load_context(self) -> LoadContext:
+        if self._load_context is None:
+            self._load_context = LoadContext(self._host)
+        return self._load_context
+
+    def _get_load_containers(self, item_ids):
+        """Load containers by item id, None when not found."""
+        load_context = self.get_load_context()
+        return {
+            item_id: load_context.get_container_by_id(item_id)
+            for item_id in item_ids
+        }
 
     def get_representation_info_items(self, project_name, representation_ids):
         return self._containers_model.get_representation_info_items(

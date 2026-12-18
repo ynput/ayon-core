@@ -54,7 +54,20 @@ from .plugins import (
     deregister_loader_hook_plugin,
     register_loader_hook_plugin_path,
     deregister_loader_hook_plugin_path,
+
+    LoadPlugin,
+    register_load_plugin_path,
+    deregister_load_plugin_path,
 )
+from .structures import (
+    RepresentationContext,
+    ContainerItem,
+    LoadItem,
+    LoadItemResult,
+    LoadResult,
+)
+from .exceptions import UnsupportedSwitchError, UnavailableSharedData
+from .context import LoadContext
 
 
 __all__ = (
@@ -114,4 +127,21 @@ __all__ = (
     "register_loader_hook_plugin_path",
     "deregister_loader_hook_plugin_path",
 
+    "LoadPlugin",
+    "register_load_plugin_path",
+    "deregister_load_plugin_path",
+
+    # structures.py
+    "RepresentationContext",
+    "ContainerItem",
+    "LoadItem",
+    "LoadItemResult",
+    "LoadResult",
+
+    # exceptions.py
+    "UnsupportedSwitchError",
+    "UnavailableSharedData",
+
+    # context.py
+    "LoadContext",
 )

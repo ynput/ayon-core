@@ -31,6 +31,7 @@ class ILoadHost(AbstractHost):
         """Retrieve referenced containers from scene.
 
         This can be implemented in hosts where referencing can be used.
+            Legacy loaders get their containers from it.
 
         DEPRECATION:
             Container selection was moved to load plugins.
