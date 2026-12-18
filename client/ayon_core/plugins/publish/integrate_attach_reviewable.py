@@ -59,7 +59,7 @@ class AttachReviewables(
                 ),
                 None,
             )
-            if attach_instance is None:
+            if attach_instance is None or attach_instance is instance:
                 continue
 
             # Skip inactive instances
@@ -87,6 +87,22 @@ class AttachReviewables(
         # instance. The other instance can have only one thumbnail, its own
         # wins unless only the reviewable's thumbnail is integrated.
         representations = instance.data.get("representations", [])
+
+        # Another product can carry a review, e.g. a Maya model with a nested
+        # review. Attach only its review media and keep publishing it.
+        product_base_type = (
+            instance.data.get("productBaseType")
+            or instance.data.get("productType")
+        )
+        is_reviewable = product_base_type in self.families
+        if not is_reviewable:
+            representations = [
+                repre
+                for repre in representations
+                if "review" in (repre.get("tags") or [])
+                or repre.get("thumbnail")
+            ]
+
         for attach_instance in attach_instances:
             self.log.info(f"Attaching to {attach_instance.name}")
             attach_repres = attach_instance.data.setdefault(
@@ -110,6 +126,9 @@ class AttachReviewables(
                             continue
                         attach_repres.remove(thumbnail_repre)
                 attach_repres.append(copy.deepcopy(repre))
+
+        if not is_reviewable:
+            return
 
         # Delete representations on the reviewable instance itself
         for repre in representations:
