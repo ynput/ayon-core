@@ -11,10 +11,6 @@ from abc import ABCMeta, abstractmethod
 import typing
 from typing import (
     Any,
-    Optional,
-    List,
-    Set,
-    Dict,
     Iterable,
     TypeVar,
     Callable,
@@ -29,7 +25,8 @@ from .icon_definitions import (
 )
 
 if typing.TYPE_CHECKING:
-    from typing import Self, Tuple, Union, TypedDict, Pattern, NotRequired
+    from typing import Union, TypedDict, Pattern
+    from typing_extensions import Self, NotRequired
 
     class EnumItemDict(TypedDict):
         label: str
@@ -37,27 +34,30 @@ if typing.TYPE_CHECKING:
         icon: NotRequired[IconBase | dict[str, str] | None]
         tooltip: NotRequired[str | None]
 
+    # 'Union' because mypy does not allow '|' in type aliases
+    #   for Python 3.9
     EnumItemsInputType = Union[
-        Dict[Any, str],
-        List[Tuple[Any, str]],
-        List[Any],
-        List[EnumItemDict]
+        dict[Any, str],
+        list[tuple[Any, str]],
+        list[Any],
+        list[EnumItemDict],
     ]
 
     class FileDefItemDict(TypedDict):
         directory: str
-        filenames: List[str]
-        frames: Optional[List[int]]
-        template: Optional[str]
-        is_sequence: Optional[bool]
+        filenames: list[str]
+        frames: list[int] | None
+        template: str | None
+        is_sequence: bool | None
+
+    # 'Union' because mypy does not allow '|' in type aliases
+    #   for Python 3.9
+    FileDefItemInputType = Union[str, FileDefItemDict, "FileDefItem"]
 
 
 # Global variable which store attribute definitions by type
 #   - default types are registered on import
-_attr_defs_by_type = {}
-
-# Type hint helpers
-IntFloatType = "Union[int, float]"
+_attr_defs_by_type: dict[str, type[AbstractAttrDef]] = {}
 
 
 class AbstractAttrDefMeta(ABCMeta):
@@ -66,8 +66,8 @@ class AbstractAttrDefMeta(ABCMeta):
     Each object of `AbstractAttrDef` must have defined 'key' attribute.
 
     """
-    def __call__(cls, *args, **kwargs):
-        obj = super(AbstractAttrDefMeta, cls).__call__(*args, **kwargs)
+    def __call__(cls, *args: Any, **kwargs: Any) -> AbstractAttrDef:
+        obj = super().__call__(*args, **kwargs)
         init_class = getattr(obj, "__init__class__", None)
         if init_class is not AbstractAttrDef:
             raise TypeError("{} super was not called in __init__.".format(
@@ -120,17 +120,17 @@ class AbstractAttrDef(metaclass=AbstractAttrDefMeta):
     Args:
         key (str): Under which key will be attribute value stored.
         default (Any): Default value of an attribute.
-        label (Optional[str]): Attribute label.
-        tooltip (Optional[str]): Attribute tooltip.
-        is_label_horizontal (Optional[bool]): UI specific argument. Specify
+        label (str | None): Attribute label.
+        tooltip (str | None): Attribute tooltip.
+        is_label_horizontal (bool | None): UI specific argument. Specify
             if label is next to value input or ahead.
-        visible (Optional[bool]): Item is shown to user (for UI purposes).
-        enabled (Optional[bool]): Item is enabled (for UI purposes).
-        hidden (Optional[bool]): DEPRECATED: Use 'visible' instead.
-        disabled (Optional[bool]): DEPRECATED: Use 'enabled' instead.
+        visible (bool | None): Item is shown to user (for UI purposes).
+        enabled (bool | None): Item is enabled (for UI purposes).
+        hidden (bool | None): DEPRECATED: Use 'visible' instead.
+        disabled (bool | None): DEPRECATED: Use 'enabled' instead.
 
     """
-    type_attributes = []
+    type_attributes: list[str] = []
 
     is_value_def = True
 
@@ -138,14 +138,14 @@ class AbstractAttrDef(metaclass=AbstractAttrDefMeta):
         self,
         key: str,
         default: Any,
-        label: Optional[str] = None,
-        tooltip: Optional[str] = None,
-        is_label_horizontal: Optional[bool] = None,
-        visible: Optional[bool] = None,
-        enabled: Optional[bool] = None,
-        hidden: Optional[bool] = None,
-        disabled: Optional[bool] = None,
-    ):
+        label: str | None = None,
+        tooltip: str | None = None,
+        is_label_horizontal: bool | None = None,
+        visible: bool | None = None,
+        enabled: bool | None = None,
+        hidden: bool | None = None,
+        disabled: bool | None = None,
+    ) -> None:
         if is_label_horizontal is None:
             is_label_horizontal = True
 
@@ -157,8 +157,8 @@ class AbstractAttrDef(metaclass=AbstractAttrDefMeta):
         )
 
         self.key: str = key
-        self.label: Optional[str] = label
-        self.tooltip: Optional[str] = tooltip
+        self.label: str | None = label
+        self.tooltip: str | None = tooltip
         self.default: Any = default
         self.is_label_horizontal: bool = is_label_horizontal
         self.visible: bool = visible
@@ -181,7 +181,7 @@ class AbstractAttrDef(metaclass=AbstractAttrDefMeta):
         return not self.visible
 
     @hidden.setter
-    def hidden(self, value: bool):
+    def hidden(self, value: bool) -> None:
         self.visible = not value
 
     @property
@@ -189,7 +189,7 @@ class AbstractAttrDef(metaclass=AbstractAttrDefMeta):
         return not self.enabled
 
     @disabled.setter
-    def disabled(self, value: bool):
+    def disabled(self, value: bool) -> None:
         self.enabled = not value
 
     def __eq__(self, other: Any) -> bool:
@@ -201,10 +201,10 @@ class AbstractAttrDef(metaclass=AbstractAttrDefMeta):
     def compare_to_def(
         self,
         other: Any,
-        ignore_default: Optional[bool] = False,
-        ignore_enabled: Optional[bool] = False,
-        ignore_visible: Optional[bool] = False,
-        ignore_def_type_compare: Optional[bool] = False,
+        ignore_default: bool | None = False,
+        ignore_enabled: bool | None = False,
+        ignore_visible: bool | None = False,
+        ignore_def_type_compare: bool | None = False,
     ) -> bool:
         if not isinstance(other, self.__class__) or self.key != other.key:
             return False
@@ -253,11 +253,11 @@ class AbstractAttrDef(metaclass=AbstractAttrDefMeta):
         """
         pass
 
-    def serialize(self) -> Dict[str, Any]:
+    def serialize(self) -> dict[str, Any]:
         """Serialize object to data so it's possible to recreate it.
 
         Returns:
-            Dict[str, Any]: Serialized object that can be passed to
+            dict[str, Any]: Serialized object that can be passed to
                 'deserialize' method.
 
         """
@@ -276,7 +276,7 @@ class AbstractAttrDef(metaclass=AbstractAttrDefMeta):
         return data
 
     @classmethod
-    def deserialize(cls, data: Dict[str, Any]) -> "Self":
+    def deserialize(cls, data: dict[str, Any]) -> "Self":
         """Recreate object from data.
 
         Data can be received using 'serialize' method.
@@ -303,11 +303,11 @@ class UIDef(AbstractAttrDef):
 
     def __init__(
         self,
-        key: Optional[str] = None,
-        default: Optional[Any] = None,
-        *args,
-        **kwargs
-    ):
+        key: str | None = None,
+        default: Any | None = None,
+        *args: Any,
+        **kwargs: Any,
+    ) -> None:
         super().__init__(key, default, *args, **kwargs)
 
     def is_value_valid(self, value: Any) -> bool:
@@ -324,7 +324,13 @@ class UISeparatorDef(UIDef):
 class UILabelDef(UIDef):
     type = "label"
 
-    def __init__(self, label, key=None, *args, **kwargs):
+    def __init__(
+        self,
+        label: str,
+        key: str | None = None,
+        *args: Any,
+        **kwargs: Any,
+    ) -> None:
         super().__init__(label=label, key=key, *args, **kwargs)
 
     def _def_type_compare(self, other: "UILabelDef") -> bool:
@@ -341,11 +347,11 @@ class ButtonDef(UIDef):
     def __init__(
         self,
         key: str,
-        callback: Callable | None,
+        callback: Callable[..., Any] | None,
         text: str | None = None,
         icon: IconBase | None = None,
-        **kwargs
-    ):
+        **kwargs: Any,
+    ) -> None:
         self._callback = callback
         if not text and not icon:
             icon = MaterialSymbolsIcon(name="left_click")
@@ -353,10 +359,10 @@ class ButtonDef(UIDef):
         self.text = text
         super().__init__(key=key, **kwargs)
 
-    def get_callback(self) -> Callable | None:
+    def get_callback(self) -> Callable[..., Any] | None:
         return self._callback
 
-    def set_callback(self, callback: Callable) -> None:
+    def set_callback(self, callback: Callable[..., Any] | None) -> None:
         self._callback = callback
 
     callback = property(get_callback, set_callback)
@@ -411,7 +417,9 @@ class UnknownDef(AbstractAttrDef):
     """
     type = "unknown"
 
-    def __init__(self, key: str, default: Optional[Any] = None, **kwargs):
+    def __init__(
+        self, key: str, default: Any | None = None, **kwargs: Any
+    ) -> None:
         kwargs["default"] = default
         super().__init__(key, **kwargs)
 
@@ -433,7 +441,9 @@ class HiddenDef(AbstractAttrDef):
     """
     type = "hidden"
 
-    def __init__(self, key: str, default: Optional[Any] = None, **kwargs):
+    def __init__(
+        self, key: str, default: Any | None = None, **kwargs: Any
+    ) -> None:
         kwargs["default"] = default
         kwargs["visible"] = False
         super().__init__(key, **kwargs)
@@ -452,10 +462,10 @@ class NumberDef(AbstractAttrDef):
     is integer if decimals are 0.
 
     Args:
-        minimum(int, float): Minimum possible value.
-        maximum(int, float): Maximum possible value.
-        decimals(int): Maximum decimal points of value.
-        default(int, float): Default value for conversion.
+        minimum(int | float | None): Minimum possible value.
+        maximum(int | float | None): Maximum possible value.
+        decimals(int | None): Maximum decimal points of value.
+        default(int | float | None): Default value for conversion.
 
     """
     type = "number"
@@ -468,12 +478,12 @@ class NumberDef(AbstractAttrDef):
     def __init__(
         self,
         key: str,
-        minimum: Optional[IntFloatType] = None,
-        maximum: Optional[IntFloatType] = None,
-        decimals: Optional[int] = None,
-        default: Optional[IntFloatType] = None,
-        **kwargs
-    ):
+        minimum: int | float | None = None,
+        maximum: int | float | None = None,
+        decimals: int | None = None,
+        default: int | float | None = None,
+        **kwargs: Any,
+    ) -> None:
         minimum = 0 if minimum is None else minimum
         maximum = 999999 if maximum is None else maximum
         # Swap min/max when are passed in opposite order
@@ -497,8 +507,8 @@ class NumberDef(AbstractAttrDef):
 
         super().__init__(key, default=default, **kwargs)
 
-        self.minimum: IntFloatType = minimum
-        self.maximum: IntFloatType = maximum
+        self.minimum: int | float = minimum
+        self.maximum: int | float = maximum
         self.decimals: int = 0 if decimals is None else decimals
 
     def is_value_valid(self, value: Any) -> bool:
@@ -511,7 +521,7 @@ class NumberDef(AbstractAttrDef):
             return False
         return True
 
-    def convert_value(self, value: Any) -> IntFloatType:
+    def convert_value(self, value: Any) -> int | float:
         if isinstance(value, str):
             try:
                 value = float(value)
@@ -542,13 +552,14 @@ class TextDef(AbstractAttrDef):
     Regex validation is not part of attribute implementation.
 
     Args:
-        multiline(bool): Text has single or multiline support.
-        regex(str, re.Pattern): Regex validation.
-        placeholder(str): UI placeholder for attribute.
-        syntax(Optional[str]): Name of the syntax used to highlight
+        multiline(bool | None): Text has single or multiline support.
+        regex(str | Pattern[str] | None): Regex validation.
+        placeholder(str | None): UI placeholder for attribute.
+        syntax(str | None): Name of the syntax used to highlight
             the text in UI, e.g. 'python'. Accepts pygments lexer names
             and aliases. Only used when 'multiline' is enabled.
-        default(str, None): Default value. Empty string used when not defined.
+        default(str | None): Default value. Empty string used when not
+            defined.
 
     """
     type = "text"
@@ -560,13 +571,13 @@ class TextDef(AbstractAttrDef):
     def __init__(
         self,
         key: str,
-        multiline: Optional[bool] = None,
-        regex: Optional[str] = None,
-        placeholder: Optional[str] = None,
-        syntax: Optional[str] = None,
-        default: Optional[str] = None,
-        **kwargs
-    ):
+        multiline: bool | None = None,
+        regex: str | Pattern[str] | None = None,
+        placeholder: str | None = None,
+        syntax: str | None = None,
+        default: str | None = None,
+        **kwargs: Any,
+    ) -> None:
         if default is None:
             default = ""
 
@@ -584,9 +595,9 @@ class TextDef(AbstractAttrDef):
             regex = re.compile(regex)
 
         self.multiline: bool = multiline
-        self.placeholder: Optional[str] = placeholder
-        self.regex: Optional["Pattern"] = regex
-        self.syntax: Optional[str] = syntax
+        self.placeholder: str | None = placeholder
+        self.regex: Pattern[str] | None = regex
+        self.syntax: str | None = syntax
 
     def is_value_valid(self, value: Any) -> bool:
         if not isinstance(value, str):
@@ -600,7 +611,7 @@ class TextDef(AbstractAttrDef):
             return value
         return self.default
 
-    def serialize(self) -> Dict[str, Any]:
+    def serialize(self) -> dict[str, Any]:
         data = super().serialize()
         regex = None
         if self.regex is not None:
@@ -629,11 +640,11 @@ class EnumDef(AbstractAttrDef):
         key (str): Key under which value is stored.
         items (EnumItemsInputType): Items definition that can be converted
             using 'prepare_enum_items'.
-        default (Optional[Any]): Default value. Must be one key(value) from
+        default (Any | None): Default value. Must be one key(value) from
             passed items or list of values for multiselection.
-        multiselection (Optional[bool]): If True, multiselection is allowed.
+        multiselection (bool | None): If True, multiselection is allowed.
             Output is list of selected items.
-        placeholder (Optional[str]): Placeholder for UI purposes, only for
+        placeholder (str | None): Placeholder for UI purposes, only for
             multiselection enumeration.
 
     Items defined as dictionaries can optionally define an 'icon'
@@ -650,12 +661,12 @@ class EnumDef(AbstractAttrDef):
     def __init__(
         self,
         key: str,
-        items: "EnumItemsInputType",
-        default: "Union[str, List[Any]]" = None,
-        multiselection: Optional[bool] = False,
-        placeholder: Optional[str] = None,
-        **kwargs
-    ):
+        items: EnumItemsInputType,
+        default: Any | None = None,
+        multiselection: bool | None = False,
+        placeholder: str | None = None,
+        **kwargs: Any,
+    ) -> None:
         if multiselection is None:
             multiselection = False
 
@@ -679,12 +690,12 @@ class EnumDef(AbstractAttrDef):
 
         super().__init__(key, default=default, **kwargs)
 
-        self.items: List["EnumItemDict"] = items
-        self._item_values: Set[Any] = item_values_set
+        self.items: list["EnumItemDict"] = items
+        self._item_values: set[Any] = item_values_set
         self.multiselection: bool = multiselection
-        self.placeholder: Optional[str] = placeholder
+        self.placeholder: str | None = placeholder
 
-    def convert_value(self, value):
+    def convert_value(self, value: Any) -> Any:
         if not self.multiselection:
             if (
                 isinstance(value, collections.abc.Hashable)
@@ -712,7 +723,7 @@ class EnumDef(AbstractAttrDef):
             return False
         return value in self._item_values
 
-    def serialize(self):
+    def serialize(self) -> dict[str, Any]:
         data = super().serialize()
         items = []
         for item in self.items:
@@ -727,7 +738,7 @@ class EnumDef(AbstractAttrDef):
     @staticmethod
     def prepare_enum_items(
         items: "EnumItemsInputType"
-    ) -> List["EnumItemDict"]:
+    ) -> list["EnumItemDict"]:
         """Convert items to unified structure.
 
         Output is a list where each item is dictionary with 'value'
@@ -747,7 +758,7 @@ class EnumDef(AbstractAttrDef):
             items (EnumItemsInputType): The items to convert.
 
         Returns:
-            List[EnumItemDict]: Unified structure of items.
+            list[EnumItemDict]: Unified structure of items.
 
         """
         output = []
@@ -804,12 +815,15 @@ class BoolDef(AbstractAttrDef):
     """Boolean representation.
 
     Args:
-        default(bool): Default value. Set to `False` if not defined.
+        default(bool | None): Default value. Set to `False` if not
+            defined.
 
     """
     type = "bool"
 
-    def __init__(self, key: str, default: Optional[bool] = None, **kwargs):
+    def __init__(
+        self, key: str, default: bool | None = None, **kwargs: Any
+    ) -> None:
         if default is None:
             default = False
         super().__init__(key, default=default, **kwargs)
@@ -827,24 +841,24 @@ class FileDefItem:
     def __init__(
         self,
         directory: str,
-        filenames: List[str],
-        frames: Optional[List[int]] = None,
-        template: Optional[str] = None,
-    ):
-        self.directory = directory
+        filenames: list[str],
+        frames: list[int] | None = None,
+        template: str | None = None,
+    ) -> None:
+        self.directory: str = directory
 
-        self.filenames = []
-        self.is_sequence = False
-        self.template = None
-        self.frames = []
-        self.is_empty = True
+        self.filenames: list[str] = []
+        self.is_sequence: bool = False
+        self.template: str | None = None
+        self.frames: list[int] = []
+        self.is_empty: bool = True
 
         self.set_filenames(filenames, frames, template)
 
-    def __str__(self):
+    def __str__(self) -> str:
         return json.dumps(self.to_dict())
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         if self.is_empty:
             filename = "< empty >"
         elif self.is_sequence:
@@ -858,7 +872,7 @@ class FileDefItem:
         )
 
     @property
-    def label(self) -> Optional[str]:
+    def label(self) -> str | None:
         if self.is_empty:
             return None
 
@@ -901,7 +915,7 @@ class FileDefItem:
             filename_template, ",".join(ranges)
         )
 
-    def split_sequence(self) -> List["Self"]:
+    def split_sequence(self) -> list["Self"]:
         if not self.is_sequence:
             raise ValueError("Cannot split single file item")
 
@@ -912,7 +926,7 @@ class FileDefItem:
         return self.from_paths(paths, False)
 
     @property
-    def ext(self) -> Optional[str]:
+    def ext(self) -> str | None:
         if self.is_empty:
             return None
         _, ext = os.path.splitext(self.filenames[0])
@@ -921,7 +935,7 @@ class FileDefItem:
         return None
 
     @property
-    def lower_ext(self) -> Optional[str]:
+    def lower_ext(self) -> str | None:
         ext = self.ext
         if ext is not None:
             return ext.lower()
@@ -937,15 +951,15 @@ class FileDefItem:
             return False
         return True
 
-    def set_directory(self, directory: str):
+    def set_directory(self, directory: str) -> None:
         self.directory = directory
 
     def set_filenames(
         self,
-        filenames: List[str],
-        frames: Optional[List[int]] = None,
-        template: Optional[str] = None,
-    ):
+        filenames: list[str],
+        frames: list[int] | None = None,
+        template: str | None = None,
+    ) -> None:
         if frames is None:
             frames = []
         is_sequence = False
@@ -968,13 +982,18 @@ class FileDefItem:
     @classmethod
     def from_value(
         cls,
-        value: "Union[List[FileDefItemDict], FileDefItemDict]",
+        value: (
+            FileDefItemInputType
+            | list[FileDefItemInputType]
+            | tuple[FileDefItemInputType, ...]
+            | set[FileDefItemInputType]
+        ),
         allow_sequences: bool,
-    ) -> List["Self"]:
+    ) -> list[Self]:
         """Convert passed value to FileDefItem objects.
 
         Returns:
-            list: Created FileDefItem objects.
+            list[Self]: Created FileDefItem objects.
 
         """
         # Convert single item to iterable
@@ -1019,9 +1038,9 @@ class FileDefItem:
     @classmethod
     def from_paths(
         cls,
-        paths: List[str],
+        paths: list[str],
         allow_sequences: bool,
-    ) -> List["Self"]:
+    ) -> list["Self"]:
         filenames_by_dir = collections.defaultdict(list)
         for path in paths:
             normalized = os.path.normpath(path)
@@ -1070,12 +1089,16 @@ class FileDef(AbstractAttrDef):
     It is possible to define filters of allowed file extensions and if supports
     folders.
     Args:
-        single_item(bool): Allow only single path item.
-        folders(bool): Allow folder paths.
-        extensions(List[str]): Allow files with extensions. Empty list will
-            allow all extensions and None will disable files completely.
-        extensions_label(str): Custom label shown instead of extensions in UI.
-        default(str, List[str]): Default value.
+        single_item(bool | None): Allow only single path item.
+        folders(bool | None): Allow folder paths.
+        extensions(Iterable[str] | None): Allow files with extensions. Empty
+            list will allow all extensions and None will disable files
+            completely.
+        allow_sequences(bool | None): Allow sequences of files.
+        extensions_label(str | None): Custom label shown instead of
+            extensions in UI.
+        default(str | FileDefItemDict | list[str] | list[FileDefItemDict]
+            | None): Default value.
     """
 
     type = "path"
@@ -1090,14 +1113,20 @@ class FileDef(AbstractAttrDef):
     def __init__(
         self,
         key: str,
-        single_item: Optional[bool] = True,
-        folders: Optional[bool] = None,
-        extensions: Optional[Iterable[str]] = None,
-        allow_sequences: Optional[bool] = True,
-        extensions_label: Optional[str] = None,
-        default: Optional["Union[FileDefItemDict, List[str]]"] = None,
-        **kwargs
-    ):
+        single_item: bool | None = True,
+        folders: bool | None = None,
+        extensions: Iterable[str] | None = None,
+        allow_sequences: bool | None = True,
+        extensions_label: str | None = None,
+        default: (
+            str
+            | FileDefItemDict
+            | list[str]
+            | list[FileDefItemDict]
+            | None
+        ) = None,
+        **kwargs: Any,
+    ) -> None:
         if folders is None and extensions is None:
             folders = True
         if extensions is None:
@@ -1137,9 +1166,9 @@ class FileDef(AbstractAttrDef):
 
         self.single_item: bool = single_item
         self.folders: bool = folders
-        self.extensions: Set[str] = set(extensions)
+        self.extensions: set[str] = set(extensions)
         self.allow_sequences: bool = allow_sequences
-        self.extensions_label: Optional[str] = extensions_label
+        self.extensions_label: str | None = extensions_label
         super().__init__(key, default=default, **kwargs)
 
     def __eq__(self, other: Any) -> bool:
@@ -1153,7 +1182,7 @@ class FileDef(AbstractAttrDef):
             and self.allow_sequences == other.allow_sequences
         )
 
-    def serialize(self) -> Dict[str, Any]:
+    def serialize(self) -> dict[str, Any]:
         data = super().serialize()
         # Make sure output is JSON serializable
         data["extensions"] = sorted(self.extensions)
@@ -1184,7 +1213,7 @@ class FileDef(AbstractAttrDef):
 
     def convert_value(
         self, value: Any
-    ) -> "Union[FileDefItemDict, List[FileDefItemDict]]":
+    ) -> "FileDefItemDict | list[FileDefItemDict]":
         if isinstance(value, (str, dict)):
             value = [value]
 
@@ -1224,14 +1253,14 @@ class FileDef(AbstractAttrDef):
         return []
 
 
-def register_attr_def_class(cls: AttrDefType):
+def register_attr_def_class(cls: type[AbstractAttrDef]) -> None:
     """Register attribute definition.
 
     Currently registered definitions are used to deserialize data to objects.
 
     Attrs:
-        cls (AttrDefType): Non-abstract class to be registered with unique
-            'type' attribute.
+        cls (type[AbstractAttrDef]): Non-abstract class to be registered
+            with unique 'type' attribute.
 
     Raises:
         KeyError: When type was already registered.
@@ -1243,19 +1272,19 @@ def register_attr_def_class(cls: AttrDefType):
 
 
 def get_attributes_keys(
-    attribute_definitions: List[AttrDefType]
-) -> Set[str]:
+    attribute_definitions: list[AttrDefType]
+) -> set[str]:
     """Collect keys from list of attribute definitions.
 
     Args:
-        attribute_definitions (List[AttrDefType]): Objects of attribute
+        attribute_definitions (list[AttrDefType]): Objects of attribute
             definitions.
 
     Returns:
-        Set[str]: Keys that will be created using passed attribute definitions.
+        set[str]: Keys that will be created using passed attribute definitions.
 
     """
-    keys = set()
+    keys: set[str] = set()
     if not attribute_definitions:
         return keys
 
@@ -1266,19 +1295,19 @@ def get_attributes_keys(
 
 
 def get_default_values(
-    attribute_definitions: List[AttrDefType]
-) -> Dict[str, Any]:
+    attribute_definitions: list[AttrDefType]
+) -> dict[str, Any]:
     """Receive default values for attribute definitions.
 
     Args:
-        attribute_definitions (List[AttrDefType]): Attribute definitions
+        attribute_definitions (list[AttrDefType]): Attribute definitions
             for which default values should be collected.
 
     Returns:
-        Dict[str, Any]: Default values for passed attribute definitions.
+        dict[str, Any]: Default values for passed attribute definitions.
 
     """
-    output = {}
+    output: dict[str, Any] = {}
     if not attribute_definitions:
         return output
 
@@ -1289,29 +1318,29 @@ def get_default_values(
     return output
 
 
-def serialize_attr_def(attr_def: AttrDefType) -> Dict[str, Any]:
+def serialize_attr_def(attr_def: AttrDefType) -> dict[str, Any]:
     """Serialize attribute definition to data.
 
     Args:
         attr_def (AttrDefType): Attribute definition to serialize.
 
     Returns:
-        Dict[str, Any]: Serialized data.
+        dict[str, Any]: Serialized data.
 
     """
     return attr_def.serialize()
 
 
 def serialize_attr_defs(
-    attr_defs: List[AttrDefType]
-) -> List[Dict[str, Any]]:
+    attr_defs: list[AttrDefType]
+) -> list[dict[str, Any]]:
     """Serialize attribute definitions to data.
 
     Args:
-        attr_defs (List[AttrDefType]): Attribute definitions to serialize.
+        attr_defs (list[AttrDefType]): Attribute definitions to serialize.
 
     Returns:
-        List[Dict[str, Any]]: Serialized data.
+        list[dict[str, Any]]: Serialized data.
 
     """
     return [
@@ -1320,12 +1349,15 @@ def serialize_attr_defs(
     ]
 
 
-def deserialize_attr_def(attr_def_data: Dict[str, Any]) -> AttrDefType:
+def deserialize_attr_def(attr_def_data: dict[str, Any]) -> AbstractAttrDef:
     """Deserialize attribute definition from data.
 
     Args:
-        attr_def_data (Dict[str, Any]): Attribute definition data to
+        attr_def_data (dict[str, Any]): Attribute definition data to
             deserialize.
+
+    Returns:
+        AbstractAttrDef: Deserialized attribute definition.
 
     """
     attr_type = attr_def_data.pop("type")
@@ -1334,12 +1366,12 @@ def deserialize_attr_def(attr_def_data: Dict[str, Any]) -> AttrDefType:
 
 
 def deserialize_attr_defs(
-    attr_defs_data: List[Dict[str, Any]]
-) -> List[AttrDefType]:
+    attr_defs_data: list[dict[str, Any]]
+) -> list[AbstractAttrDef]:
     """Deserialize attribute definitions.
 
     Args:
-        List[Dict[str, Any]]: List of attribute definitions.
+        list[dict[str, Any]]: List of attribute definitions.
 
     """
     return [

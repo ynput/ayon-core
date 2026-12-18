@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """Package helping with colorizing and formatting terminal output."""
+from __future__ import annotations
+
 import re
 import time
 import threading
@@ -21,10 +23,24 @@ class Terminal:
     # Use colorized output
     use_colors = True
     # Output message replacements mapping - set on initialization
-    _sdict = {}
+    _sdict: dict[str, str] = {}
+    # Color codes - set on initialization (if colors are used)
+    _SB: str
+    _RST: str
+    _LR: str
+    _LG: str
+    _LB: str
+    _LM: str
+    _LY: str
+    _R: str
+    _G: str
+    _B: str
+    _C: str
+    _Y: str
+    _W: str
 
     @staticmethod
-    def _initialize():
+    def _initialize() -> None:
         """Initialize Terminal class as object.
 
         First check if colorized output is disabled by environment variable
@@ -120,7 +136,7 @@ class Terminal:
         Terminal._initialized = True
 
     @staticmethod
-    def _multiple_replace(text, adict):
+    def _multiple_replace(text: str, adict: dict[str, str]) -> str:
         """Replace multiple tokens defined in dict.
 
         Find and replace all occurrences of strings defined in dict is
@@ -128,7 +144,7 @@ class Terminal:
 
         Args:
             text (str): string to be searched
-            adict (dict): dictionary with `{'search': 'replace'}`
+            adict (dict[str, str]): dictionary with `{'search': 'replace'}`
 
         Returns:
             str: string with replaced tokens
@@ -140,12 +156,11 @@ class Terminal:
         return text
 
     @staticmethod
-    def echo(message):
+    def echo(message: str) -> str:
         """Print colorized message to stdout.
 
         Args:
             message (str): Message to be colorized.
-            debug (bool):
 
         Returns:
             str: Colorized message.
@@ -157,7 +172,7 @@ class Terminal:
         return colorized
 
     @staticmethod
-    def log(message):
+    def log(message: str) -> str:
         """Return color formatted message.
 
         If environment variable `AYON_LOG_NO_COLORS` is set to

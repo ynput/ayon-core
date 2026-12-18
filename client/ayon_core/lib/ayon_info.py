@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import os
 import sys
 import json
@@ -5,28 +7,29 @@ import datetime
 import platform
 import getpass
 import socket
+from typing import Any
 
 from .execute import get_ayon_launcher_args
 from .local_settings import get_local_site_id
 
 
-def get_ayon_launcher_version():
+def get_ayon_launcher_version() -> str | None:
     """Get AYON launcher version.
 
     Returns:
-        str: Version string.
+        str | None: Version string.
 
     """
     version_filepath = os.path.join(os.environ["AYON_ROOT"], "version.py")
     if not os.path.exists(version_filepath):
         return None
-    content = {}
+    content: dict[str, Any] = {}
     with open(version_filepath, "r") as stream:
         exec(stream.read(), content)
     return content["__version__"]
 
 
-def is_in_ayon_launcher_process():
+def is_in_ayon_launcher_process() -> bool:
     """Determine if current process is running from AYON launcher.
 
     Returns:
@@ -38,7 +41,7 @@ def is_in_ayon_launcher_process():
     return ayon_executable_path == executable_path
 
 
-def is_running_from_build():
+def is_running_from_build() -> bool:
     """Determine if current process is running from build or code.
 
     Returns:
@@ -52,7 +55,7 @@ def is_running_from_build():
     return True
 
 
-def is_using_ayon_console():
+def is_using_ayon_console() -> bool:
     """AYON launcher console executable is used.
 
     This function make sense only on Windows platform. For other platforms
@@ -122,7 +125,7 @@ def get_settings_variant() -> str:
     return "production"
 
 
-def get_ayon_info():
+def get_ayon_info() -> dict[str, Any]:
     executable_args = get_ayon_launcher_args()
     if is_running_from_build():
         version_type = "build"
@@ -137,7 +140,7 @@ def get_ayon_info():
     }
 
 
-def get_workstation_info():
+def get_workstation_info() -> dict[str, str]:
     """Basic information about workstation."""
     host_name = socket.gethostname()
     try:
@@ -154,7 +157,7 @@ def get_workstation_info():
     }
 
 
-def get_all_current_info():
+def get_all_current_info() -> dict[str, Any]:
     """All information about current process in one dictionary."""
 
     return {
@@ -164,7 +167,9 @@ def get_all_current_info():
     }
 
 
-def extract_ayon_info_to_file(dirpath, filename=None):
+def extract_ayon_info_to_file(
+    dirpath: str, filename: str | None = None
+) -> str:
     """Extract all current info to a file.
 
     It is possible to define only directory path. Filename is concatenated
@@ -172,7 +177,7 @@ def extract_ayon_info_to_file(dirpath, filename=None):
 
     Args:
         dirpath (str): Path to directory where file will be stored.
-        filename (Optional[str]): Filename. If not defined, it is generated.
+        filename (str | None): Filename. If not defined, it is generated.
 
     Returns:
         filepath (str): Full path to file where data were extracted.

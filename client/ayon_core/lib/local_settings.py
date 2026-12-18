@@ -151,7 +151,7 @@ def get_launcher_local_dir(*subdirs: str) -> str:
     return os.path.join(storage_dir, *subdirs)
 
 
-def get_addons_resources_dir(addon_name: str, *args) -> str:
+def get_addons_resources_dir(addon_name: str, *args: str) -> str:
     """Get a directory for storing resources for addons.
 
     Some addons might need to store ad-hoc resources that are not part of
@@ -246,7 +246,9 @@ class ASettingRegistry(ABC):
         """
         self._set_item(name, value)
 
-    def delete_item(self, name: str, ignore_missing: bool = True):
+    def delete_item(
+        self, name: str, ignore_missing: bool = True
+    ) -> None:
         """Delete item from settings registry.
 
         Args:
@@ -360,7 +362,9 @@ class AYONSecureRegistry(ASettingRegistry):
         keyring.set_password(self._name, name, value)
         self._get_item.cache_clear()
 
-    def _delete_item(self, name: str, ignore_missing: bool = True):
+    def _delete_item(
+        self, name: str, ignore_missing: bool = True
+    ) -> None:
         """Delete value stored in system's keyring.
 
         See also `Keyring module`_
@@ -398,7 +402,7 @@ class IniSettingRegistry(ASettingRegistry):
 
     """
 
-    def __init__(self, name: str, path: str):
+    def __init__(self, name: str, path: str) -> None:
         super().__init__(name)
         # get registry file
         filepath = os.path.join(path, f"{name}.ini")
@@ -518,7 +522,7 @@ class IniSettingRegistry(ASettingRegistry):
         section: str,
         name: str,
         ignore_missing: bool = True,
-    ):
+    ) -> None:
         """Delete item from section in ini file.
 
         Args:
@@ -551,7 +555,7 @@ class IniSettingRegistry(ASettingRegistry):
         with open(self._registry_file, mode="w") as stream:
             config.write(stream)
 
-    def _delete_item(self, name: str, ignore_missing: bool):
+    def _delete_item(self, name: str, ignore_missing: bool) -> None:
         """Delete item from default section."""
         self.delete_item_from_section("MAIN", name, ignore_missing)
 
@@ -732,7 +736,7 @@ class AYONSettingsRegistry(JSONSettingRegistry):
         super().__init__(name, path)
 
 
-def get_local_site_id():
+def get_local_site_id() -> str:
     """Get local site identifier.
 
     Identifier is created if does not exist yet.
@@ -821,7 +825,7 @@ def get_ayon_user_entity(username: str | None = None) -> dict[str, Any]:
     return copy.deepcopy(cache.get_data())
 
 
-def get_ayon_username():
+def get_ayon_username() -> str:
     """AYON username used for templates and publishing.
 
     Uses current ayon api username.

@@ -21,9 +21,8 @@ import string
 import sys
 import time
 import threading
-from collections.abc import Callable, Mapping
 from contextvars import ContextVar, Token
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable, Mapping, TextIO, TypeVar
 import warnings
 
 from .local_settings import get_launcher_local_dir
@@ -74,7 +73,11 @@ except ImportError:
     structlog = None  # type: ignore[assignment]
 
 if TYPE_CHECKING:
-    from structlog.typing import ExceptionRenderer
+    from types import TracebackType
+
+    from structlog.typing import EventDict, ExceptionRenderer, WrappedLogger
+
+_F = TypeVar("_F", bound=Callable[..., Any])
 
 # force the logger to use the same format for all log levels.
 USE_STD_FMT = env_value_to_bool("AYON_USE_STD_LOG_FORMAT", default=False)
@@ -142,7 +145,7 @@ def _parse_message_template(
         message (str): Message of a log record.
 
     Returns:
-        Optional[tuple]: Items of 'string.Formatter.parse', 'None' when
+        tuple | None: Items of 'string.Formatter.parse', 'None' when
             the message is not a template, i.e. has no replacement
             field or is not a valid format string, e.g. 'Unclosed {'.
 
@@ -227,7 +230,9 @@ def render_message_template(
     return "".join(parts)
 
 
-def _render_message(logger, method_name, event_dict):
+def _render_message(
+    logger: WrappedLogger, method_name: str, event_dict: EventDict
+) -> EventDict:
     """Processor rendering the message template of the event.
 
     E.g. 'log.info("Loaded {product}", product="modelMain")' has message
@@ -320,7 +325,7 @@ if structlog is not None:
             )
 
 
-def bind_contextvars(**kwargs) -> Mapping[str, Token[Any]]:
+def bind_contextvars(**kwargs: Any) -> Mapping[str, Token[Any]]:
     """Bind values to the logging context of the current thread or task.
 
     Does nothing when 'structlog' is not available.
@@ -395,7 +400,9 @@ def get_process_context() -> dict[str, Any]:
     return dict(_process_context)
 
 
-def _add_process_context(logger, method_name, event_dict):
+def _add_process_context(
+    logger: WrappedLogger, method_name: str, event_dict: EventDict
+) -> EventDict:
     for key, value in _process_context.items():
         event_dict.setdefault(key, value)
     return event_dict
@@ -524,7 +531,9 @@ def _create_console_timestamper(time_format: str) -> Callable:
         Callable: structlog processor.
 
     """
-    def _format_timestamp(logger, method_name, event_dict):
+    def _format_timestamp(
+        logger: WrappedLogger, method_name: str, event_dict: EventDict
+    ) -> EventDict:
         record = event_dict.get("_record")
         if record is not None:
             event_dict["timestamp"] = datetime.datetime.fromtimestamp(
@@ -610,7 +619,7 @@ class _RateLimitedLogger:
     with repeated warnings when there is vector delivery failure.
 
     """
-    def __init__(self, logger: logging.Logger, interval: float):
+    def __init__(self, logger: logging.Logger, interval: float) -> None:
         self._logger = logger
         self._interval = interval
         # Not '0.0', 'time.monotonic' may be lower than 'interval' shortly
@@ -660,7 +669,7 @@ class _DroppingQueueHandler(QueueHandler):
     request to Vector. Each sent batch would cause another record to send.
     """
 
-    def __init__(self, log_queue: queue.Queue):
+    def __init__(self, log_queue: queue.Queue[str | None]) -> None:
         super().__init__(log_queue)
         self.addFilter(self._filter_vector_records)
 
@@ -710,7 +719,7 @@ class VectorHTTPSender:
         flush_interval: float = VECTOR_FLUSH_INTERVAL,
         failure_threshold: int = VECTOR_FAILURE_THRESHOLD,
         cooldown: float = VECTOR_CIRCUIT_COOLDOWN,
-    ):
+    ) -> None:
         self._url = url
         self._queue = log_queue
         self._batch_size = batch_size
@@ -1000,7 +1009,9 @@ if structlog is not None:
         )
 
         @classmethod
-        def get_default_column_styles(cls, colors, force_colors=False):
+        def get_default_column_styles(
+            cls, colors: bool, force_colors: bool = False
+        ) -> structlog.dev.ColumnStyles:
             if colors:
                 return cls._COLORFUL_STYLES
             return cls._PLAIN_STYLES
@@ -1053,11 +1064,15 @@ class _PlainFormatter(logging.Formatter):
         "%(asctime)s %(levelname)8s [%(name)s]  %(funcName)s: %(message)s"
     )
 
-    def __init__(self, time_format: str = DEFAULT_CONSOLE_TIME_FORMAT):
+    def __init__(
+        self, time_format: str = DEFAULT_CONSOLE_TIME_FORMAT
+    ) -> None:
         super().__init__(self.FORMAT)
         self._time_format = time_format
 
-    def formatTime(self, record: logging.LogRecord, datefmt=None) -> str:
+    def formatTime(
+        self, record: logging.LogRecord, datefmt: str | None = None
+    ) -> str:
         return datetime.datetime.fromtimestamp(record.created).strftime(
             self._time_format
         )
@@ -1093,7 +1108,7 @@ def _enable_windows_ansi(fileno: int) -> bool:
         return False
 
 
-def _stream_supports_colors(stream) -> bool:
+def _stream_supports_colors(stream: Any) -> bool:
     """Stream is a terminal able to show ANSI colors.
 
     'NO_COLOR' and 'FORCE_COLOR' environment variables have precedence,
@@ -1128,15 +1143,19 @@ class _StderrHandler(logging.StreamHandler):
     supports colors, otherwise with the handler's formatter.
     """
 
-    def __init__(self, level=logging.NOTSET, color_formatter=None):
+    def __init__(
+        self,
+        level: int | str = logging.NOTSET,
+        color_formatter: logging.Formatter | None = None,
+    ) -> None:
         logging.Handler.__init__(self, level)
         self.color_formatter = color_formatter
 
     @property
-    def stream(self):
+    def stream(self) -> TextIO:
         return sys.stderr
 
-    def format(self, record):
+    def format(self, record: logging.LogRecord) -> str:
         if (
             self.color_formatter is not None
             and _stream_supports_colors(sys.stderr)
@@ -1144,7 +1163,7 @@ class _StderrHandler(logging.StreamHandler):
             return self.color_formatter.format(record)
         return super().format(record)
 
-    def emit(self, record):
+    def emit(self, record: logging.LogRecord) -> None:
         stream = sys.stderr
         # 'sys.stderr' is None in GUI processes without console
         if stream is None:
@@ -1173,7 +1192,9 @@ class _StderrHandler(logging.StreamHandler):
             except Exception:
                 pass
 
-    def formatTime(self, record: logging.LogRecord, datefmt=None) -> str:
+    def formatTime(
+        self, record: logging.LogRecord, datefmt: str | None = None
+    ) -> str:
         return (
             datetime.datetime.fromtimestamp(record.created)
             .astimezone(datetime.timezone.utc)
@@ -1226,7 +1247,7 @@ class _AyonLevelFilter(logging.Filter):
     records, including DEBUG, e.g. in output of farm publish jobs.
     """
 
-    def __init__(self, level: int):
+    def __init__(self, level: int) -> None:
         super().__init__()
         self._level = level
 
@@ -1260,8 +1281,12 @@ def _console_handler_enabled() -> bool:
     )
 
 
-def _deprecated_getter(func):
-    def _get_logger_deprecate(cls, name: str | None = None) -> Any:
+def _deprecated_getter(
+    func: Callable[[type[Logger], str], Any],
+) -> Callable[[type[Logger], str | None], Any]:
+    def _get_logger_deprecate(
+        cls: type[Logger], name: str | None = None
+    ) -> Any:
         # Empty name would return the root logger, it can't be reparented
         #   under the 'AYON' logger, which is its child
         if not name:
@@ -1281,18 +1306,18 @@ class Logger:
     # Handlers were added to root logger, see '_configure_logger'
     _logging_configured = False
     _init_lock = threading.Lock()
-    _root_logger = None
+    _root_logger: logging.Logger | None = None
     # Log file and Vector handlers added to root logger, see
     #   '_configure_logger' and 'ensure_handlers'
     _structured_handlers: list[logging.Handler] = []
 
     # Logging level - AYON_LOG_LEVEL
-    log_level = None
+    log_level: int | None = None
 
     # Data same for all record documents
-    process_data = None
+    process_data: dict[str, str] | None = None
     # Cached process name or ability to set different process name
-    _process_name = None
+    _process_name: str | None = None
 
     @classmethod
     @_deprecated_getter
@@ -1331,7 +1356,7 @@ class Logger:
         return cls._root_logger  # type: ignore[invalid-return-type, return-value]
 
     @classmethod
-    def initialize(cls):
+    def initialize(cls) -> None:
         # TODO update already created loggers on re-initialization
         if cls.initialized:
             return
@@ -1342,7 +1367,7 @@ class Logger:
             cls._initialize()
 
     @classmethod
-    def _initialize(cls):
+    def _initialize(cls) -> None:
         # Change initialization state to prevent runtime changes
         # if is executed during runtime
         cls.initialized = False
@@ -1420,7 +1445,7 @@ class Logger:
         )
 
     @classmethod
-    def get_process_data(cls):
+    def get_process_data(cls) -> dict[str, str]:
         """Data about current process which should be same for all records.
 
         Process data are used for each record sent to mongo database.
@@ -1449,7 +1474,7 @@ class Logger:
         return copy.deepcopy(cls.process_data)
 
     @classmethod
-    def set_process_name(cls, process_name):
+    def set_process_name(cls, process_name: str) -> None:
         """Set process name for mongo logs."""
         # Just change the attribute
         cls._process_name = process_name
@@ -1458,7 +1483,7 @@ class Logger:
             cls.process_data["process_name"] = process_name
 
     @classmethod
-    def get_process_name(cls):
+    def get_process_name(cls) -> str:
         """Process name that is like "label" of a process.
 
         AYON logging can be used from OpenPyppe itself of from hosts.
@@ -1518,7 +1543,7 @@ class Logger:
         cls._logging_configured = True
 
         if structlog is None:
-            console_formatter = _PlainFormatter(
+            console_formatter: logging.Formatter = _PlainFormatter(
                 get_console_time_format_from_env()
             )
             color_formatter = None
@@ -1630,19 +1655,25 @@ class Logger:
         if structlog is None:
             raise RuntimeError("'structlog' is not available.")
 
-        def _add_site_id(logger, method_name, event_dict):
+        def _add_site_id(
+            logger: WrappedLogger, method_name: str, event_dict: EventDict
+        ) -> EventDict:
             event_dict.setdefault(
                 "site_id", os.environ.get("AYON_SITE_ID", "unknown")
             )
             return event_dict
 
-        def _add_session_id(logger, method_name, event_dict):
+        def _add_session_id(
+            logger: WrappedLogger, method_name: str, event_dict: EventDict
+        ) -> EventDict:
             session_id = os.environ.get("AYON_SESSION_ID")
             if session_id:
                 event_dict.setdefault("session_id", session_id)
             return event_dict
 
-        def _drop_log_context(logger, method_name, event_dict):
+        def _drop_log_context(
+            logger: WrappedLogger, method_name: str, event_dict: EventDict
+        ) -> EventDict:
             # Keep context fields in JSON sent to Vector but not
             # in console output
             for key in (
@@ -1661,7 +1692,9 @@ class Logger:
                     event_dict.pop(key)
             return event_dict
 
-        def _add_span_duration_to_event(logger, method_name, event_dict):
+        def _add_span_duration_to_event(
+            logger: WrappedLogger, method_name: str, event_dict: EventDict
+        ) -> EventDict:
             # Show duration of span in console message, e.g.
             #   'thumbnail.fetch (duration 0.12s)'. JSON output keeps the
             #   span name as the event, so records of a span can be
@@ -1681,7 +1714,9 @@ class Logger:
             structlog.stdlib.PositionalArgumentsFormatter()
         )
 
-        def _format_positional_args(logger, method_name, event_dict):
+        def _format_positional_args(
+            logger: WrappedLogger, method_name: str, event_dict: EventDict
+        ) -> EventDict:
             # Arguments not matching the message must not raise in the
             #   code that logs, e.g. 'log.info("Data:", data)'. Standard
             #   library logger reports them to stderr and drops the
@@ -1701,7 +1736,9 @@ class Logger:
                 )
                 return event_dict
 
-        def _format_message(logger, method_name, event_dict):
+        def _format_message(
+            logger: WrappedLogger, method_name: str, event_dict: EventDict
+        ) -> EventDict:
             # Message template, or '%s' style arguments
             event_dict = _render_message(logger, method_name, event_dict)
             return _format_positional_args(logger, method_name, event_dict)
@@ -1751,7 +1788,9 @@ class Logger:
             or get_log_level_from_env() <= logging.DEBUG
         )
 
-        def _create_console_formatter(colors):
+        def _create_console_formatter(
+            colors: bool,
+        ) -> _EventDictProcessorFormatter:
             return _EventDictProcessorFormatter(
                 foreign_pre_chain=shared_processors,
                 processors=[
@@ -1835,7 +1874,7 @@ class log_span(contextlib.ContextDecorator):  # noqa: N801
     Args:
         name (str): Span name used as the log event.
         level (int): Log level of the span event.
-        slow_threshold (Optional[float]): Duration in seconds from which
+        slow_threshold (float | None): Duration in seconds from which
             the span is considered slow.
         **attributes (Any): Additional fields of the span event.
 
@@ -1870,7 +1909,7 @@ class log_span(contextlib.ContextDecorator):  # noqa: N801
         self._span_token: Token[tuple[str, str] | None] | None = None
         self._contextvars_tokens: Mapping[str, Token[Any]] = {}
 
-    def __call__(self, func: Callable) -> Callable:
+    def __call__(self, func: _F) -> _F:
         self._callsite = (
             getattr(func, "__module__", "") or "",
             getattr(func, "__qualname__", "") or "",
@@ -1933,7 +1972,12 @@ class log_span(contextlib.ContextDecorator):  # noqa: N801
         self._start = time.perf_counter()
         return self
 
-    def __exit__(self, exc_type, exc_value, exc_tb) -> None:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         duration = time.perf_counter() - self._start
         if structlog is not None:
             structlog.contextvars.reset_contextvars(

@@ -1,8 +1,11 @@
+from __future__ import annotations
+
 import functools
 import os
 import platform
 import subprocess
 import tempfile
+from typing import Any, Callable, Iterable
 
 from .log import Logger
 
@@ -20,26 +23,26 @@ class CachedToolPaths:
     better to cache the paths on first get.
     """
 
-    _cached_paths = {}
+    _cached_paths: dict[str, str | None] = {}
 
     @classmethod
-    def is_tool_cached(cls, tool):
+    def is_tool_cached(cls, tool: str) -> bool:
         return tool in cls._cached_paths
 
     @classmethod
-    def get_executable_path(cls, tool):
+    def get_executable_path(cls, tool: str) -> str | None:
         return cls._cached_paths.get(tool)
 
     @classmethod
-    def cache_executable_path(cls, tool, path):
+    def cache_executable_path(cls, tool: str, path: str | None) -> None:
         cls._cached_paths[tool] = path
 
 
-def is_file_executable(filepath):
+def is_file_executable(filepath: str | None) -> bool:
     """Filepath lead to executable file.
 
     Args:
-        filepath(str): Full path to file.
+        filepath(str | None): Full path to file.
     """
     if not filepath:
         return False
@@ -54,7 +57,7 @@ def is_file_executable(filepath):
     return False
 
 
-def find_executable(executable):
+def find_executable(executable: str) -> str | None:
     """Find full path to executable.
 
     Also tries additional extensions if passed executable does not contain one.
@@ -67,7 +70,7 @@ def find_executable(executable):
             path to file.
 
     Returns:
-        Union[str, None]: Full path to executable with extension which was
+        str | None: Full path to executable with extension which was
             found otherwise None.
     """
 
@@ -145,19 +148,24 @@ def find_executable(executable):
     return None
 
 
-def find_tool_in_custom_paths(paths, tool, validation_func=None):
+def find_tool_in_custom_paths(
+    paths: Iterable[str],
+    tool: str,
+    validation_func: Callable[[str], bool] | None = None,
+) -> str | None:
     """Find a tool executable in custom paths.
 
     Args:
         paths (Iterable[str]): Iterable of paths where to look for tool.
         tool (str): Name of tool (binary file) to find in passed paths.
-        validation_func (Function): Custom validation function of path.
+        validation_func (Callable[[str], bool] | None): Custom
+            validation function of path.
             Function must expect one argument which is path to executable.
             If not passed only 'find_executable' is used to be able identify
             if path is valid.
 
     Reuturns:
-        Union[str, None]: Path to validated executable or None if was not
+        str | None: Path to validated executable or None if was not
             found.
     """
 
@@ -209,9 +217,9 @@ def find_tool_in_custom_paths(paths, tool, validation_func=None):
     return None
 
 
-def _check_args_returncode(args):
+def _check_args_returncode(args: list[str]) -> bool:
     try:
-        kwargs = {}
+        kwargs: dict[str, Any] = {}
         if platform.system().lower() == "windows":
             kwargs["creationflags"] = (
                 subprocess.CREATE_NEW_PROCESS_GROUP
@@ -245,7 +253,7 @@ def _check_args_returncode(args):
     return False
 
 
-def _oiio_executable_validation(args):
+def _oiio_executable_validation(args: str | list[str]) -> bool:
     """Validate oiio tool executable if can be executed.
 
     Validation has 2 steps. First is using 'find_executable' to fill possible
@@ -263,7 +271,7 @@ def _oiio_executable_validation(args):
             should be used.
 
     Args:
-        args (Union[str, list[str]]): Arguments to launch tool or
+        args (str | list[str]): Arguments to launch tool or
             path to tool executable.
 
     Returns:
@@ -281,7 +289,7 @@ def _oiio_executable_validation(args):
     return _check_args_returncode(args + ["--help"])
 
 
-def _get_ayon_oiio_tool_args(tool_name):
+def _get_ayon_oiio_tool_args(tool_name: str) -> list[str] | None:
     try:
         # Use 'ayon-third-party' addon to get oiio arguments
         from ayon_third_party import get_oiio_arguments
@@ -296,14 +304,17 @@ def _get_ayon_oiio_tool_args(tool_name):
     return None
 
 
-def get_oiio_tools_path(tool="oiiotool"):
+def get_oiio_tools_path(tool: str = "oiiotool") -> str | None:
     """Path to OpenImageIO tool executables.
 
     On Windows it adds .exe extension if missing from tool argument.
 
     Args:
-        tool (string): Tool name 'oiiotool', 'maketx', etc.
+        tool (str): Tool name 'oiiotool', 'maketx', etc.
             Default is "oiiotool".
+
+    Returns:
+        str | None: Full path to tool executable or None if not found.
     """
 
     if CachedToolPaths.is_tool_cached(tool):
@@ -315,7 +326,7 @@ def get_oiio_tools_path(tool="oiiotool"):
             raise ValueError(
                 "AYON oiio arguments consist of multiple arguments."
             )
-        tool_executable_path = args[0]
+        tool_executable_path: str | None = args[0]
         CachedToolPaths.cache_executable_path(tool, tool_executable_path)
         return tool_executable_path
 
@@ -336,7 +347,7 @@ def get_oiio_tools_path(tool="oiiotool"):
     return tool_executable_path
 
 
-def get_oiio_tool_args(tool_name, *extra_args):
+def get_oiio_tool_args(tool_name: str, *extra_args: str) -> list[str]:
     """Arguments to launch OpenImageIO tool.
 
     Args:
@@ -362,7 +373,7 @@ def get_oiio_tool_args(tool_name, *extra_args):
     )
 
 
-def _ffmpeg_executable_validation(args):
+def _ffmpeg_executable_validation(args: str | list[str]) -> bool:
     """Validate ffmpeg tool executable if can be executed.
 
     Validation has 2 steps. First is using 'find_executable' to fill possible
@@ -379,7 +390,7 @@ def _ffmpeg_executable_validation(args):
         It does not validate if the executable is really a ffmpeg tool.
 
     Args:
-        args (Union[str, list[str]]): Arguments to launch tool or
+        args (str | list[str]): Arguments to launch tool or
             path to tool executable.
 
     Returns:
@@ -397,7 +408,7 @@ def _ffmpeg_executable_validation(args):
     return _check_args_returncode(args + ["--help"])
 
 
-def _get_ayon_ffmpeg_tool_args(tool_name):
+def _get_ayon_ffmpeg_tool_args(tool_name: str) -> list[str] | None:
     try:
         # Use 'ayon-third-party' addon to get ffmpeg arguments
         from ayon_third_party import get_ffmpeg_arguments
@@ -413,7 +424,7 @@ def _get_ayon_ffmpeg_tool_args(tool_name):
     return None
 
 
-def get_ffmpeg_tool_path(tool="ffmpeg"):
+def get_ffmpeg_tool_path(tool: str = "ffmpeg") -> str | None:
     """Path to vendorized FFmpeg executable.
 
     Args:
@@ -421,7 +432,7 @@ def get_ffmpeg_tool_path(tool="ffmpeg"):
             Default is "ffmpeg".
 
     Returns:
-        str: Full path to ffmpeg executable.
+        str | None: Full path to ffmpeg executable or None if not found.
     """
 
     if CachedToolPaths.is_tool_cached(tool):
@@ -433,7 +444,7 @@ def get_ffmpeg_tool_path(tool="ffmpeg"):
             raise ValueError(
                 "AYON ffmpeg arguments consist of multiple arguments."
             )
-        tool_executable_path = args[0]
+        tool_executable_path: str | None = args[0]
         CachedToolPaths.cache_executable_path(tool, tool_executable_path)
         return tool_executable_path
 
@@ -454,7 +465,7 @@ def get_ffmpeg_tool_path(tool="ffmpeg"):
     return tool_executable_path
 
 
-def get_ffmpeg_tool_args(tool_name, *extra_args):
+def get_ffmpeg_tool_args(tool_name: str, *extra_args: str) -> list[str]:
     """Arguments to launch FFmpeg tool.
 
     Args:

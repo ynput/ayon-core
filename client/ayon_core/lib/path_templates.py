@@ -7,7 +7,7 @@ import numbers
 import warnings
 import platform
 from string import Formatter
-from typing import Any, Union, Iterable, Optional
+from typing import Any, Iterable
 
 SUB_DICT_PATTERN = re.compile(r"([^\[\]]+)")
 OPTIONAL_PATTERN = re.compile(r"(<.*?[^{0]*>)[^0-9]*?")
@@ -21,7 +21,12 @@ class TemplateUnsolved(Exception):
     invalid_types_msg = " Keys with invalid data type: `{0}`."
     missing_keys_msg = " Missing keys: \"{0}\"."
 
-    def __init__(self, template, missing_keys, invalid_types):
+    def __init__(
+        self,
+        template: str,
+        missing_keys: Iterable[str],
+        invalid_types: dict[str, Any],
+    ) -> None:
         invalid_type_items = []
         for _key, _type in invalid_types.items():
             invalid_type_items.append(f"\"{_key}\" {str(_type)}")
@@ -57,13 +62,16 @@ class DefaultKeysDict(dict):
         FolderName
 
     Args:
-        default_key (Union[str, Iterable[str]]): Default key to use for str
+        default_key (str | Iterable[str]): Default key to use for str
             conversion. Can also expect multiple keys for more nested
             dictionary.
 
     """
     def __init__(
-        self, default_keys: Union[str, Iterable[str]], *args, **kwargs
+        self,
+        default_keys: str | Iterable[str],
+        *args: Any,
+        **kwargs: Any,
     ) -> None:
         if isinstance(default_keys, str):
             default_keys = [default_keys]
@@ -92,7 +100,7 @@ class DefaultKeysDict(dict):
 
 class StringTemplate:
     """String that can be formatted."""
-    def __init__(self, template: str):
+    def __init__(self, template: str) -> None:
         if not isinstance(template, str):
             raise TypeError(
                 f"<{self.__class__.__name__}> argument must be a string,"
@@ -108,7 +116,7 @@ class StringTemplate:
     def _parse_parts(
         cls, template: str
     ) -> list[str | OptionalPart | FormattingPart]:
-        parts = []
+        parts: list[str | FormattingPart] = []
         formatter = Formatter()
 
         for item in formatter.parse(template):
@@ -120,7 +128,7 @@ class StringTemplate:
                     FormattingPart(field_name, format_spec, conversion)
                 )
 
-        new_parts = []
+        new_parts: list[str | OptionalPart | FormattingPart] = []
         for part in parts:
             if not isinstance(part, str):
                 new_parts.append(part)
@@ -149,7 +157,7 @@ class StringTemplate:
     def __contains__(self, other: str) -> bool:
         return other in self.template
 
-    def replace(self, *args, **kwargs):
+    def replace(self, *args: Any, **kwargs: Any) -> StringTemplate:
         self._template = self.template.replace(*args, **kwargs)
         self._parts = self._parse_parts(self._template)
         return self
@@ -165,7 +173,8 @@ class StringTemplate:
         be formatted separately in case of missing or incomplete keys in data.
 
         Args:
-            data (dict): Containing keys to be filled into template.
+            data (dict[str, Any]): Containing keys to be filled into
+                template.
 
         Returns:
             TemplateResult: Filled or partially filled template containing all
@@ -204,7 +213,8 @@ class StringTemplate:
         This mirrors :meth:`str.format_map`.
 
         Args:
-            data (dict): Containing keys to be filled into the template.
+            data (dict[str, Any]): Containing keys to be filled into the
+                template.
 
         Returns:
             TemplateResult: Filled or partially filled template.
@@ -218,7 +228,7 @@ class StringTemplate:
 
     def remove_optional_parts_for_data(
         self,
-        data: Optional[dict[str, Any]] = None,
+        data: dict[str, Any] | None = None,
     ) -> str:
         """Remove optional parts from template for data.
 
@@ -229,7 +239,7 @@ class StringTemplate:
                 lists are supported and the values are validated.
 
         Args:
-            data (Optional[dict[str, Any]]): Template data for template.
+            data (dict[str, Any] | None): Template data for template.
 
         Returns:
             str: Template without optional parts that are not available
@@ -269,10 +279,10 @@ class StringTemplate:
 
     @staticmethod
     def find_optional_parts(
-        parts: list[Union[str, FormattingPart]]
-    ) -> list[Union[str, OptionalPart, FormattingPart]]:
-        new_parts = []
-        tmp_parts = {}
+        parts: list[str | OptionalPart | FormattingPart]
+    ) -> list[str | OptionalPart | FormattingPart]:
+        new_parts: list[str | OptionalPart | FormattingPart] = []
+        tmp_parts: dict[int, list[str | OptionalPart | FormattingPart]] = {}
         counted_symb = -1
         for part in parts:
             if part == "<":
@@ -290,7 +300,7 @@ class StringTemplate:
                         parts.pop(0)
 
                     if not parts:
-                        value = "<>"
+                        value: str | OptionalPart = "<>"
                     elif (
                         len(parts) == 1
                         and isinstance(parts[0], str)
@@ -322,17 +332,17 @@ class TemplateResult(str):
     """Result of template format with most of the information in.
 
     Args:
-        used_values (dict): Dictionary of template filling data with
+        used_values (dict[str, Any]): Dictionary of template filling data with
             only used keys.
         solved (bool): For check if all required keys were filled.
         template (str): Original template.
         missing_keys (list[str]): Missing keys that were not in the data.
             Include missing optional keys.
-        invalid_types (dict): When key was found in data, but value had not
-            allowed DataType. Allowed data types are `numbers`,
-            `str`(`basestring`) and `dict`. Dictionary may cause invalid type
-            when value of key in data is dictionary but template expect string
-            of number.
+        invalid_types (dict[str, Any]): When key was found in data, but
+            value had not allowed DataType. Allowed data types are
+            `numbers`, `str`(`basestring`) and `dict`. Dictionary may cause
+            invalid type when value of key in data is dictionary but template
+            expect string of number.
     """
 
     used_values: dict[str, Any] = None
@@ -342,10 +352,15 @@ class TemplateResult(str):
     invalid_types: dict[str, Any] = None
 
     def __new__(
-        cls, filled_template, template, solved,
-        used_values, missing_keys, invalid_types
-    ):
-        new_obj = super(TemplateResult, cls).__new__(cls, filled_template)
+        cls,
+        filled_template: str,
+        template: str,
+        solved: bool,
+        used_values: dict[str, Any],
+        missing_keys: Iterable[str],
+        invalid_types: dict[str, Any],
+    ) -> TemplateResult:
+        new_obj = super().__new__(cls, filled_template)
         new_obj.used_values = used_values
         new_obj.solved = solved
         new_obj.template = template
@@ -353,13 +368,13 @@ class TemplateResult(str):
         new_obj.invalid_types = invalid_types
         return new_obj
 
-    def __copy__(self, *args, **kwargs):
+    def __copy__(self, *args: Any, **kwargs: Any) -> TemplateResult:
         return self.copy()
 
-    def __deepcopy__(self, *args, **kwargs):
+    def __deepcopy__(self, *args: Any, **kwargs: Any) -> TemplateResult:
         return self.copy()
 
-    def validate(self):
+    def validate(self) -> None:
         if not self.solved:
             raise TemplateUnsolved(
                 self.template,
@@ -397,7 +412,7 @@ class TemplateResult(str):
 
 class TemplatePartResult:
     """Result to store result of template parts."""
-    def __init__(self, optional: bool = False):
+    def __init__(self, optional: bool = False) -> None:
         # Missing keys or invalid value types of required keys
         self._missing_keys: set[str] = set()
         self._invalid_types: dict[str, Any] = {}
@@ -420,7 +435,7 @@ class TemplatePartResult:
         # TODO find out why we don't use 'optional' from args
         self._optional: bool = True
 
-    def add_output(self, other):
+    def add_output(self, other: str | TemplatePartResult) -> None:
         if isinstance(other, str):
             self._output += other
 
@@ -501,7 +516,7 @@ class TemplatePartResult:
 
     @staticmethod
     def split_keys_to_subdicts(values: dict[str, Any]) -> dict[str, Any]:
-        output = {}
+        output: dict[str, Any] = {}
         formatter = Formatter()
         for key, value in values.items():
             _, field_name, _, _ = next(formatter.parse(f"{{{key}}}"))
@@ -524,10 +539,10 @@ class TemplatePartResult:
 
         return self.split_keys_to_subdicts(new_used_values)
 
-    def add_really_used_value(self, key: str, value: Any):
+    def add_really_used_value(self, key: str, value: Any) -> None:
         self._really_used_values[key] = value
 
-    def add_realy_used_value(self, key: str, value: Any):
+    def add_realy_used_value(self, key: str, value: Any) -> None:
         warnings.warn(
             "Method 'add_realy_used_value' is deprecated."
             " Use 'add_really_used_value' instead.",
@@ -536,16 +551,16 @@ class TemplatePartResult:
         )
         self.add_really_used_value(key, value)
 
-    def add_used_value(self, key: str, value: Any):
+    def add_used_value(self, key: str, value: Any) -> None:
         self._used_values[key] = value
 
-    def add_missing_key(self, key: str):
+    def add_missing_key(self, key: str) -> None:
         if self._optional:
             self._missing_optional_keys.add(key)
         else:
             self._missing_keys.add(key)
 
-    def add_invalid_type(self, key: str, value: Any):
+    def add_invalid_type(self, key: str, value: Any) -> None:
         if self._optional:
             self._invalid_optional_types[key] = type(value)
         else:
@@ -557,10 +572,10 @@ class FormatObject:
 
     This is base that is valid for to be used in 'StringTemplate' value.
     """
-    def __init__(self):
+    def __init__(self) -> None:
         self.value = ""
 
-    def __format__(self, *args, **kwargs):
+    def __format__(self, *args: Any, **kwargs: Any) -> str:
         return self.value.__format__(*args, **kwargs)
 
     def __str__(self) -> str:
@@ -578,15 +593,15 @@ class FormattingPart:
     Args:
         field_name (str): Name of key.
         format_spec (str): Format specification.
-        conversion (Union[str, None]): Conversion type.
+        conversion (str | None): Conversion type.
 
     """
     def __init__(
         self,
         field_name: str,
         format_spec: str,
-        conversion: Union[str, None],
-    ):
+        conversion: str | None,
+    ) -> None:
         format_spec_v = ""
         if format_spec:
             format_spec_v = f":{format_spec}"
@@ -652,7 +667,7 @@ class FormattingPart:
         return not queue
 
     @staticmethod
-    def keys_to_template_base(keys: list[str]):
+    def keys_to_template_base(keys: list[str | int]) -> str | None:
         if not keys:
             return None
         # Create copy of keys
@@ -661,11 +676,11 @@ class FormattingPart:
         joined_keys = "".join([f"[{key}]" for key in keys])
         return f"{template_base}{joined_keys}"
 
-    def keys(self) -> tuple[str]:
+    def keys(self) -> tuple[str, ...]:
         """Return keys of the template.
 
         Returns:
-            tuple[str]: Keys of the template.
+            tuple[str, ...]: Keys of the template.
 
         """
         return tuple(SUB_DICT_PATTERN.findall(self._field_name))
@@ -676,7 +691,7 @@ class FormattingPart:
         """Format the formattings string.
 
         Args:
-            data(dict): Data that should be used for formatting.
+            data(dict[str, Any]): Data that should be used for formatting.
             result(TemplatePartResult): Object where result is stored.
 
         """
@@ -691,12 +706,12 @@ class FormattingPart:
         # check if key expects subdictionary keys (e.g. project[name])
         key_subdict = self.keys()
 
-        value = data
+        value: Any = data
         missing_key = False
         invalid_type = False
-        used_keys = []
-        keys_to_value = None
-        used_value = None
+        used_keys: list[str | int] = []
+        keys_to_value: list[str | int] | None = None
+        used_value: Any = None
 
         for sub_key in key_subdict:
             if isinstance(value, list):
@@ -764,7 +779,7 @@ class FormattingPart:
         fill_data = root_fill_data = {}
         parent_fill_data = None
         parent_key = None
-        fill_value = data
+        fill_value: Any = data
         value_filled = False
         for used_key in used_keys:
             if isinstance(fill_value, list):
@@ -802,18 +817,18 @@ class OptionalPart:
     If this part can't be filled the result is empty string.
 
     Args:
-        parts(list): Parts of template. Can contain 'str', 'OptionalPart' or
-            'FormattingPart'.
+        parts(list[str | OptionalPart | FormattingPart]): Parts of template.
+            Can contain 'str', 'OptionalPart' or 'FormattingPart'.
     """
 
     def __init__(
         self,
-        parts: list[Union[str, OptionalPart, FormattingPart]]
-    ):
-        self._parts: list[Union[str, OptionalPart, FormattingPart]] = parts
+        parts: list[str | OptionalPart | FormattingPart]
+    ) -> None:
+        self._parts: list[str | OptionalPart | FormattingPart] = parts
 
     @property
-    def parts(self) -> list[Union[str, OptionalPart, FormattingPart]]:
+    def parts(self) -> list[str | OptionalPart | FormattingPart]:
         return self._parts
 
     def remove_optional_parts_for_data(self, data: dict[str, Any]) -> str:
