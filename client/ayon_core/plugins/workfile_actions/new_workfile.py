@@ -14,7 +14,8 @@ from ayon_core.pipeline.actions import (
 class NewWorkfileAction(WorkfileSimpleActionPlugin):
     """Start a new workfile in the selected task.
 
-    A user is asked what to do with unsaved changes of the current workfile
+    A user is asked if wants to work on a task that is in use by other
+        users and what to do with unsaved changes of the current workfile
         first. Then the host starts a new empty workfile in the selected
         task. The new workfile is not saved.
 
@@ -51,6 +52,10 @@ class NewWorkfileAction(WorkfileSimpleActionPlugin):
                 "Failed to find folder and task of the selection.",
                 success=False,
             )
+
+        result = self.ask_to_confirm_task_in_use(task_entity, form_values)
+        if result is not None:
+            return result
 
         result = self.ask_to_save_changes(form_values)
         if isinstance(result, WorkfileActionResult):

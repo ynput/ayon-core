@@ -689,6 +689,42 @@ def test_set_context_task_in_use(tmp_path, task_sessions):
     assert result.success is True
 
 
+def test_new_workfile_task_in_use(tmp_path, task_sessions):
+    identifier = "core.new-workfile"
+    host = _create_host()
+    host.supports_new_workfile = True
+    host.workfile_has_unsaved_changes.return_value = False
+    task_entity = {
+        "id": "task-1", "folderId": "folder-1", "name": "comp",
+        "taskType": "Compositing",
+    }
+    selection = _create_selection(
+        folder_entity={"id": "folder-1", "path": "/shots/sh020"},
+        task_entity=task_entity,
+        project_entity={"name": "test_project"},
+        project_anatomy=mock.Mock(),
+    )
+    context = _create_context(
+        tmp_path, project_settings=TASK_IN_USE_SETTINGS, host=host
+    )
+
+    # User is asked before a new workfile is started
+    result = context.execute_action(identifier, selection, None, {})
+    assert result.show_task_in_use_form == WorkfileActionTaskInUseFormInputs(
+        task_id="task-1"
+    )
+    host.create_new_workfile_with_context.assert_not_called()
+
+    result = context.execute_action(
+        identifier,
+        selection,
+        None,
+        {workfile_actions.TASK_IN_USE_FORM_KEY: True},
+    )
+    host.create_new_workfile_with_context.assert_called_once()
+    assert result.success is True
+
+
 def test_increment_and_open_task_in_use(tmp_path, task_sessions):
     """User is asked about the task in use and then about unsaved changes.
 
