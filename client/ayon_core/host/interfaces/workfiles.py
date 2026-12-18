@@ -1165,10 +1165,12 @@ class IWorkfileHost(AbstractHost):
                 version = _data.get("version")
                 comment = _data.get("comment")
 
+            parsed_data = data_parser.parse_data(filename)
             if version is None:
-                parsed_data = data_parser.parse_data(filename)
                 version = parsed_data.version
                 comment = parsed_data.comment
+            elif parsed_data.version is not None:
+                version = max(version, parsed_data.version)
 
             item = WorkfileInfo.new(
                 filepath,

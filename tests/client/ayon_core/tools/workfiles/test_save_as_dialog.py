@@ -51,8 +51,10 @@ class _FakeController:
         folder_path=None,
         task_name=None,
         save_as_data=None,
+        last_version=4,
     ) -> None:
         self.save_as_data_contexts = []
+        self._last_version = last_version
         self._current_folder_id = current_folder_id
         self._current_task_name = current_task_name
         self._folder_path = folder_path
@@ -77,17 +79,19 @@ class _FakeController:
             task_id,
             folder_path=self._folder_path or f"/folder/{folder_id}",
             task_name=self._task_name or task_id,
+            last_version=self._last_version,
         )
 
     def fill_workarea_filepath(
         self, folder_id, task_id, extension, use_last_version, version, comment
     ):
         if use_last_version:
-            version = 4
-        return SimpleNamespace(
-            filename=f"{task_id}_v{version:03}_{comment}{extension}",
-            exists=False,
-        )
+            version = self._last_version
+        # Template is not solved without a version
+        filename = None
+        if version is not None:
+            filename = f"{task_id}_v{version:03}_{comment}{extension}"
+        return SimpleNamespace(filename=filename, exists=False)
 
 
 def _accept(qtbot, controller, **kwargs):
@@ -144,6 +148,29 @@ def test_save_as_dialog_inputs(qtbot):
     assert result["filename"] == "task-2_v007_fix.ma"
     # Description has priority over the note of 'copied_from'
     assert result["description"] == "Note"
+
+
+def test_save_as_dialog_version_after_next_version_rechecked(qtbot):
+    dialog = _make_dialog(qtbot, _FakeController())
+    dialog._last_version_check.setChecked(False)
+    dialog._version_input.setValue(2)
+    dialog._last_version_check.setChecked(True)
+    dialog._on_ok_pressed()
+    result = dialog.get_result()
+
+    assert result["filename"] == "task-1_v004_last.ma"
+    assert result["version"] == 4
+
+
+def test_save_as_dialog_first_version_unchecked(qtbot):
+    # Spin box minimum is 1, filling the first version does not change it
+    dialog = _make_dialog(qtbot, _FakeController(last_version=1))
+    dialog._last_version_check.setChecked(False)
+    dialog._on_ok_pressed()
+    result = dialog.get_result()
+
+    assert result["filename"] == "task-1_v001_last.ma"
+    assert result["version"] == 1
 
 
 def test_save_as_dialog_copied_from_note(qtbot):
