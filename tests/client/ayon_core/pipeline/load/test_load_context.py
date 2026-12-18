@@ -95,17 +95,17 @@ class SceneLoadPlugin(LoadPlugin):
     def collect_containers(self):
         return list(self.scene)
 
-    def load(self, item):
+    def load_representation(self, item):
         if item.options.get("fail"):
             raise RuntimeError("load failed")
         container = make_container(self.identifier, item.context)
         self.scene.append(container)
         return [container]
 
-    def update(self, container, context):
+    def update_container(self, container, context):
         self.updated.append((container.id, context.representation_id))
 
-    def remove(self, container):
+    def remove_container(self, container):
         self.removed.append(container.id)
         self.scene = [c for c in self.scene if c.id != container.id]
 
@@ -117,7 +117,7 @@ class BatchLoadPlugin(SceneLoadPlugin):
         super().initialize()
         self.batches = []
 
-    def load_batch(self, items):
+    def load(self, items):
         self.batches.append(len(items))
         if any(item.options.get("fail") for item in items):
             raise RuntimeError("batch failed")
@@ -638,9 +638,9 @@ class OptionsPlugin(BatchLoadPlugin):
 
         return [NumberDef("count", default=1)]
 
-    def load_batch(self, items):
-        self.options = [item.options for item in items]
-        return super().load_batch(items)
+    def load(self, items):
+        self.received_options = [item.options for item in items]
+        return super().load(items)
 
 
 def _make_selection(contexts, selected_type="representation"):
@@ -708,7 +708,7 @@ def test_default_loader_action_loads_whole_selection(load_context_factory):
     plugin = load_context.get_plugin("OptionsPlugin")
     assert result.success
     assert plugin.batches == [3]
-    assert plugin.options == [{"count": 4}] * 3
+    assert plugin.received_options == [{"count": 4}] * 3
 
 
 class ScopedPlugin(SceneLoadPlugin):
@@ -721,17 +721,17 @@ class ScopedPlugin(SceneLoadPlugin):
         yield
         ScopedPlugin.scopes.append("exit")
 
-    def load(self, item):
+    def load_representation(self, item):
         data = self.load_context.operation_shared_data
         data["loads"] = data.get("loads", 0) + 1
-        return super().load(item)
+        return super().load_representation(item)
 
 
 class ScopedLayoutPlugin(ScopedPlugin):
     """Loads an element through another plugin, like a layout."""
 
-    def load(self, item):
-        containers = super().load(item)
+    def load_representation(self, item):
+        containers = super().load_representation(item)
         self.load_context.load_representations(
             "ScopedPlugin", [make_context()]
         )
@@ -771,13 +771,13 @@ def test_default_options_are_filled(load_context_factory):
         [make_context(), LoadItem(make_context(), options={"count": 3})],
     )
 
-    assert plugin.options == [{"count": 1}, {"count": 3}]
+    assert plugin.received_options == [{"count": 1}, {"count": 3}]
 
 
 class RenamingPlugin(SceneLoadPlugin):
     """Update gives the container a new identity, e.g. renames its node."""
 
-    def update(self, container, context):
+    def update_container(self, container, context):
         self.scene = [c for c in self.scene if c.id != container.id]
         renamed = make_container(self.identifier, context)
         self.scene.append(renamed)

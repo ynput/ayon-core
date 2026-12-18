@@ -354,7 +354,7 @@ class LoadContext:
                 item.options = {**defaults, **item.options}
 
         batch_results = self._call_batch(
-            plugin, plugin.load_batch, load_items
+            plugin, plugin.load, load_items
         )
         batch_results.reverse()
         results = [
@@ -384,9 +384,9 @@ class LoadContext:
         """
         replaced = False
 
-        def _update_batch(plugin, plugin_items):
+        def _update(plugin, plugin_items):
             nonlocal replaced
-            batch_results = plugin.update_batch(plugin_items)
+            batch_results = plugin.update(plugin_items)
             for batch_result in batch_results:
                 if not batch_result.success:
                     continue
@@ -400,7 +400,7 @@ class LoadContext:
             return batch_results
 
         result = self._run_per_plugin(
-            list(items), lambda item: item[0], _update_batch
+            list(items), lambda item: item[0], _update
         )
         if replaced:
             # Updates replaced containers, list the scene again
@@ -674,7 +674,7 @@ class LoadContext:
         result = self._run_per_plugin(
             list(containers),
             lambda container: container,
-            lambda plugin, plugin_items: plugin.remove_batch(plugin_items),
+            lambda plugin, plugin_items: plugin.remove(plugin_items),
         )
         if self._containers is not None:
             for item_result in result.items:

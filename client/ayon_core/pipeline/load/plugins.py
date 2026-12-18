@@ -466,15 +466,13 @@ class LoadPlugin(ABC):
     A load plugin loads representations into a host and manages what it
         loaded, called containers.
 
-    Implement 'load', 'update' and 'remove' for a single item. Override
-        'load_batch', 'update_batch' or 'remove_batch' instead when the
+    'LoadContext' calls 'load', 'update' and 'remove' with all items of
+        an operation. By default they call 'load_representation',
+        'update_container' and 'remove_container' for each item and
+        capture errors per item, so one failing item does not stop the
+        others. Implement those, or override the batch methods when the
         whole selection matters, e.g. to place clips on one timeline track
         or to load everything in one undo chunk.
-
-    'LoadContext' calls only the batch methods. Their default
-        implementation calls the single item method for each item and
-        captures errors per item, so one failing item does not stop the
-        others.
 
     Plugin instances live as long as their 'LoadContext'. Keep state of
         a call in local variables, not on the plugin, and data shared
@@ -712,7 +710,7 @@ class LoadPlugin(ABC):
     def filepath_from_context(self, context: RepresentationContext) -> str:
         return get_representation_path_from_context(context.to_legacy_dict())
 
-    def load(self, item: LoadItem) -> list[ContainerItem]:
+    def load_representation(self, item: LoadItem) -> list[ContainerItem]:
         """Load one representation.
 
         Args:
@@ -723,10 +721,10 @@ class LoadPlugin(ABC):
 
         """
         raise NotImplementedError(
-            f"'{self.identifier}' does not implement 'load'"
+            f"'{self.identifier}' does not implement 'load_representation'"
         )
 
-    def update(
+    def update_container(
         self,
         container: ContainerItem,
         context: RepresentationContext,
@@ -751,10 +749,10 @@ class LoadPlugin(ABC):
 
         """
         raise NotImplementedError(
-            f"'{self.identifier}' does not implement 'update'"
+            f"'{self.identifier}' does not implement 'update_container'"
         )
 
-    def remove(self, container: ContainerItem) -> None:
+    def remove_container(self, container: ContainerItem) -> None:
         """Remove one container with its content from the scene.
 
         Args:
@@ -762,10 +760,10 @@ class LoadPlugin(ABC):
 
         """
         raise NotImplementedError(
-            f"'{self.identifier}' does not implement 'remove'"
+            f"'{self.identifier}' does not implement 'remove_container'"
         )
 
-    def load_batch(self, items: list[LoadItem]) -> list[LoadItemResult]:
+    def load(self, items: list[LoadItem]) -> list[LoadItemResult]:
         """Load representations.
 
         Args:
@@ -778,14 +776,14 @@ class LoadPlugin(ABC):
         results = []
         for item in items:
             try:
-                containers = self.load(item)
+                containers = self.load_representation(item)
                 results.append(LoadItemResult(item, list(containers or [])))
             except Exception as exc:
                 self.log.warning("Load failed", exc_info=True)
                 results.append(LoadItemResult.from_exception(item, exc))
         return results
 
-    def update_batch(
+    def update(
         self,
         items: list[tuple[ContainerItem, RepresentationContext]],
     ) -> list[LoadItemResult]:
@@ -803,7 +801,7 @@ class LoadPlugin(ABC):
         for item in items:
             container, context = item
             try:
-                containers = self.update(container, context)
+                containers = self.update_container(container, context)
                 if containers is None:
                     containers = [container]
                 results.append(LoadItemResult(item, containers))
@@ -812,7 +810,7 @@ class LoadPlugin(ABC):
                 results.append(LoadItemResult.from_exception(item, exc))
         return results
 
-    def remove_batch(
+    def remove(
         self, containers: list[ContainerItem]
     ) -> list[LoadItemResult]:
         """Remove containers.
@@ -828,7 +826,7 @@ class LoadPlugin(ABC):
         results = []
         for container in containers:
             try:
-                self.remove(container)
+                self.remove_container(container)
                 results.append(LoadItemResult(container))
             except Exception as exc:
                 self.log.warning("Remove failed", exc_info=True)
@@ -919,11 +917,11 @@ class LegacyLoadPlugin(LoadPlugin):
                 containers.append(container)
         return containers
 
-    def load(self, item: LoadItem) -> list[ContainerItem]:
+    def load_representation(self, item: LoadItem) -> list[ContainerItem]:
         self._load_legacy(item)
         return []
 
-    def load_batch(self, items: list[LoadItem]) -> list[LoadItemResult]:
+    def load(self, items: list[LoadItem]) -> list[LoadItemResult]:
         results = []
         for item in items:
             try:
@@ -936,7 +934,7 @@ class LegacyLoadPlugin(LoadPlugin):
                 results.append(LoadItemResult.from_exception(item, exc))
         return results
 
-    def update(
+    def update_container(
         self,
         container: ContainerItem,
         context: RepresentationContext,
@@ -945,7 +943,7 @@ class LegacyLoadPlugin(LoadPlugin):
         self._plugin_cls().update(record, context.to_legacy_dict())
         self._sync_host_record(record, context)
 
-    def remove(self, container: ContainerItem) -> None:
+    def remove_container(self, container: ContainerItem) -> None:
         self._plugin_cls().remove(self._get_host_record(container))
 
     def _list_host_records(self) -> dict[str, list[dict[str, Any]]]:

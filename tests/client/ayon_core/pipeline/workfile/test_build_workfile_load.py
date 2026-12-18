@@ -41,7 +41,7 @@ class FailingPlugin(LoadPlugin):
     def collect_containers(self):
         return []
 
-    def load(self, item):
+    def load_representation(self, item):
         raise RuntimeError("failed")
 
 
@@ -52,7 +52,7 @@ class AbcPlugin(LoadPlugin):
     def collect_containers(self):
         return []
 
-    def load(self, item):
+    def load_representation(self, item):
         return [ContainerItem(
             load_plugin_identifier=self.identifier,
             scene_identifier=uuid.uuid4().hex,
