@@ -895,6 +895,8 @@ class AYTableView(StyleMixin, QTreeView):
             row_idx: Any valid index in the target row.
             hovered: Whether the row is being hovered.
         """
+        if not self._widget_col_indices:
+            return
         state = QStyle.StateFlag.State_None
         if hovered:
             state |= QStyle.StateFlag.State_MouseOver
