@@ -51,7 +51,7 @@ class BaseLauncherController(
         # Name of the registry the launcher used before, so its file
         #   'tools/launcher.json' is imported on first use.
         self._launcher_preferences = LocalPreferences("launcher")
-        self._preferences_model = PreferencesModel()
+        self._preferences_model = PreferencesModel("io.ynput.core.launcher")
         # Context is stored on every change, so a crash doesn't lose it.
         #   A single worker writes them in order, the UI does not wait.
         #   Nothing is selected on start, which doesn't replace the stored.
@@ -160,10 +160,10 @@ class BaseLauncherController(
         self._launcher_preferences.set_item("grouped_hosts", value)
 
     def get_user_preference(self, key: str) -> Any:
-        return self._preferences_model.get_item("io.ynput.core.launcher", key)
+        return self._preferences_model.get_item(key)
 
     def set_user_preference(self, key: str, value: Any) -> None:
-        self._preferences_model.set_item("io.ynput.core.launcher", key, value)
+        self._preferences_model.set_item(key, value)
 
     def get_window_state(self) -> dict[str, Any]:
         return self._launcher_preferences.get_item("window_state", default={})

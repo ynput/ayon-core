@@ -146,7 +146,7 @@ class LoaderController(BackendLoaderController, FrontendLoaderController):
         self._settings_model = SettingsModel()
         self._ws_events_model = WSEventsModel(self)
         self._local_preferences = LocalPreferences("io.ynput.core.loader")
-        self._preferences_model = PreferencesModel()
+        self._preferences_model = PreferencesModel("io.ynput.core.loader")
 
     @property
     def log(self):
@@ -336,10 +336,10 @@ class LoaderController(BackendLoaderController, FrontendLoaderController):
         )
 
     def get_user_preference(self, key: str) -> Any:
-        return self._preferences_model.get_item("io.ynput.core.loader", key)
+        return self._preferences_model.get_item(key)
 
     def set_user_preference(self, key: str, value: Any) -> None:
-        self._preferences_model.set_item("io.ynput.core.loader", key, value)
+        self._preferences_model.set_item(key, value)
 
     def get_window_state(self) -> dict[str, Any]:
         return self._local_preferences.get_item("window_state", default={})

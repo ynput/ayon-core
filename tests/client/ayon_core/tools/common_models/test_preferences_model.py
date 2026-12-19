@@ -88,16 +88,12 @@ def test_preferences_are_received_with_one_request(server):
         "folders": {"thumbnails": False},
         "my_tasks": True,
     }
-    model = PreferencesModel()
+    model = PreferencesModel(KEY)
 
-    assert model.get_item(KEY, "folders") == {"thumbnails": False}
-    assert model.get_item(KEY, "my_tasks") is True
-    assert model.get_item(KEY, "tasks") is None
+    assert model.get_item("folders") == {"thumbnails": False}
+    assert model.get_item("my_tasks") is True
+    assert model.get_item("tasks") is None
     assert [call[0] for call in server.calls] == ["get"]
-
-    # Other preference is received separately
-    assert model.get_item("io.ynput.core.other", "folders") is None
-    assert [call[0] for call in server.calls] == ["get", "get"]
 
 
 def test_change_keeps_other_items(server):
@@ -105,9 +101,9 @@ def test_change_keeps_other_items(server):
         "folders": {"row_height": 48},
         "recent_actions": [{"identifier": "maya"}],
     }
-    model = PreferencesModel()
+    model = PreferencesModel(KEY)
 
-    model.set_item(KEY, "folders", {"thumbnails": False})
+    model.set_item("folders", {"thumbnails": False})
     wait_for_changes(model)
 
     # Only the item is sent
@@ -121,13 +117,13 @@ def test_change_keeps_other_items(server):
 
 
 def test_changes_do_not_wait_and_keep_order(server):
-    model = PreferencesModel()
+    model = PreferencesModel(KEY)
     server.release.clear()
 
     # Returns while the server does not respond
     for row_height in (32, 48, None):
-        model.set_item(KEY, "folders", {"row_height": row_height})
-    model.set_item(KEY, "my_tasks", True)
+        model.set_item("folders", {"row_height": row_height})
+    model.set_item("my_tasks", True)
     assert server.calls == []
 
     server.release.set()
@@ -143,12 +139,12 @@ def test_changes_do_not_wait_and_keep_order(server):
 
 def test_server_without_preferences_api(server):
     server.status_code = 404
-    model = PreferencesModel()
+    model = PreferencesModel(KEY)
 
-    assert model.get_item(KEY, "folders") is None
-    model.set_item(KEY, "folders", {"thumbnails": False})
+    assert model.get_item("folders") is None
+    model.set_item("folders", {"thumbnails": False})
     wait_for_changes(model)
 
-    assert model.get_item(KEY, "folders") is None
+    assert model.get_item("folders") is None
     # Asked once, then known as not supported
     assert [call[0] for call in server.calls] == ["get"]
