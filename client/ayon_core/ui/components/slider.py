@@ -3,8 +3,16 @@
 from __future__ import annotations
 
 from qtpy.QtCore import QRectF, Qt, Signal
-from qtpy.QtGui import QBrush, QColor, QPainter, QPaintEvent, QPen, QPixmap
-from qtpy.QtWidgets import QSlider, QWidget
+from qtpy.QtGui import (
+    QBrush,
+    QColor,
+    QMouseEvent,
+    QPainter,
+    QPaintEvent,
+    QPen,
+    QPixmap,
+)
+from qtpy.QtWidgets import QSlider, QStyle, QWidget
 
 from ..style_types import StyleDict, get_ayon_style
 from ..variants import AYSliderVariants
@@ -115,6 +123,46 @@ class AYSliderBar(StyleMixin, QSlider):
 
         painter.setBrush(QBrush(handle_color))
         painter.drawEllipse(handle_rect)
+
+    def _value_at(self, x: int) -> int:
+        """Return the value whose handle is painted centred at *x*."""
+        handle_size = self._style_data["base"].get("handle-size", 14)
+        return QStyle.sliderValueFromPosition(
+            self.minimum(),
+            self.maximum(),
+            round(x - handle_size / 2),
+            max(1, self.width() - handle_size),
+        )
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        """Move the handle under the cursor and start dragging it.
+
+        The style does not know the geometry of the painted slider, so
+        the value is taken from the cursor position here.
+        """
+        if event.button() != Qt.MouseButton.LeftButton:
+            super().mousePressEvent(event)
+            return
+        event.accept()
+        self.setSliderDown(True)
+        self.setSliderPosition(self._value_at(event.pos().x()))
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if not self.isSliderDown():
+            super().mouseMoveEvent(event)
+            return
+        event.accept()
+        self.setSliderPosition(self._value_at(event.pos().x()))
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if (
+            event.button() != Qt.MouseButton.LeftButton
+            or not self.isSliderDown()
+        ):
+            super().mouseReleaseEvent(event)
+            return
+        event.accept()
+        self.setSliderDown(False)
 
     def paintEvent(self, event: QPaintEvent) -> None:
         """Paint track, filled portion, and handle using QPainter directly.
