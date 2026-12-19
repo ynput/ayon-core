@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html
 import os
 import uuid
 import shutil
@@ -27,9 +28,8 @@ from .product_attributes import (
 class SettingsOutlineWidget(QtWidgets.QWidget):
     """Dimmed list of settings sections, a click scrolls to the section.
 
-    Entries show state of optional plugins after the title and the tooltip
-    tells how many settings were changed from defaults or differ between
-    the selected items.
+    Entry of a section with its plugin turned off is dimmed more and its
+    tooltip tells so.
     """
     entry_clicked = QtCore.Signal(int)
 
@@ -94,7 +94,7 @@ class SettingsOutlineWidget(QtWidgets.QWidget):
 
     def _get_tooltip(self, idx: int) -> str:
         entry = self._entries[idx]
-        lines = [f"<b>{entry.title}</b>"]
+        lines = [f"<b>{html.escape(entry.title)}</b>"]
         if entry.enabled is False:
             lines.append("Plug-in is off")
         elif entry.enabled is None:

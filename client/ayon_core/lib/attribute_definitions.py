@@ -130,7 +130,8 @@ class AbstractAttrDef(metaclass=AbstractAttrDefMeta):
         disabled (Optional[bool]): DEPRECATED: Use 'enabled' instead.
         section (Optional[str]): Label of section in UI where the item is
             shown. Items of publish plugins without a section are in
-            the section of the plugin.
+            the section of the plugin. Only the product and publish
+            settings in Publisher show sections.
 
     """
     type_attributes = []
