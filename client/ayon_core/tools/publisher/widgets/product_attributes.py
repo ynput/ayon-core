@@ -946,18 +946,20 @@ class PublishPluginAttrsWidget(_BaseAttrsWidget):
             is_overriden = len(defaults) != 1 or value not in defaults
             attr_def_info.label_widget.set_overridden(is_overriden)
 
+        # Changes made in UI are not emitted back as value changes, but the
+        #   content can be refreshed during the call to controller
+        _set_plugin_widgets_enabled(attr_def_info.plugin_widgets, bool(value))
+        section = attr_def_info.plugin_section
+        if section is not None:
+            section.enabled = bool(value)
+            self.sections_changed.emit()
+
         self._controller.set_instances_publish_attr_values(
             attr_def_info.instance_ids,
             attr_def_info.plugin_name,
             attr_def_info.attr_def.key,
             value
         )
-        # Changes made in UI are not emitted back as value changes
-        _set_plugin_widgets_enabled(attr_def_info.plugin_widgets, bool(value))
-        section = attr_def_info.plugin_section
-        if section is not None:
-            section.enabled = bool(value)
-            self.sections_changed.emit()
 
     def _on_request_revert_to_default(self, attr_id):
         attr_def_info = self._attr_def_info_by_id.get(attr_id)

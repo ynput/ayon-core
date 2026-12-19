@@ -21,6 +21,7 @@ class FakeController:
         self._tmp_path = str(tmp_path)
         self._creator_defs = creator_defs
         self._publish_defs = publish_defs
+        self.on_publish_value_set = None
 
     def register_event_callback(self, topic, callback):
         pass
@@ -36,7 +37,8 @@ class FakeController:
     def set_instances_publish_attr_values(
         self, instance_ids, plugin_name, key, value
     ):
-        pass
+        if self.on_publish_value_set is not None:
+            self.on_publish_value_set(plugin_name, key, value)
 
     def get_instances_context_info(self, instance_ids):
         return {}
@@ -308,6 +310,50 @@ def test_plugin_toggle_disables_options_in_all_sections(qtbot, tmp_path):
     assert widgets["a_option"].isEnabled()
     assert widgets["a_farm"].isEnabled()
     assert not widgets["a_locked"].isEnabled()
+
+
+def test_toggle_that_changes_definitions(qtbot, tmp_path):
+    """Definitions changed by a toggle are refreshed before it returns.
+
+    Options of the other plugin, equal to the old ones, keep their state.
+    """
+    active_by_plugin = {"ExtractA": True, "ExtractB": True}
+
+    def get_publish_defs():
+        return [
+            _plugin_info(plugin_name, plugin_name, [
+                BoolDef("active", label=plugin_name, default=True),
+                BoolDef("option", label="Option", visible=active),
+            ], {"active": active})
+            for plugin_name, active in active_by_plugin.items()
+        ]
+
+    widget = _make_widget(qtbot, tmp_path, [], get_publish_defs())
+    widget.set_current_instances([SimpleNamespace(id=INSTANCE_ID)], False, [])
+    attrs_widget = widget.publish_attrs_widget
+    controller = attrs_widget._controller
+
+    def on_publish_value_set(plugin_name, key, value):
+        active_by_plugin[plugin_name] = value
+        controller._publish_defs = get_publish_defs()
+        attrs_widget._refresh_content()
+
+    controller.on_publish_value_set = on_publish_value_set
+    toggle = next(
+        attr_widget
+        for attr_widget in attrs_widget._attr_def_widgets
+        if attr_widget.attr_def.label == "ExtractA"
+    )
+    attrs_widget._input_value_changed(False, toggle.attr_def.id)
+
+    options = [
+        attr_widget
+        for attr_widget in attrs_widget._attr_def_widgets
+        if attr_widget.attr_def.key == "option"
+        and attr_widget.isVisibleTo(attrs_widget)
+    ]
+    assert len(options) == 1
+    assert options[0].isEnabled()
 
 
 def test_reused_option_widget_is_enabled(qtbot, tmp_path):
