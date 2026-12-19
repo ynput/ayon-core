@@ -1318,8 +1318,8 @@ class PaginatedTableModel(QAbstractItemModel):
 
         Reserved keys (``id``, ``has_children``) and decorator suffixes
         (``__icon``, ``__icon_color``, ``__icon_fill``, ``__color``,
-        ``__fill``, ``__short``, ``__tooltip``, ``__chips``) are
-        excluded.
+        ``__fill``, ``__short``, ``__tooltip``, ``__chips``,
+        ``__dimmed``) are excluded.
 
         Args:
             row: A representative row dictionary.
@@ -1341,6 +1341,7 @@ class PaginatedTableModel(QAbstractItemModel):
                     "__short",
                     "__tooltip",
                     "__chips",
+                    "__dimmed",
                 )
             ):
                 continue

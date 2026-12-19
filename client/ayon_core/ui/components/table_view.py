@@ -1515,6 +1515,11 @@ class TableItemDelegate(StyleMixin, QtWidgets.QStyledItemDelegate):
             painter.restore()
             return
 
+        if model_column is not None and (
+            index.data(Qt.ItemDataRole.UserRole) or {}
+        ).get(f"{model_column.key}__dimmed"):
+            painter.setOpacity(base_style.get("disabled-opacity", 0.5))
+
         # --- column-supplied cell content ---
         # A column delegate exposing ``paint_content`` takes over the
         # foreground of the cell while still inheriting the background,
