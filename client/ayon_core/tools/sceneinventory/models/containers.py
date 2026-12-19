@@ -1,3 +1,4 @@
+import json
 import uuid
 import collections
 
@@ -34,12 +35,17 @@ def representations_parent_ids_qraphql_query():
     repres_field.set_filter("ids", repre_ids_var)
     version_field = repres_field.add_field("version")
     version_field.add_field("id")
+    version_field.add_field("author")
+    version_field.add_field("createdAt")
+    version_field.add_field("thumbnailId")
+    version_field.add_field("tags")
+    version_field.add_field("allAttrib")
     product_field = version_field.add_field("product")
     product_field.add_field("id")
     product_field.add_field("name")
     product_field.add_field("productType")
-    product_attrib_field = product_field.add_field("attrib")
-    product_attrib_field.add_field("productGroup")
+    product_field.add_field("tags")
+    product_field.add_field("allAttrib")
     folder_field = product_field.add_field("folder")
     folder_field.add_field("id")
     folder_field.add_field("path")
@@ -115,7 +121,7 @@ class ContainerItem:
         self,
         representation_id,
         loader_name,
-        namespace,
+        label,
         object_name,
         item_id,
         project_name,
@@ -123,8 +129,8 @@ class ContainerItem:
     ):
         self.representation_id = representation_id
         self.loader_name = loader_name
+        self.label = label
         self.object_name = object_name
-        self.namespace = namespace
         self.item_id = item_id
         self.project_name = project_name
         self.version_locked = version_locked
@@ -134,7 +140,7 @@ class ContainerItem:
         return cls(
             representation_id=container.representation_id,
             loader_name=container.load_plugin_identifier,
-            namespace=container.namespace,
+            label=container.label,
             object_name=container.scene_identifier,
             item_id=container.id,
             project_name=container.project_name,
@@ -154,6 +160,13 @@ class RepresentationInfo:
         product_group,
         version_id,
         representation_name,
+        product_attrib=None,
+        version_attrib=None,
+        product_tags=None,
+        version_tags=None,
+        version_author=None,
+        version_created_at=None,
+        version_thumbnail_id=None,
     ):
         self.folder_id = folder_id
         self.folder_path = folder_path
@@ -164,6 +177,13 @@ class RepresentationInfo:
         self.product_group = product_group
         self.version_id = version_id
         self.representation_name = representation_name
+        self.product_attrib = product_attrib or {}
+        self.version_attrib = version_attrib or {}
+        self.product_tags = product_tags or []
+        self.version_tags = version_tags or []
+        self.version_author = version_author
+        self.version_created_at = version_created_at
+        self.version_thumbnail_id = version_thumbnail_id
         self._is_valid = None
 
     @property
@@ -233,14 +253,17 @@ class ContainersModel:
         self._container_items_by_id = {}
         self._version_items_by_product_id = {}
         self._repre_info_by_id = {}
+        self._full_name_by_username = {}
         self._log = Logger.get_logger("ContainersModel")
 
-    def reset(self):
+    def reset(self, force=False):
         self._items_cache = None
         self._containers_by_id = {}
         self._container_items_by_id = {}
         self._version_items_by_product_id = {}
         self._repre_info_by_id = {}
+        if force:
+            self._full_name_by_username = {}
 
     def get_containers(self):
         """Host records of the containers, e.g. for inventory actions.
@@ -324,14 +347,22 @@ class ContainersModel:
                     product_base_type=product_base_type,
                     product_type=product_type,
                 )
-                group = product["attrib"]["productGroup"]
+                product_attrib = json.loads(product["allAttrib"])
+                group = product_attrib.get("productGroup")
                 kwargs["product_id"] = product["id"]
                 kwargs["product_name"] = product["name"]
                 kwargs["product_type"] = product["productType"]
                 kwargs["product_type_icon"] = icon
                 kwargs["product_group"] = group
+                kwargs["product_attrib"] = product_attrib
+                kwargs["product_tags"] = product["tags"]
             if version:
                 kwargs["version_id"] = version["id"]
+                kwargs["version_attrib"] = json.loads(version["allAttrib"])
+                kwargs["version_tags"] = version["tags"]
+                kwargs["version_author"] = version["author"]
+                kwargs["version_created_at"] = version["createdAt"]
+                kwargs["version_thumbnail_id"] = version["thumbnailId"]
             if repre:
                 kwargs["representation_name"] = repre["name"]
 
@@ -339,6 +370,28 @@ class ContainersModel:
             self._repre_info_by_id[(project_name, repre_id)] = repre_info
             output[repre_id] = repre_info
         return output
+
+    def get_user_full_names(self, usernames):
+        """Full names of users, also of users without project access.
+
+        Returns:
+            dict[str, str]: Full name by username, empty when not set.
+
+        """
+        missing = set(usernames) - set(self._full_name_by_username)
+        if missing:
+            for user in ayon_api.get_users(
+                usernames=missing, fields={"name", "attrib.fullName"}
+            ):
+                self._full_name_by_username[user["name"]] = (
+                    user["attrib"].get("fullName") or ""
+                )
+            for username in missing:
+                self._full_name_by_username.setdefault(username, "")
+        return {
+            username: self._full_name_by_username[username]
+            for username in usernames
+        }
 
     def get_version_items(self, project_name, product_ids):
         if not product_ids:

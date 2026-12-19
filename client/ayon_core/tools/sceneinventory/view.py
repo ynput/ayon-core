@@ -1,4 +1,7 @@
+from __future__ import annotations
+
 import collections
+import dataclasses
 from functools import partial
 
 from qtpy import QtWidgets, QtCore, QtGui
@@ -12,28 +15,14 @@ from ayon_core.pipeline import (
 from ayon_core.tools.utils.lib import (
     iter_model_rows,
     format_version,
-    preserve_expanded_rows,
-    preserve_selection,
     get_qt_icon,
 )
-from ayon_core.tools.utils.delegates import StatusDelegate
 from ayon_core.lib import Logger
 from ayon_core.ui.components import AYMenu
+from ayon_core.ui.components.table_view import AYTableView
 
+from .rows import get_outdated_item_ids
 from .switch_dialog import SwitchAssetDialog
-from .model import (
-    InventoryModel,
-    FilterProxyModel,
-    ITEM_UNIQUE_NAME_ROLE,
-    OBJECT_NAME_ROLE,
-    ITEM_ID_ROLE,
-    IS_CONTAINER_ITEM_ROLE,
-    STATUS_NAME_ROLE,
-    STATUS_SHORT_ROLE,
-    STATUS_COLOR_ROLE,
-    STATUS_ICON_ROLE,
-)
-from .delegates import VersionDelegate
 from .select_version_dialog import SelectVersionDialog, VersionOption
 
 DEFAULT_COLOR = "#fb9c15"
@@ -44,77 +33,187 @@ VERSION_LATEST_SHORTCUT = "Ctrl+Shift+Up"
 log = Logger.get_logger("SceneInventory")
 
 
-class SceneInventoryView(QtWidgets.QTreeView):
+def _row_data(index):
+    return index.data(QtCore.Qt.UserRole) or {}
+
+
+def _iter_row_ranges(rows):
+    """Yield the first and last row of each run of consecutive rows."""
+    rows = sorted(rows)
+    first = rows[0]
+    for previous, row in zip(rows, rows[1:]):
+        if row != previous + 1:
+            yield first, previous
+            first = row
+    yield first, rows[-1]
+
+
+class SceneInventoryView(AYTableView):
+    """Table of the containers with their actions and version shortcuts.
+
+    Selection, current row and expanded groups are kept by row id when
+    the rows are reset, e.g. on refresh or sort.
+    """
     data_changed = QtCore.Signal()
-    hierarchy_view_changed = QtCore.Signal(bool)
 
-    def __init__(self, controller, parent):
-        super().__init__(parent=parent)
+    def __init__(self, controller, parent=None):
+        super().__init__(parent)
 
-        # view settings
-        self.setIndentation(12)
-        self.setAlternatingRowColors(True)
-        self.setSortingEnabled(True)
-        self.setSelectionMode(QtWidgets.QAbstractItemView.ExtendedSelection)
         self.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
-
-        model = InventoryModel(controller)
-        proxy_model = FilterProxyModel()
-        proxy_model.setSourceModel(model)
-        proxy_model.setSortCaseSensitivity(QtCore.Qt.CaseInsensitive)
-
-        self.setModel(proxy_model)
-
-        version_delegate = VersionDelegate()
-        status_delegate = StatusDelegate(
-            STATUS_NAME_ROLE,
-            STATUS_SHORT_ROLE,
-            STATUS_COLOR_ROLE,
-            STATUS_ICON_ROLE,
-        )
-        for col, delegate in (
-            (model.version_col, version_delegate),
-            (model.status_col, status_delegate),
-        ):
-            self.setItemDelegateForColumn(col, delegate)
-
-        # set some nice default widths for the view
-        for col, width in model.width_by_column.items():
-            self.setColumnWidth(col, width)
-
-        sync_enabled = controller.is_sitesync_enabled()
-        self.setColumnHidden(model.active_site_col, not sync_enabled)
-        self.setColumnHidden(model.remote_site_col, not sync_enabled)
-
         self.customContextMenuRequested.connect(self._show_right_mouse_menu)
 
-        self._model = model
-        self._proxy_model = proxy_model
-        self._version_delegate = version_delegate
-        self._status_delegate = status_delegate
-
-        self._hierarchy_view = False
-        self._selected = None
-
         self._controller = controller
+        self._inventory_model = None
+        self._selected_row_ids = set()
+        self._selected_item_ids = set()
+        self._current_row_id = None
+        self._current_item_ids = set()
+        self._expanded_item_ids = set()
+        self._auto_hidden_keys = set()
+        self._visible_by_key = {}
 
-    def refresh(self):
-        with preserve_expanded_rows(
-            tree_view=self,
-            role=ITEM_UNIQUE_NAME_ROLE
+    def set_auto_hidden_columns(self, keys):
+        """Hide columns while keeping their visibility in the column state.
+
+        The columns show again when they are no longer auto hidden and
+            were set visible, e.g. through a view or the columns menu.
+
+        Args:
+            keys (set[str]): Keys of the columns to hide.
+
+        """
+        states = self.get_column_state()
+        self._auto_hidden_keys = set(keys)
+        self.set_column_state(states)
+
+    def get_column_state(self):
+        states = super().get_column_state()
+        for state in states:
+            if state.name in self._auto_hidden_keys:
+                state.visible = self._visible_by_key.get(
+                    state.name, state.visible
+                )
+        return states
+
+    def set_column_state(self, states):
+        new_states = []
+        for state in states:
+            if state.name in self._auto_hidden_keys:
+                self._visible_by_key[state.name] = state.visible
+                state = dataclasses.replace(state, visible=False)
+            new_states.append(state)
+        super().set_column_state(new_states)
+
+    def set_inventory_model(self, model, proxy_model):
+        """Show the inventory model through its filter proxy.
+
+        Args:
+            model (InventoryModel): Model with the rows.
+            proxy_model (QtCore.QSortFilterProxyModel): Filter proxy of
+                the model.
+
+        """
+        self._inventory_model = model
+        self.setModel(proxy_model)
+        model.modelAboutToBeReset.connect(self._on_model_about_to_reset)
+        model.rows_reset.connect(self._on_rows_reset)
+
+    def _on_model_about_to_reset(self):
+        self._save_expansion_state()
+        selected = self.selectionModel().selectedRows()
+        self._selected_row_ids = {
+            _row_data(index).get("id") for index in selected
+        }
+        self._selected_item_ids = self._get_item_ids_from_indexes(selected)
+        current = self.currentIndex()
+        current = current.sibling(current.row(), 0)
+        self._current_row_id = _row_data(current).get("id")
+        self._current_item_ids = self._get_item_ids_from_indexes(
+            [current] if current.isValid() else []
+        )
+        self._expanded_item_ids = self._get_item_ids_from_indexes([
+            index
+            for index in iter_model_rows(self.model())
+            if self.isExpanded(index)
+        ])
+
+    def _on_rows_reset(self):
+        """Restore selection, current row and expanded groups.
+
+        Rows are matched by id. Groups can get another id when the
+        containers change, e.g. a group by representation after a version
+        update, so the containers of rows that are gone are selected
+        through the rows that hold them now.
+        """
+        if not (
+            self._selected_item_ids
+            or self._current_item_ids
+            or self._expanded_item_ids
         ):
-            with preserve_selection(
-                tree_view=self,
-                role=ITEM_UNIQUE_NAME_ROLE,
-                # Keep current index so keyboard navigation and version
-                # shortcuts continue from the same item after refresh
-                current_index=True
+            return
+        rows = [
+            (index, _row_data(index), self._get_item_ids_from_indexes([index]))
+            for index in iter_model_rows(self.model())
+        ]
+
+        selected = []
+        missing_item_ids = set(self._selected_item_ids)
+        for index, row, item_ids in rows:
+            if row.get("id") in self._selected_row_ids:
+                selected.append(index)
+                missing_item_ids -= item_ids
+        # Parents come before their children, so a group that holds only
+        # missing containers is selected instead of its containers
+        for index, row, item_ids in rows:
+            if item_ids and item_ids <= missing_item_ids:
+                selected.append(index)
+                missing_item_ids -= item_ids
+
+        current = next(
+            (
+                index for index, row, item_ids in rows
+                if row.get("id") == self._current_row_id
+            ),
+            None
+        ) or next(
+            (
+                index for index, row, item_ids in rows
+                if item_ids and item_ids <= self._current_item_ids
+            ),
+            None
+        )
+
+        for index, row, item_ids in rows:
+            if (
+                not row.get("_is_container")
+                and item_ids & self._expanded_item_ids
             ):
-                kwargs = {}
-                # TODO do not touch view's inner attribute
-                if self._hierarchy_view:
-                    kwargs["selected"] = self._selected
-                self._model.refresh(**kwargs)
+                self.expand(index)
+        for index in selected:
+            if index.parent().isValid():
+                self.expand(index.parent())
+
+        selection_model = self.selectionModel()
+        if current is not None:
+            selection_model.setCurrentIndex(
+                current, QtCore.QItemSelectionModel.NoUpdate
+            )
+        rows_by_parent = collections.defaultdict(set)
+        for index in selected:
+            rows_by_parent[index.parent()].add(index.row())
+        model = self.model()
+        selection = QtCore.QItemSelection()
+        for parent, row_numbers in rows_by_parent.items():
+            for first, last in _iter_row_ranges(row_numbers):
+                selection.select(
+                    model.index(first, 0, parent),
+                    model.index(last, 0, parent),
+                )
+        selection_model.select(
+            selection,
+            QtCore.QItemSelectionModel.ClearAndSelect
+            | QtCore.QItemSelectionModel.Rows
+        )
 
     def event(self, event):
         # Make sure the version shortcuts are not taken by shortcuts of
@@ -178,7 +277,7 @@ class SceneInventoryView(QtWidgets.QTreeView):
 
     def _get_selected_item_ids(self):
         return [
-            index.data(ITEM_ID_ROLE)
+            _row_data(index)["_item_id"]
             for index in self._get_container_indexes(
                 self.selectionModel().selectedRows()
             )
@@ -296,19 +395,6 @@ class SceneInventoryView(QtWidgets.QTreeView):
         if update_item_ids:
             self._update_containers(update_item_ids, update_versions)
 
-    def set_hierarchy_view(self, enabled):
-        self._proxy_model.set_hierarchy_view(enabled)
-        self._model.set_hierarchy_view(enabled)
-
-    def set_text_filter(self, text_filter):
-        if hasattr(self._proxy_model, "setFilterRegularExpression"):
-            self._proxy_model.setFilterRegularExpression(text_filter)
-        else:
-            self._proxy_model.setFilterRegExp(text_filter)
-
-    def set_filter_outdated(self, enabled):
-        self._proxy_model.set_filter_outdated(enabled)
-
     def get_selected_indexes(self):
         """Get the selected rows"""
         indexes, _ = self._get_selected_indexes()
@@ -335,31 +421,13 @@ class SceneInventoryView(QtWidgets.QTreeView):
 
     def _get_item_ids_from_indexes(self, indexes):
         return {
-            index.data(ITEM_ID_ROLE)
+            _row_data(index)["_item_id"]
             for index in self._get_container_indexes(indexes)
         }
 
-    def _set_hierarchy_view(self, enabled):
-        if enabled == self._hierarchy_view:
-            return
-        self._hierarchy_view = enabled
-        self.hierarchy_view_changed.emit(enabled)
-
-    def _enter_hierarchy(self, item_ids):
-        self._selected = set(item_ids)
-        self._set_hierarchy_view(True)
-        self.data_changed.emit()
-        self.expandToDepth(1)
-        self.setStyleSheet("border-color: #fb9c15;")
-
-    def _leave_hierarchy(self):
-        self._set_hierarchy_view(False)
-        self.data_changed.emit()
-        self.setStyleSheet("")
-
     def _build_item_menu_for_selection(self, menu, indexes, active_index):
         item_ids = {
-            index.data(ITEM_ID_ROLE)
+            _row_data(index).get("_item_id")
             for index in indexes
         }
         item_ids.discard(None)
@@ -372,8 +440,8 @@ class SceneInventoryView(QtWidgets.QTreeView):
 
         active_repre_id = None
         if active_index is not None:
-            for index in self._get_container_indexes({active_index}):
-                item_id = index.data(ITEM_ID_ROLE)
+            for index in self._get_container_indexes([active_index]):
+                item_id = _row_data(index)["_item_id"]
                 container_item = container_items_by_id[item_id]
                 active_repre_id = container_item.representation_id
                 break
@@ -722,7 +790,7 @@ class SceneInventoryView(QtWidgets.QTreeView):
             indexes = []
 
         item_ids = {
-            index.data(ITEM_ID_ROLE)
+            _row_data(index).get("_item_id")
             for index in indexes
         }
         item_ids.discard(None)
@@ -756,33 +824,6 @@ class SceneInventoryView(QtWidgets.QTreeView):
                 submenu.addAction(action_item)
 
             menu.addMenu(submenu)
-
-        # go back to flat view
-        back_to_flat_action = None
-        if self._hierarchy_view:
-            back_to_flat_icon = qtawesome.icon("fa.list", color=DEFAULT_COLOR)
-            back_to_flat_action = QtWidgets.QAction(
-                back_to_flat_icon,
-                "Back to Full-View",
-                menu
-            )
-            back_to_flat_action.triggered.connect(self._leave_hierarchy)
-
-        # send items to hierarchy view
-        enter_hierarchy_icon = qtawesome.icon("fa.indent", color="#d8d8d8")
-        enter_hierarchy_action = QtWidgets.QAction(
-            enter_hierarchy_icon,
-            "Cherry-Pick (Hierarchy)",
-            menu
-        )
-        enter_hierarchy_action.triggered.connect(
-            lambda: self._enter_hierarchy(item_ids))
-
-        if indexes:
-            menu.addAction(enter_hierarchy_action)
-
-        if back_to_flat_action is not None:
-            menu.addAction(back_to_flat_action)
 
         return menu
 
@@ -866,21 +907,6 @@ class SceneInventoryView(QtWidgets.QTreeView):
 
         model = self.model()
         object_names = set(object_names)
-        if self._hierarchy_view:
-            item_ids = set()
-            for index in iter_model_rows(model):
-                if not index.data(IS_CONTAINER_ITEM_ROLE):
-                    continue
-                if index.data(OBJECT_NAME_ROLE) in object_names:
-                    item_id = index.data(ITEM_ID_ROLE)
-                    if item_id:
-                        item_ids.add(item_id)
-
-            if not self._selected.issuperset(item_ids):
-                # If any container not in current cherry-picked view, update
-                # view before selecting them.
-                self._selected.update(item_ids)
-                self.data_changed.emit()
 
         selection_model = self.selectionModel()
 
@@ -891,9 +917,10 @@ class SceneInventoryView(QtWidgets.QTreeView):
         }[options.get("mode", "select")]
 
         for index in iter_model_rows(model):
-            if not index.data(IS_CONTAINER_ITEM_ROLE):
+            row = _row_data(index)
+            if not row.get("_is_container"):
                 continue
-            name = index.data(OBJECT_NAME_ROLE)
+            name = row.get("_object_name")
             if name in object_names:
                 self.scrollTo(index)  # Ensure item is visible
                 flags = select_mode | QtCore.QItemSelectionModel.Rows
@@ -931,8 +958,9 @@ class SceneInventoryView(QtWidgets.QTreeView):
         items_ids = set()
         while indexes_queue:
             index = indexes_queue.popleft()
-            if index.data(IS_CONTAINER_ITEM_ROLE):
-                item_id = index.data(ITEM_ID_ROLE)
+            row = _row_data(index)
+            if row.get("_is_container"):
+                item_id = row["_item_id"]
                 if item_id in items_ids:
                     continue
                 items_ids.add(item_id)
@@ -962,21 +990,18 @@ class SceneInventoryView(QtWidgets.QTreeView):
             for row in range(model.rowCount(index)):
                 yield model.index(row, 0, parent=index)
 
-        subitems = set()
+        subitems = []
+        seen = set()
         for index in indexes:
-            if index.parent().isValid() and index not in subitems:
-                subitems.add(index)
-
-                if self._hierarchy_view:
-                    # Assume this is a group item
-                    for child in get_children(index):
-                        subitems.add(child)
+            if _row_data(index).get("_is_container"):
+                candidates = [index]
             else:
-                # is top level item
-                for child in get_children(index):
-                    subitems.add(child)
-
-        return list(subitems)
+                candidates = get_children(index)
+            for candidate in candidates:
+                if candidate not in seen:
+                    seen.add(candidate)
+                    subitems.append(candidate)
+        return subitems
 
     def _show_version_dialog(self, item_ids, active_repre_id):
         """Create a dialog with the available versions for the selected file
@@ -1153,23 +1178,23 @@ class SceneInventoryView(QtWidgets.QTreeView):
                 },
                 self
             )
+            dialog.setStyleSheet(style.load_stylesheet())
             dialog.switched.connect(self.data_changed.emit)
             dialog.show()
 
     def _show_remove_warning_dialog(self, item_ids):
         """Prompt a dialog to inform the user the action will remove items"""
         accept = QtWidgets.QMessageBox.Ok
-        buttons = accept | QtWidgets.QMessageBox.Cancel
-
-        state = QtWidgets.QMessageBox.question(
-            self,
-            "Are you sure?",
-            f"Are you sure you want to remove {len(item_ids)} item(s)",
-            buttons=buttons,
-            defaultButton=accept
+        dialog = QtWidgets.QMessageBox(self)
+        dialog.setIcon(QtWidgets.QMessageBox.Question)
+        dialog.setStyleSheet(style.load_stylesheet())
+        dialog.setWindowTitle("Are you sure?")
+        dialog.setText(
+            f"Are you sure you want to remove {len(item_ids)} item(s)"
         )
-
-        if state != accept:
+        dialog.setStandardButtons(accept | QtWidgets.QMessageBox.Cancel)
+        dialog.setDefaultButton(accept)
+        if dialog.exec_() != accept:
             return
 
         try:
@@ -1219,9 +1244,14 @@ class SceneInventoryView(QtWidgets.QTreeView):
         dialog.exec_()
 
     def update_all(self):
-        """Update all items that are currently 'outdated' in the view"""
-        # Get the source model through the proxy model
-        item_ids = self._model.get_outdated_item_ids()
+        """Update outdated containers in the scene to the latest version.
+
+        Containers hidden by the filters are updated too, hero versions
+        are kept.
+        """
+        item_ids = get_outdated_item_ids(
+            self._inventory_model.get_container_rows()
+        )
         if not item_ids:
             log.info("Nothing to update.")
             return

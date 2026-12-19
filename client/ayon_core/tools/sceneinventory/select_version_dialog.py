@@ -2,17 +2,16 @@ import uuid
 
 from qtpy import QtWidgets, QtCore, QtGui
 
+from ayon_core import style
 from ayon_core.lib.icon_definitions import MaterialSymbolsIcon
 from ayon_core.tools.utils import get_qt_icon
 from ayon_core.tools.utils.delegates import StatusDelegate
 
-from .model import (
-    ITEM_ID_ROLE,
-    STATUS_NAME_ROLE,
-    STATUS_SHORT_ROLE,
-    STATUS_COLOR_ROLE,
-    STATUS_ICON_ROLE,
-)
+ITEM_ID_ROLE = QtCore.Qt.UserRole + 1
+STATUS_NAME_ROLE = QtCore.Qt.UserRole + 2
+STATUS_COLOR_ROLE = QtCore.Qt.UserRole + 3
+STATUS_SHORT_ROLE = QtCore.Qt.UserRole + 4
+STATUS_ICON_ROLE = QtCore.Qt.UserRole + 5
 
 
 class VersionOption:
@@ -259,6 +258,7 @@ class SelectVersionDialog(QtWidgets.QDialog):
         cls, version_options, index=None, show_statuses=True, parent=None
     ):
         dialog = cls(parent)
+        dialog.setStyleSheet(style.load_stylesheet())
         dialog.set_versions(version_options)
         dialog.set_status_visible(show_statuses)
         if index is not None:

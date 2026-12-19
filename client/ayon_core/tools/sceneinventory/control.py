@@ -77,7 +77,7 @@ class SceneInventoryController:
         self._current_folder_id = None
         self._current_folder_set = False
 
-        self._containers_model.reset()
+        self._containers_model.reset(force)
         self._sitesync_model.reset()
         self._hierarchy_model.reset(force)
 
@@ -124,6 +124,19 @@ class SceneInventoryController:
         return self._projects_model.get_product_type_icons_mapping(
             project_name
         )
+
+    def get_project_anatomy_tags(self, project_name):
+        return self._projects_model.get_project_anatomy_tags(project_name)
+
+    def get_user_full_names(self, usernames):
+        return self._containers_model.get_user_full_names(usernames)
+
+    def get_attribute_definitions(self) -> dict[str, dict[str, dict]]:
+        """Product and version attribute definitions by entity type."""
+        return {
+            entity_type: ayon_api.get_attributes_for_type(entity_type)
+            for entity_type in ("product", "version")
+        }
 
     # Containers methods
     def get_containers(self):
