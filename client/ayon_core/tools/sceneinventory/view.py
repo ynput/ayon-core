@@ -5,7 +5,7 @@ import dataclasses
 from functools import partial
 
 from qtpy import QtWidgets, QtCore, QtGui
-import qtawesome
+from qtmaterialsymbols import get_icon
 
 from ayon_core import style
 from ayon_core.pipeline import (
@@ -487,7 +487,7 @@ class SceneInventoryView(AYTableView):
                 filtered_items.append(container_item)
 
         # remove
-        remove_icon = qtawesome.icon("fa.remove", color=DEFAULT_COLOR)
+        remove_icon = get_icon("delete", color=DEFAULT_COLOR)
         remove_action = QtWidgets.QAction(remove_icon, "Remove items", menu)
         remove_action.triggered.connect(
             lambda: self._show_remove_warning_dialog(item_ids))
@@ -545,9 +545,8 @@ class SceneInventoryView(AYTableView):
 
         switch_to_versioned = None
         if has_loaded_hero_versions:
-            update_icon = qtawesome.icon(
-                "fa.asterisk",
-                color=DEFAULT_COLOR
+            update_icon = get_icon(
+                "format_list_numbered", color=DEFAULT_COLOR
             )
             switch_to_versioned = QtWidgets.QAction(
                 update_icon,
@@ -580,9 +579,8 @@ class SceneInventoryView(AYTableView):
                 )
 
         if approved_version_by_item_id:
-            update_icon = qtawesome.icon(
-                "fa.angle-double-up",
-                color="#00f0b4"
+            update_icon = get_icon(
+                "keyboard_double_arrow_up", color="#00f0b4"
             )
             update_to_last_approved_action = QtWidgets.QAction(
                 update_icon,
@@ -597,9 +595,8 @@ class SceneInventoryView(AYTableView):
 
         update_to_latest_action = None
         if has_outdated or has_loaded_hero_versions:
-            update_icon = qtawesome.icon(
-                "fa.angle-double-up",
-                color=DEFAULT_COLOR
+            update_icon = get_icon(
+                "keyboard_double_arrow_up", color=DEFAULT_COLOR
             )
             update_to_latest_action = QtWidgets.QAction(
                 update_icon,
@@ -617,11 +614,7 @@ class SceneInventoryView(AYTableView):
 
         change_to_hero = None
         if has_available_hero_version:
-            # TODO change icon
-            change_icon = qtawesome.icon(
-                "fa.asterisk",
-                color="#00b359"
-            )
+            change_icon = get_icon("star", color="#00b359")
             change_to_hero = QtWidgets.QAction(
                 change_icon,
                 "Change to hero",
@@ -636,9 +629,7 @@ class SceneInventoryView(AYTableView):
         # set version
         set_version_action = None
         if active_repre_id is not None:
-            set_version_icon = qtawesome.icon(
-                "fa.hashtag", color=DEFAULT_COLOR
-            )
+            set_version_icon = get_icon("tag", color=DEFAULT_COLOR)
             set_version_action = QtWidgets.QAction(
                 set_version_icon,
                 "Set version",
@@ -650,7 +641,7 @@ class SceneInventoryView(AYTableView):
 
         # version up / down
         version_up_action = QtWidgets.QAction(
-            qtawesome.icon("fa.angle-up", color=DEFAULT_COLOR),
+            get_icon("keyboard_arrow_up", color=DEFAULT_COLOR),
             "Version up",
             menu
         )
@@ -661,7 +652,7 @@ class SceneInventoryView(AYTableView):
             version_up_action, VERSION_UP_SHORTCUT
         )
         version_down_action = QtWidgets.QAction(
-            qtawesome.icon("fa.angle-down", color=DEFAULT_COLOR),
+            get_icon("keyboard_arrow_down", color=DEFAULT_COLOR),
             "Version down",
             menu
         )
@@ -673,7 +664,7 @@ class SceneInventoryView(AYTableView):
         )
 
         # switch folder
-        switch_folder_icon = qtawesome.icon("fa.sitemap", color=DEFAULT_COLOR)
+        switch_folder_icon = get_icon("account_tree", color=DEFAULT_COLOR)
         switch_folder_action = QtWidgets.QAction(
             switch_folder_icon,
             "Switch Folder",
@@ -727,7 +718,7 @@ class SceneInventoryView(AYTableView):
 
         menu.addSeparator()
 
-        download_icon = qtawesome.icon("fa.download", color=DEFAULT_COLOR)
+        download_icon = get_icon("download", color=DEFAULT_COLOR)
         download_active_action = QtWidgets.QAction(
             download_icon,
             "Download",
@@ -739,7 +730,7 @@ class SceneInventoryView(AYTableView):
             )
         )
 
-        upload_icon = qtawesome.icon("fa.upload", color=DEFAULT_COLOR)
+        upload_icon = get_icon("upload", color=DEFAULT_COLOR)
         upload_remote_action = QtWidgets.QAction(
             upload_icon,
             "Upload",
@@ -779,11 +770,19 @@ class SceneInventoryView(AYTableView):
 
         # These two actions should be able to work without selection
         # expand all items
-        expand_all_action = QtWidgets.QAction(menu, text="Expand all items")
+        expand_all_action = QtWidgets.QAction(
+            get_icon("unfold_more", color=DEFAULT_COLOR),
+            "Expand all items",
+            menu,
+        )
         expand_all_action.triggered.connect(self.expandAll)
 
         # collapse all items
-        collapse_action = QtWidgets.QAction(menu, text="Collapse all items")
+        collapse_action = QtWidgets.QAction(
+            get_icon("unfold_less", color=DEFAULT_COLOR),
+            "Collapse all items",
+            menu,
+        )
         collapse_action.triggered.connect(self.collapseAll)
 
         if not indexes:
