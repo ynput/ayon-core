@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 
 from qtpy import QtWidgets, QtCore, QtGui
 
@@ -18,9 +18,11 @@ from ayon_core.tools.utils import (
     get_qt_icon,
     FoldersFiltersWidget,
     ConnectionOverlay,
+    WindowStateKeeper,
 )
 from ayon_core.tools.attribute_defs import AttributeDefinitionsDialog
 from ayon_core.tools.utils.lib import center_window
+from ayon_core.tools.utils.view_preferences import request_user_preference
 from ayon_core.tools.common_models import StatusItem
 from ayon_core.tools.loader.abstract import ProductTypeItem
 from ayon_core.tools.loader.control import LoaderController
@@ -259,6 +261,16 @@ class LoaderWindow(QtWidgets.QWidget):
 
         connection_overlay = ConnectionOverlay(controller, self)
 
+        window_state = WindowStateKeeper(
+            self,
+            controller,
+            {
+                "main": main_splitter,
+                "context": context_splitter,
+                "right_panel": right_panel_splitter,
+            },
+        )
+
         show_timer = QtCore.QTimer()
         show_timer.setInterval(1)
 
@@ -273,6 +285,7 @@ class LoaderWindow(QtWidgets.QWidget):
         filters_widget.my_tasks_changed.connect(
             self._on_my_tasks_checkbox_state_changed
         )
+        filters_widget.my_tasks_clicked.connect(self._on_my_tasks_clicked)
         search_bar.filter_changed.connect(self._on_filter_change)
         product_group_checkbox.stateChanged.connect(
             self._on_product_group_change
@@ -327,6 +340,7 @@ class LoaderWindow(QtWidgets.QWidget):
         )
 
         self._connection_overlay = connection_overlay
+        self._window_state = window_state
         # Refresh was postponed because server was not available
         self._refresh_on_connection = False
         self._overlay_object = overlay_object
@@ -356,6 +370,7 @@ class LoaderWindow(QtWidgets.QWidget):
         self._controller = controller
         self._refresh_handler = RefreshHandler()
         self._first_show = True
+        self._my_tasks_clicked = False
         self._reset_on_show = True
         self._show_counter = 0
         self._show_timer = show_timer
@@ -429,7 +444,11 @@ class LoaderWindow(QtWidgets.QWidget):
             [thumbnail_height, info_height, info_height]
         )
         self.setStyleSheet(load_stylesheet())
-        center_window(self)
+        if not self._window_state.restore():
+            center_window(self)
+        request_user_preference(
+            self._controller, "my_tasks", self._on_my_tasks_preference
+        )
 
     def _on_show_timer(self):
         if self._show_counter < 2:
@@ -500,6 +519,15 @@ class LoaderWindow(QtWidgets.QWidget):
             task_ids = entity_ids["task_ids"]
         self._folders_widget.set_folder_ids_filter(folder_ids)
         self._tasks_widget.set_task_ids_filter(task_ids)
+
+    def _on_my_tasks_clicked(self, checked: bool) -> None:
+        self._my_tasks_clicked = True
+        self._controller.set_user_preference("my_tasks", checked)
+
+    def _on_my_tasks_preference(self, checked: Any) -> None:
+        # A click before the preference was received wins
+        if isinstance(checked, bool) and not self._my_tasks_clicked:
+            self._filters_widget.set_my_tasks_checked(checked)
 
     def _on_product_group_change(self):
         self._products_widget.set_enable_grouping(

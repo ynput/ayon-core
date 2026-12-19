@@ -159,6 +159,15 @@ class EntityThumbnailsLoader(QtCore.QObject):
     def get_thumbnail_size(self) -> QtCore.QSize:
         return self._thumbnail_size
 
+    def set_thumbnail_size(self, size: QtCore.QSize) -> None:
+        """Change size of thumbnails, loaded thumbnails are loaded again."""
+        if size == self._thumbnail_size:
+            return
+        self._thumbnail_size = QtCore.QSize(size)
+        self._path_by_entity_id = {}
+        self._pixmap_by_path = {}
+        self.set_outdated()
+
     def set_project_name(self, project_name: Optional[str]) -> None:
         """Change project, forget everything about the previous one."""
         if project_name == self._project_name:
@@ -404,6 +413,7 @@ class EntityThumbnailsPainter(QtCore.QObject):
 
         self._view = view
         self._loader = loader
+        self._default_thumbnail_height = thumbnail_height
         self._entity_id_role = entity_id_role
         self._enabled = loader.is_available()
         self._request_timer = request_timer
@@ -415,8 +425,24 @@ class EntityThumbnailsPainter(QtCore.QObject):
         # Where fading thumbnails were painted, to repaint only them
         self._fade_rect_by_id: dict[str, QtCore.QRect] = {}
 
+    def is_available(self) -> bool:
+        """Controller is able to provide thumbnails."""
+        return self._loader.is_available()
+
     def is_enabled(self) -> bool:
         return self._enabled
+
+    def set_row_height(self, height: Optional[int]) -> None:
+        """Fit thumbnails to rows of this height, 'None' for the default."""
+        thumbnail_height = self._default_thumbnail_height
+        if height is not None:
+            # Space above and below the thumbnail
+            thumbnail_height = height - 4
+        self._loader.set_thumbnail_size(QtCore.QSize(
+            round(thumbnail_height * self.aspect_ratio), thumbnail_height
+        ))
+        self._requested = {}
+        self._view.viewport().update()
 
     def set_enabled(self, enabled: bool) -> None:
         """Show or hide thumbnails.

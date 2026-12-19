@@ -283,6 +283,100 @@ class AbstractLauncherFrontEnd(AbstractLauncherCommon):
     def set_grouped_host_names(self, host_names: list[str | None]):
         """Set list of host names that will group workfiles."""
 
+    @abstractmethod
+    def get_user_preference(self, key: str) -> Any:
+        """Preference of the user for the tool, e.g. how a list looks.
+
+        Stored on the server, so it follows the user to other machines.
+        Received on first call, which blocks.
+
+        Args:
+            key (str): Key of the preference, e.g. 'folders'.
+
+        Returns:
+            Any: Stored value, 'None' if the user did not store it.
+
+        """
+        pass
+
+    @abstractmethod
+    def set_user_preference(self, key: str, value: Any) -> None:
+        """Store preference of the user, without waiting for the server.
+
+        Args:
+            key (str): Key of the preference, e.g. 'folders'.
+            value (Any): JSON serializable value.
+
+        """
+        pass
+
+    @abstractmethod
+    def get_window_state(self) -> dict[str, Any]:
+        """Geometry of the window and its splitters, on this machine."""
+        pass
+
+    @abstractmethod
+    def set_window_state(self, state: dict[str, Any]) -> None:
+        """Store geometry of the window and its splitters on this machine.
+
+        Args:
+            state (dict[str, Any]): State of the window.
+
+        """
+        pass
+
+    @abstractmethod
+    def restore_last_context(self) -> bool:
+        """Select the context the user was at when Launcher ran last time.
+
+        The last selected project, folder and task are stored on this
+        machine on every change. The project is selected right away,
+        folder and task once they are loaded, see
+        'get_expected_selection_data'. Projects should be loaded.
+
+        Returns:
+            bool: Whether the context is being selected, 'False' if none
+                is stored or its project is not available.
+
+        """
+        pass
+
+    @abstractmethod
+    def get_expected_selection_data(self) -> dict[str, Any]:
+        """Folder and task the UI should select, once loaded.
+
+        Changes are triggered with 'expected_selection_changed' event.
+
+        Returns:
+            dict[str, Any]: Expected selection data, see
+                'HierarchyExpectedSelection'.
+
+        """
+        pass
+
+    @abstractmethod
+    def expected_folder_selected(self, folder_id: Optional[str]) -> None:
+        """UI selected the expected folder.
+
+        Args:
+            folder_id (Optional[str]): Id of the selected folder.
+
+        """
+        pass
+
+    @abstractmethod
+    def expected_task_selected(
+        self, folder_id: Optional[str], task_name: Optional[str]
+    ) -> None:
+        """UI selected the expected task.
+
+        Args:
+            folder_id (Optional[str]): Id of folder of the task.
+            task_name (Optional[str]): Name of the selected task.
+
+        """
+        pass
+
     # Entity items for UI
     @abstractmethod
     def get_project_items(

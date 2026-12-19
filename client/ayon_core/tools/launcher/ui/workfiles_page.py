@@ -705,6 +705,13 @@ class WorkfilesPage(AYContainer):
         workfiles_proxy.setSourceModel(workfiles_model)
 
         workfiles_view.setModel(workfiles_proxy)
+        view_header = workfiles_view.header()
+        # Columns are fitted to the view when it is shown, unless their
+        #   widths were set before, e.g. restored with the window
+        initial_column_widths = [
+            view_header.sectionSize(column)
+            for column in range(view_header.count())
+        ]
 
         avatar_cache = UserAvatarCache(workfiles_view)
         avatar_cache.avatar_updated.connect(self._on_avatar_updated)
@@ -771,7 +778,12 @@ class WorkfilesPage(AYContainer):
         self._empty_label = empty_label
         self._resize_timer = resize_timer
         self._resize_counter = 0
+        self._initial_column_widths = initial_column_widths
         self._indentation = indentation
+
+    def get_header(self) -> QtWidgets.QHeaderView:
+        """Header of workfiles view, with widths of its columns."""
+        return self._workfiles_view.header()
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
@@ -828,6 +840,14 @@ class WorkfilesPage(AYContainer):
         view_header.setSectionResizeMode(
             2, QtWidgets.QHeaderView.ResizeMode.Interactive
         )
+
+        # Last column stretches to the width of the view
+        widths = [
+            view_header.sectionSize(column)
+            for column in range(view_header.count())
+        ]
+        if widths[:-1] != self._initial_column_widths[:-1]:
+            return
 
         # Resize workfiles column
         # - modified column shows avatar of the user next to the date

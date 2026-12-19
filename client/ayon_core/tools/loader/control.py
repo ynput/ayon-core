@@ -9,6 +9,7 @@ import ayon_api
 from ayon_core.pipeline import get_current_host_name
 from ayon_core.lib import (
     Logger,
+    LocalPreferences,
     NestedCacheItem,
     CacheItem,
     filter_profiles,
@@ -25,6 +26,7 @@ from ayon_core.tools.common_models import (
     ProductTypeIconMapping,
     UsersModel,
     WSEventsModel,
+    PreferencesModel,
 )
 
 from .abstract import (
@@ -143,6 +145,8 @@ class LoaderController(BackendLoaderController, FrontendLoaderController):
         self._users_model = UsersModel(self)
         self._settings_model = SettingsModel()
         self._ws_events_model = WSEventsModel(self)
+        self._local_preferences = LocalPreferences("io.ynput.core.loader")
+        self._preferences_model = PreferencesModel("io.ynput.core.loader")
 
     @property
     def log(self):
@@ -330,6 +334,18 @@ class LoaderController(BackendLoaderController, FrontendLoaderController):
         return self._thumbnails_model.get_thumbnail_paths(
             project_name, entity_type, entity_ids, use_server_fallback
         )
+
+    def get_user_preference(self, key: str) -> Any:
+        return self._preferences_model.get_item(key)
+
+    def set_user_preference(self, key: str, value: Any) -> None:
+        self._preferences_model.set_item(key, value)
+
+    def get_window_state(self) -> dict[str, Any]:
+        return self._local_preferences.get_item("window_state", default={})
+
+    def set_window_state(self, state: dict[str, Any]) -> None:
+        self._local_preferences.set_item("window_state", state)
 
     def change_products_group(self, project_name, product_ids, group_name):
         self._products_model.change_products_group(

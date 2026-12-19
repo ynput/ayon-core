@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import json
 import typing
-from typing import Optional, Iterable
+from concurrent.futures import ThreadPoolExecutor
+from typing import Optional, Iterable, Any
 
 from ayon_core.lib import Logger, LocalPreferences
 from ayon_core.lib.events import QueuedEventSystem
@@ -11,10 +12,12 @@ from ayon_core.tools.common_models import (
     SettingsModel,
     ProjectsModel,
     HierarchyModel,
+    HierarchyExpectedSelection,
     UsersModel,
     WSEventsModel,
     ThumbnailsModel,
     UserItem,
+    PreferencesModel,
     PublishedVersionItem,
     PublishedVersionsModel,
     ProductTypeIconMapping,
@@ -48,6 +51,22 @@ class BaseLauncherController(
         # Name of the registry the launcher used before, so its file
         #   'tools/launcher.json' is imported on first use.
         self._launcher_preferences = LocalPreferences("launcher")
+        self._preferences_model = PreferencesModel("io.ynput.core.launcher")
+        # Context is stored on every change, so a crash doesn't lose it.
+        #   A single worker writes them in order, the UI does not wait.
+        #   Nothing is selected on start, which doesn't replace the stored.
+        self._last_context = {
+            "project_name": None,
+            "folder_id": None,
+            "task_name": None,
+        }
+        self._last_context_executor = ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="LauncherLastContext"
+        )
+        # Project is selected by the controller, folder and task by the UI
+        self._expected_selection = HierarchyExpectedSelection(
+            self, handle_project=False
+        )
 
         self._addons_manager = None
 
@@ -140,6 +159,49 @@ class BaseLauncherController(
         value = json.dumps(host_names)
         self._launcher_preferences.set_item("grouped_hosts", value)
 
+    def get_user_preference(self, key: str) -> Any:
+        return self._preferences_model.get_item(key)
+
+    def set_user_preference(self, key: str, value: Any) -> None:
+        self._preferences_model.set_item(key, value)
+
+    def get_window_state(self) -> dict[str, Any]:
+        return self._launcher_preferences.get_item("window_state", default={})
+
+    def set_window_state(self, state: dict[str, Any]) -> None:
+        self._launcher_preferences.set_item("window_state", state)
+
+    def restore_last_context(self) -> bool:
+        context = self._launcher_preferences.get_item(
+            "last_context", default=None
+        )
+        if not isinstance(context, dict):
+            return False
+        project_name = context.get("project_name")
+        project_items = self._projects_model.get_project_items(None) or []
+        if not any(
+            item.name == project_name and item.active
+            for item in project_items
+        ):
+            return False
+
+        self.set_selected_project(project_name)
+        self._expected_selection.set_expected_selection(
+            project_name, context.get("folder_id"), context.get("task_name")
+        )
+        return True
+
+    def get_expected_selection_data(self) -> dict[str, Any]:
+        return self._expected_selection.get_expected_selection_data()
+
+    def expected_folder_selected(self, folder_id: Optional[str]) -> None:
+        self._expected_selection.expected_folder_selected(folder_id)
+
+    def expected_task_selected(
+        self, folder_id: Optional[str], task_name: Optional[str]
+    ) -> None:
+        self._expected_selection.expected_task_selected(folder_id, task_name)
+
     # Entity items for UI
     def get_project_items(self, sender=None):
         return self._projects_model.get_project_items(sender)
@@ -209,12 +271,14 @@ class BaseLauncherController(
 
     def set_selected_project(self, project_name):
         self._selection_model.set_selected_project(project_name)
+        self._store_last_context()
 
     def get_selected_folder_id(self):
         return self._selection_model.get_selected_folder_id()
 
     def set_selected_folder(self, folder_id):
         self._selection_model.set_selected_folder(folder_id)
+        self._store_last_context()
 
     def get_selected_task_id(self):
         return self._selection_model.get_selected_task_id()
@@ -224,6 +288,7 @@ class BaseLauncherController(
 
     def set_selected_task(self, task_id, task_name):
         self._selection_model.set_selected_task(task_id, task_name)
+        self._store_last_context()
 
     def set_selected_workfile(self, workfile_id):
         self._selection_model.set_selected_workfile(workfile_id)
@@ -338,6 +403,19 @@ class BaseLauncherController(
             assignees.append(username)
         return self._hierarchy_model.get_entity_ids_for_assignees(
             project_name, assignees
+        )
+
+    def _store_last_context(self) -> None:
+        context = {
+            "project_name": self.get_selected_project_name(),
+            "folder_id": self.get_selected_folder_id(),
+            "task_name": self.get_selected_task_name(),
+        }
+        if context == self._last_context:
+            return
+        self._last_context = context
+        self._last_context_executor.submit(
+            self._launcher_preferences.set_item, "last_context", context
         )
 
     def _emit_event(self, topic, data=None):

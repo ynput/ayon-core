@@ -7,7 +7,7 @@ from typing import Any, Callable
 import ayon_api
 
 from ayon_core.host import IWorkfileHost
-from ayon_core.lib import Logger, get_ayon_username
+from ayon_core.lib import Logger, LocalPreferences, get_ayon_username
 from ayon_core.lib.events import QueuedEventSystem
 from ayon_core.pipeline import Anatomy, registered_host
 from ayon_core.pipeline.context_tools import get_global_context
@@ -19,6 +19,7 @@ from ayon_core.tools.common_models import (
     UsersModel,
     WSEventsModel,
     ThumbnailsModel,
+    PreferencesModel,
     PublishedVersionsModel,
 )
 
@@ -194,6 +195,10 @@ class BaseWorkfileController(
         self._workfiles_model = self._create_workfiles_model()
         self._actions_model = self._create_actions_model()
         self._ws_events_model = WSEventsModel(self)
+        self._local_preferences = LocalPreferences(
+            "io.ynput.core.workfiles"
+        )
+        self._preferences_model = PreferencesModel("io.ynput.core.workfiles")
 
     @property
     def log(self) -> logging.Logger:
@@ -509,6 +514,18 @@ class BaseWorkfileController(
         return self._thumbnails_model.get_thumbnail_paths(
             project_name, entity_type, entity_ids, use_server_fallback
         )
+
+    def get_user_preference(self, key: str) -> Any:
+        return self._preferences_model.get_item(key)
+
+    def set_user_preference(self, key: str, value: Any) -> None:
+        self._preferences_model.set_item(key, value)
+
+    def get_window_state(self) -> dict[str, Any]:
+        return self._local_preferences.get_item("window_state", default={})
+
+    def set_window_state(self, state: dict[str, Any]) -> None:
+        self._local_preferences.set_item("window_state", state)
 
     def get_workarea_dir_by_context(
         self, folder_id: str, task_id: str
