@@ -134,6 +134,10 @@ class PublishXmlValidationError(PublishValidationError):
 
 
 class AYONPyblishPluginMixin:
+    label: str | None
+    section_label: str | None = None
+    """Label of section in UI where plugin will be grouped."""
+
     # TODO
     # executable_in_thread = False
     #
@@ -187,6 +191,17 @@ class AYONPyblishPluginMixin:
 
         """
         pass
+
+    @classmethod
+    def get_section_label(cls):
+        """Get section label for plugin.
+
+        Returns:
+            str: Section label, plugin label or class name if neither
+                is defined.
+
+        """
+        return cls.section_label or cls.label or cls.__name__
 
     @classmethod
     def get_attribute_defs(cls):
@@ -346,6 +361,7 @@ class OptionalPyblishPluginMixin(AYONPyblishPluginMixin):
                 default=active,
                 label=label,
                 tooltip=cls.optional_tooltip,
+                section=cls.section_label or "Optional plug-ins",
             )
         ]
 
