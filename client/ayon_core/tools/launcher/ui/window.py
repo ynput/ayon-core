@@ -319,7 +319,8 @@ class LauncherWindow(AYContainer):
         self._controller.set_user_preference("restore_last_context", checked)
 
     def _on_restore_preference(self, value) -> None:
-        self._restore_preference = value is True
+        # On unless the user turned it off
+        self._restore_preference = value is not False
         self._restore_pending = self._restore_preference
         self._restore_last_context()
 
