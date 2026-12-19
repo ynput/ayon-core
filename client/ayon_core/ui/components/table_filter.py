@@ -840,7 +840,7 @@ class _FilterDropdown(AYDropdownPopup):
         self._attr_search.blockSignals(True)
         self._attr_search.clear()
         self._attr_search.blockSignals(False)
-        self._attr_back_btn.setVisible(self._selected_entity is not None)
+        self._attr_back_btn.setVisible(False)
         self._populate_attribute_page(self._selected_entity)
         self._attr_search.setFocus()
 
