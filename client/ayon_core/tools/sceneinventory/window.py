@@ -27,6 +27,7 @@ from ayon_core.tools.browser.ui.browser_group_by import get_attribute_icon
 from ayon_core.ui.components import AYMenu
 from ayon_core.ui.components.buttons import AYButton, AYButtonMenu
 from ayon_core.ui.components.container import AYContainer
+from ayon_core.ui.components.empty_placeholder import AYEmptyPlaceholder
 from ayon_core.ui.components.page_button import AYPageButton
 from ayon_core.ui.components.slider import AYSlider
 from ayon_core.ui.components.task_queue import AsyncTask, get_task_queue
@@ -305,8 +306,21 @@ class SceneInventoryWindow(AYContainer):
             layout_margin=0,
             layout_spacing=4,
         )
+        empty_placeholder = AYEmptyPlaceholder(parent=self)
+        empty_placeholder.setAttribute(
+            QtCore.Qt.WA_TransparentForMouseEvents
+        )
+        empty_placeholder.setFocusPolicy(QtCore.Qt.NoFocus)
+        empty_placeholder.setVisible(False)
+
+        views_widget = QtWidgets.QWidget(self)
+        views_layout = QtWidgets.QGridLayout(views_widget)
+        views_layout.setContentsMargins(0, 0, 0, 0)
+        views_layout.addWidget(view, 0, 0)
+        views_layout.addWidget(empty_placeholder, 0, 0)
+
         self.add_widget(toolbar, stretch=0)
-        self.add_widget(view, stretch=1)
+        self.add_widget(views_widget, stretch=1)
 
         connection_overlay = ConnectionOverlay(controller, self)
 
@@ -336,6 +350,14 @@ class SceneInventoryWindow(AYContainer):
             self._on_custom_column_state_changed
         )
         filter_bar.filters_changed.connect(self._on_filters_changed)
+        filter_model = filter_bar.filter_model
+        for signal in (
+            filter_model.modelReset,
+            filter_model.layoutChanged,
+            filter_model.rowsInserted,
+            filter_model.rowsRemoved,
+        ):
+            signal.connect(self._update_empty_state)
         outdated_btn.toggled.connect(self._on_outdated_toggled)
         update_all_btn.clicked.connect(self._on_update_all)
         refresh_btn.clicked.connect(self._on_refresh_clicked)
@@ -356,6 +378,7 @@ class SceneInventoryWindow(AYContainer):
         self._add_column_btn = add_column_btn
         self._outdated_btn = outdated_btn
         self._update_all_btn = update_all_btn
+        self._empty_placeholder = empty_placeholder
         self._group_by_menu = group_by_menu
         self._customize_btn = customize_btn
         self._view_bindings = view_bindings
@@ -367,6 +390,7 @@ class SceneInventoryWindow(AYContainer):
         # Refresh was postponed because server was not available
         self._refresh_on_connection = False
         self._first_show = True
+        self._refreshed = False
 
         self._apply_default_view()
 
@@ -432,6 +456,7 @@ class SceneInventoryWindow(AYContainer):
     def refresh(self, force=False):
         self._controller.reset(force)
         self._container_rows = get_container_rows(self._controller)
+        self._refreshed = True
         self._update_all_btn.setEnabled(
             bool(get_outdated_item_ids(self._container_rows))
         )
@@ -496,6 +521,26 @@ class SceneInventoryWindow(AYContainer):
                 FilterCriterion(OUTDATED_FILTER_KEY, "Outdated", ["Yes"])
             )
         self._filter_bar.set_active_criteria(criteria)
+
+    def _update_empty_state(self, *_args) -> None:
+        show_empty = (
+            self._refreshed
+            and not self._filter_bar.filter_model.rowCount()
+        )
+        self._empty_placeholder.setVisible(show_empty)
+        if not show_empty:
+            return
+        if not self._container_rows:
+            text = "No products are loaded in this scene"
+        elif self._outdated_btn.isChecked() and all(
+            criterion.key == OUTDATED_FILTER_KEY
+            for criterion in self._filter_bar.get_criteria()
+        ):
+            text = "All loaded products are up to date"
+        else:
+            text = "No loaded products match the active filters"
+        self._empty_placeholder.set_text(text)
+        self._empty_placeholder.raise_()
 
     # --- Columns ---
     def _on_header_context_menu(self, position: QtCore.QPoint) -> None:
