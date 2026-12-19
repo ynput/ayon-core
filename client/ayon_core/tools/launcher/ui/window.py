@@ -204,6 +204,7 @@ class LauncherWindow(AYContainer):
         # User preference to open the last context after a restart
         self._restore_preference: bool | None = None
         self._restore_pending = False
+        self._skip_page_slide = False
         self._overlay_object = overlay_object
         self._connection_overlay = connection_overlay
         # Refresh was postponed because server was not available
@@ -332,8 +333,12 @@ class LauncherWindow(AYContainer):
         ):
             return
         self._restore_pending = False
-        if self._is_on_projects_page:
-            self._controller.restore_last_context()
+        if not self._is_on_projects_page:
+            return
+        # Straight into the restored project, without the slide
+        self._skip_page_slide = True
+        if not self._controller.restore_last_context():
+            self._skip_page_slide = False
 
     def _on_project_filter_change(self, text):
         self._projects_widget.set_name_filter(text)
@@ -441,6 +446,11 @@ class LauncherWindow(AYContainer):
         self._is_on_projects_page = False
         self._hierarchy_page.set_page_visible(True, project_name)
 
+        if self._skip_page_slide:
+            self._skip_page_slide = False
+            self._projects_page.setVisible(False)
+            self._hierarchy_page.setVisible(True)
+            return
         self._start_page_slide_animation()
 
     def _start_page_slide_animation(self):
