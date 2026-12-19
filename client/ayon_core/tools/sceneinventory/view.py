@@ -426,13 +426,20 @@ class SceneInventoryView(AYTableView):
         }
 
     def _build_item_menu_for_selection(self, menu, indexes, active_index):
+        """Add the actions for the selected containers to the menu.
+
+        Returns:
+            Optional[QtWidgets.QAction]: Menu entry to put the inventory
+                actions above.
+
+        """
         item_ids = {
             _row_data(index).get("_item_id")
             for index in indexes
         }
         item_ids.discard(None)
         if not item_ids:
-            return
+            return None
 
         container_items_by_id = self._controller.get_container_items_by_id(
             item_ids
@@ -495,7 +502,7 @@ class SceneInventoryView(AYTableView):
         if not filtered_items:
             # Keep remove action for invalid items
             menu.addAction(remove_action)
-            return
+            return remove_action
 
         version_items_by_project = {
             project_name: self._controller.get_version_items(
@@ -692,11 +699,12 @@ class SceneInventoryView(AYTableView):
         menu.addAction(version_down_action)
         menu.addAction(switch_folder_action)
 
-        menu.addSeparator()
+        separator = menu.addSeparator()
 
         menu.addAction(remove_action)
 
         self._handle_sitesync(menu, repre_ids_by_project_name)
+        return separator
 
     def _handle_sitesync(self, menu, repre_ids_by_project_name):
         """Adds actions for download/upload when SyncServer is enabled
@@ -795,7 +803,9 @@ class SceneInventoryView(AYTableView):
         item_ids.discard(None)
 
         # add the actions
-        self._build_item_menu_for_selection(menu, indexes, active_index)
+        actions_before = self._build_item_menu_for_selection(
+            menu, indexes, active_index
+        )
 
         menu.addAction(expand_all_action)
         menu.addAction(collapse_action)
@@ -822,7 +832,10 @@ class SceneInventoryView(AYTableView):
 
                 submenu.addAction(action_item)
 
-            menu.addMenu(submenu)
+            if actions_before is None:
+                menu.addMenu(submenu)
+            else:
+                menu.insertMenu(actions_before, submenu)
 
         return menu
 
