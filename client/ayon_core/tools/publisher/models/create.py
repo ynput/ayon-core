@@ -1077,6 +1077,7 @@ class CreateModel:
                     attr_defs_by_plugin_name[plugin_name],
                     all_plugin_values[plugin_name],
                     instance_ids,
+                    plugin.get_section_label(),
                 )
             )
         return output
