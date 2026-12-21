@@ -272,7 +272,7 @@ QComboBox QAbstractItemView::item:selected:hover {
 QComboBox::drop-down {
     subcontrol-origin: padding;
     subcontrol-position: center right;
-    width: 26px;
+    width: 15px;
     border-style: none;
     border-left-style: solid;
     border-left-color: {color:border};
@@ -692,23 +692,12 @@ HintedLineEditInput:disabled {
     background: {color:bg-inputs-disabled};
 }
 HintedLineEditButton {
-    border: 1px solid {color:border};
-    border-left: none;
+    border: none;
     border-radius: 0.2em;
     border-bottom-left-radius: 0px;
     border-top-left-radius: 0px;
     padding: 0px;
     qproperty-iconSize: 11px 11px;
-    min-width: 26px;
-    max-width: 26px;
-    background: {color:bg-inputs};
-    qproperty-icon: url(:/openpype/images/combobox_arrow.png);
-}
-HintedLineEditButton:hover {
-    border-color: {color:border-hover};
-}
-HintedLineEditButton[inputFocus="1"] {
-    border-color: {color:border-focus};
 }
 
 #InfoText {
@@ -728,13 +717,11 @@ HintedLineEditButton[inputFocus="1"] {
     padding: 1px 1px 1px 0.2em;
 }
 #PublisherPanel QAbstractSpinBox, #PublisherPanel QLineEdit, #PublisherPanel QPlainTextEdit, #PublisherPanel QTextEdit,
-#PublisherPanel QComboBox, #PublisherPanel #FolderPathInputWidget, #PublisherPanel FilesView,
-#PublisherPanel HintedLineEditButton {
+#PublisherPanel QComboBox, #PublisherPanel #FolderPathInputWidget, #PublisherPanel FilesView {
     background: {color:publisher:bg-inputs};
 }
 #PublisherPanel QAbstractSpinBox:disabled, #PublisherPanel QLineEdit:disabled, #PublisherPanel QPlainTextEdit:disabled,
-#PublisherPanel QTextEdit:disabled, #PublisherPanel QComboBox:disabled, #PublisherPanel #FolderPathInputWidget:disabled,
-#PublisherPanel HintedLineEditButton:disabled {
+#PublisherPanel QTextEdit:disabled, #PublisherPanel QComboBox:disabled, #PublisherPanel #FolderPathInputWidget:disabled {
     background: {color:bg-inputs-disabled};
 }
 PixmapButton{
@@ -770,26 +757,26 @@ PixmapButton:disabled {
     border: none;
     background: transparent;
 }
+/* Same background as the logs search field next to it */
+LogLevelsComboBox {
+    background: {color:publisher:bg-inputs};
+}
 #PublishLogMatches {
     font-family: "Noto Sans Mono";
     background: {color:publisher:tab-bg};
 }
-#VariantInput[state="new"], #VariantInput[state="new"]:focus, #VariantInput[state="new"]:hover,
-HintedLineEditButton[state="new"] {
+#VariantInput[state="new"], #VariantInput[state="new"]:focus, #VariantInput[state="new"]:hover {
     border-color: {color:publisher:success};
 }
-#VariantInput[state="invalid"], #VariantInput[state="invalid"]:focus, #VariantInput[state="invalid"]:hover,
-HintedLineEditButton[state="invalid"] {
+#VariantInput[state="invalid"], #VariantInput[state="invalid"]:focus, #VariantInput[state="invalid"]:hover {
     border-color: {color:publisher:error};
 }
 
-#VariantInput[state="empty"], #VariantInput[state="empty"]:focus, #VariantInput[state="empty"]:hover,
-HintedLineEditButton[state="empty"] {
+#VariantInput[state="empty"], #VariantInput[state="empty"]:focus, #VariantInput[state="empty"]:hover {
     border-color: {color:bg-inputs};
 }
 
-#VariantInput[state="exists"], #VariantInput[state="exists"]:focus, #VariantInput[state="exists"]:hover,
-HintedLineEditButton[state="exists"] {
+#VariantInput[state="exists"], #VariantInput[state="exists"]:focus, #VariantInput[state="exists"]:hover {
     border-color: #4E76BB;
 }
 
@@ -890,8 +877,8 @@ HintedLineEditButton[state="exists"] {
     border-bottom-left-radius: 0px;
     border-top-left-radius: 0px;
     padding: 0px;
-    min-width: 26px;
-    max-width: 26px;
+    min-width: 18px;
+    max-width: 18px;
     qproperty-iconSize: 11px 11px;
     border-left: 1px solid {color:border};
     border-right: none;
@@ -943,6 +930,13 @@ HintedLineEditButton[state="exists"] {
 }
 #PublishDetailViews::item {
     margin: 1px 0px 1px 0px;
+}
+/* Delegate draws hover, the view would fill whole cell behind sections */
+#PublishDetailViews::item:hover {
+    background: transparent;
+}
+#PublishDetailViews::item:selected:hover {
+    background: {color:bg-view-selection-hover};
 }
 #ProductTypeIconLabel {
     font-size: 10pt;
@@ -1031,4 +1025,8 @@ SupportLabel {
 }
 #PublishOptionsWidget #FolderPathInputButton {
     qproperty-iconSize: 14px 14px;
+}
+/* Same width as the folder picker button above it */
+#PublishOptionsWidget TasksCombobox::drop-down {
+    width: 18px;
 }

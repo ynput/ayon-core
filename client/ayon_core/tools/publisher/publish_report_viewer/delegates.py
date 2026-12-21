@@ -77,7 +77,9 @@ class GroupItemDelegate(QtWidgets.QStyledItemDelegate):
 
         draw_ellipse = True
         if name == "error":
-            color = get_objected_colors("publisher", "crash").get_qcolor()
+            color = QtGui.QColor(
+                get_ayon_style().model.palette()["--md-ref-palette-error60"]
+            )
             painter.setPen(QtCore.Qt.NoPen)
             painter.setBrush(color)
 
@@ -129,6 +131,16 @@ class GroupItemDelegate(QtWidgets.QStyledItemDelegate):
 
         return pix
 
+    def _paint_card(self, painter, option, color) -> QtCore.QRectF:
+        rect = QtCore.QRectF(option.rect).adjusted(0, 1, 0, -1)
+        painter.save()
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        painter.setPen(QtCore.Qt.NoPen)
+        painter.setBrush(color)
+        painter.drawRoundedRect(rect, self.radius, self.radius)
+        painter.restore()
+        return rect
+
     def paint(self, painter, option, index):
         if index.data(ITEM_IS_GROUP_ROLE):
             self.group_item_paint(painter, option, index)
@@ -147,6 +159,11 @@ class GroupItemDelegate(QtWidgets.QStyledItemDelegate):
         style.proxy().drawPrimitive(
             QtWidgets.QStyle.PE_PanelItemViewItem, option, painter, widget
         )
+        if (
+            option.state & QtWidgets.QStyle.State_MouseOver
+            and not option.state & QtWidgets.QStyle.State_Selected
+        ):
+            self._paint_card(painter, option, self._card_colors[0])
         _rect = style.proxy().subElementRect(
             QtWidgets.QStyle.SE_ItemViewItemText, option, widget
         )
@@ -200,15 +217,10 @@ class GroupItemDelegate(QtWidgets.QStyledItemDelegate):
         """Paint section header as card with expand icon, label and count."""
         self.initStyleOption(option, index)
 
-        rect = QtCore.QRectF(option.rect).adjusted(0, 1, 0, -1)
         hovered = bool(option.state & QtWidgets.QStyle.State_MouseOver)
+        rect = self._paint_card(painter, option, self._card_colors[hovered])
 
         painter.save()
-        painter.setRenderHint(QtGui.QPainter.Antialiasing)
-        painter.setPen(QtCore.Qt.NoPen)
-        painter.setBrush(self._card_colors[hovered])
-        painter.drawRoundedRect(rect, self.radius, self.radius)
-
         icon_size = 16
         icon_rect = QtCore.QRect(
             int(rect.x()) + self.content_x,

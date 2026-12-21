@@ -40,7 +40,7 @@ class CleanUp(pyblish.api.InstancePlugin):
         for result in instance.context.data["results"]:
             if result["error"] is not None and result["instance"] is instance:
                 raise PublishError(
-                    "Result of '{}' instance were not success".format(
+                    "Instance '{}' did not publish successfully".format(
                         instance.data["name"]
                     )
                 )

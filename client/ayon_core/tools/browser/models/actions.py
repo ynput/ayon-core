@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 import sys
+import copy
 import traceback
 import inspect
 import collections
 import threading
 import uuid
+from dataclasses import dataclass
 from typing import Optional, Callable, Any, Collection
 
 import ayon_api
 
-from ayon_core.lib import NestedCacheItem, Logger
+from ayon_core.lib import NestedCacheItem, Logger, filter_profiles
 from ayon_core.pipeline.actions import (
     LoaderActionsContext,
     LoaderActionSelection,
@@ -31,6 +33,7 @@ from ayon_core.pipeline.load import (
 from ayon_core.tools.browser.abstract import (
     ActionItem,
     ActionAlternativeItem,
+    DefaultActionTrigger,
     LoadersGrouping,
 )
 
@@ -53,6 +56,67 @@ def _format_traceback_if_needed(exc: Exception) -> Optional[str]:
     return "".join(
         traceback.format_exception(exc_type, exc_value, exc_traceback)
     )
+
+
+@dataclass
+class DefaultAction:
+    """Action set in settings to run on a double click or space bar.
+
+    Attributes:
+        names (list[str]): Action names as filled in the settings,
+            in order of preference.
+        item (ActionItem | None): Action item of the first available
+            action, None if none of them is available for the version.
+
+    """
+    names: list[str]
+    item: ActionItem | None
+
+
+def find_action_item_by_name(
+    action_items: list[ActionItem], name: str
+) -> ActionItem | None:
+    """Find the action item an admin refers to by a name in settings.
+
+    The name is compared case insensitively with the menu label of the
+    action, the submenu label (e.g. 'Open file') or the full label of
+    a submenu entry (e.g. 'Open file / exr'), the loader action
+    identifier and the loader plugin name. A loader entry also matches
+    its label in the ungrouped menu, e.g. 'Load image (exr)'. When more
+    actions match, e.g. all representations of a submenu, the first one
+    in the context menu order is used.
+
+    Args:
+        action_items (list[ActionItem]): Available action items, with
+            loaders grouped by 'LoadersGrouping.GROUPED'.
+        name (str): Action name from settings.
+
+    Returns:
+        ActionItem | None: Matching action item.
+
+    """
+    name = name.strip().lower()
+    if not name:
+        return None
+
+    for action_item in sorted(
+        action_items,
+        key=lambda item: (
+            item.order, item.group_label or item.label, item.label
+        ),
+    ):
+        names = {action_item.group_label, action_item.full_label}
+        if action_item.identifier != LOADER_PLUGIN_ID:
+            names.add(action_item.identifier)
+        elif action_item.data:
+            names.add(action_item.data.get("loader"))
+            if action_item.group_label:
+                names.add(
+                    f"{action_item.group_label} ({action_item.label})"
+                )
+        if name in {value.lower() for value in names if value}:
+            return action_item
+    return None
 
 
 class LoaderActionsModel:
@@ -180,20 +244,9 @@ class LoaderActionsModel:
         entity_type: str,
         loaders_grouping: LoadersGrouping,
     ) -> list[ActionItem]:
-        version_context_by_id = {}
-        repre_context_by_id = {}
-        if entity_type == "representation":
-            (
-                version_context_by_id,
-                repre_context_by_id
-            ) = self._contexts_for_representations(project_name, entity_ids)
-
-        if entity_type == "version":
-            (
-                version_context_by_id,
-                repre_context_by_id
-            ) = self._contexts_for_versions(project_name, entity_ids)
-
+        version_context_by_id, repre_context_by_id = self._get_contexts(
+            project_name, entity_ids, entity_type
+        )
         action_items = self._get_action_items_for_contexts(
             project_name,
             version_context_by_id,
@@ -208,6 +261,173 @@ class LoaderActionsModel:
             repre_context_by_id,
         ))
         return action_items
+
+    def get_default_action(
+        self,
+        project_name: str,
+        version_id: str,
+        trigger: DefaultActionTrigger,
+    ) -> DefaultAction | None:
+        """Find the action to run on a double click or space bar.
+
+        The action is defined by profiles in
+        'ayon+settings://core/tools/loader/default_action_profiles'.
+        Profiles match the host and task the tool runs in, and the
+        product base type of the version.
+
+        Args:
+            project_name (str): Project name.
+            version_id (str): Version id.
+            trigger (DefaultActionTrigger): What the user did.
+
+        Returns:
+            DefaultAction | None: None if no action is set for
+                the trigger.
+
+        """
+        loader_settings = (
+            self._controller.get_project_settings(project_name)
+            ["core"]["tools"]["loader"]
+        )
+        profiles = loader_settings["default_action_profiles"]
+        if not profiles:
+            self._log.debug(
+                "Default action (%s): no profiles in settings of"
+                " project '%s'.",
+                trigger, project_name,
+            )
+            return None
+
+        current_context = self._controller.get_current_context()
+        task_name = current_context["task_name"]
+        task_type = None
+        if task_name:
+            for task_item in self._controller.get_task_items(
+                current_context["project_name"],
+                [current_context["folder_id"]],
+                sender=ACTIONS_MODEL_SENDER,
+            ):
+                if task_item.name == task_name:
+                    task_type = task_item.task_type
+                    break
+
+        with self._lock:
+            version_contexts, _ = self._contexts_for_versions(
+                project_name, [version_id]
+            )
+            context = version_contexts.get(version_id)
+            if context is None:
+                self._log.debug(
+                    "Default action (%s): version '%s' was not found.",
+                    trigger, version_id,
+                )
+                return None
+
+            product_entity = context["product"]
+            filter_data = {
+                "host_names": self._controller.get_host_name(),
+                "task_types": task_type,
+                "task_names": task_name,
+                "product_base_types": product_entity["productBaseType"],
+            }
+            profile = filter_profiles(
+                profiles, filter_data, logger=self._log
+            )
+            if not profile:
+                self._log.debug(
+                    "Default action (%s): no profile matches %s.",
+                    trigger, filter_data,
+                )
+                return None
+
+            action_names = [
+                name.strip()
+                for name in profile[f"{trigger}_actions"]
+                if name.strip()
+            ]
+            if not action_names:
+                self._log.debug(
+                    "Default action (%s): matching profile has no"
+                    " actions set for %s.",
+                    trigger, filter_data,
+                )
+                return None
+
+            # Group all loaders so the names in settings match no matter
+            #   how the user groups loaders in the context menu
+            action_items = self._get_action_items(
+                project_name,
+                [version_id],
+                "version",
+                LoadersGrouping.GROUPED,
+            )
+        # Names are in order of preference, use the first available
+        action_item = None
+        for action_name in action_names:
+            action_item = find_action_item_by_name(action_items, action_name)
+            if action_item is not None:
+                break
+        self._log.debug(
+            "Default action (%s): preferred %s, available %s, using %s.",
+            trigger,
+            action_names,
+            sorted({item.full_label for item in action_items}),
+            None if action_item is None else repr(action_item.full_label),
+        )
+        return DefaultAction(action_names, action_item)
+
+    def trigger_default_action(
+        self,
+        project_name: str,
+        version_id: str,
+        trigger: DefaultActionTrigger,
+    ) -> bool:
+        """Trigger the action set for a double click or space bar.
+
+        Triggers event "default_action.triggered" so the UI can tell
+        the user what happened, the action itself may not show anything.
+
+        Args:
+            project_name (str): Project name.
+            version_id (str): Version id.
+            trigger (DefaultActionTrigger): What the user did.
+
+        Returns:
+            bool: False if no action is set for the trigger.
+
+        """
+        default_action = self.get_default_action(
+            project_name, version_id, trigger
+        )
+        if default_action is None:
+            return False
+
+        action_item = default_action.item
+        self._controller.emit_event(
+            "default_action.triggered",
+            {
+                "project_name": project_name,
+                "version_id": version_id,
+                "trigger": trigger,
+                "action_names": default_action.names,
+                "action_label": (
+                    None if action_item is None else action_item.full_label
+                ),
+            },
+            ACTIONS_MODEL_SENDER,
+        )
+        if action_item is not None:
+            self.trigger_action_item(
+                identifier=action_item.identifier,
+                project_name=project_name,
+                selected_ids=[version_id],
+                selected_entity_type="version",
+                data=action_item.data,
+                options={},
+                form_values={},
+                alternative_identifier=None,
+            )
+        return True
 
     def trigger_action_item(
         self,
@@ -259,12 +479,22 @@ class LoaderActionsModel:
             result = None
             crashed = False
             try:
+                with self._lock:
+                    contexts = self._get_contexts(
+                        project_name, selected_ids, selected_entity_type
+                    )
+                # Actions may change the entities
+                version_context_by_id, repre_context_by_id = (
+                    copy.deepcopy(contexts)
+                )
                 result = self._loader_actions.execute_action(
                     identifier=identifier,
-                    selection=LoaderActionSelection(
+                    selection=self._create_selection(
                         project_name,
                         selected_ids,
                         selected_entity_type,
+                        version_context_by_id,
+                        repre_context_by_id,
                     ),
                     data=data,
                     form_values=form_values,
@@ -300,7 +530,9 @@ class LoaderActionsModel:
                     project_name, entity_ids
                 )
             error_info = self._load_products_by_loader(
-                loader, list(version_context_by_id.values()), options
+                loader,
+                copy.deepcopy(list(version_context_by_id.values())),
+                options,
             )
         elif entity_type == "representation":
             with self._lock:
@@ -308,7 +540,9 @@ class LoaderActionsModel:
                     project_name, entity_ids
                 )
             error_info = self._load_representations_by_loader(
-                loader, list(repre_context_by_id.values()), options
+                loader,
+                copy.deepcopy(list(repre_context_by_id.values())),
+                options,
             )
         else:
             raise NotImplementedError(
@@ -967,17 +1201,12 @@ class LoaderActionsModel:
             list[ActionItem]: List of action items.
 
         """
-        entities_cache = self._prepare_entities_cache(
-            project_name,
-            entity_type,
-            version_context_by_id,
-            repre_context_by_id,
-        )
-        selection = LoaderActionSelection(
+        selection = self._create_selection(
             project_name,
             entity_ids,
             entity_type,
-            entities_cache=entities_cache
+            version_context_by_id,
+            repre_context_by_id,
         )
         items = []
         for action in self._loader_actions.get_action_items(selection):
@@ -1000,6 +1229,40 @@ class LoaderActionsModel:
                 ],
             ))
         return items
+
+    def _get_contexts(
+        self, project_name: str, entity_ids: list[str], entity_type: str
+    ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+        if entity_type == "representation":
+            return self._contexts_for_representations(
+                project_name, entity_ids
+            )
+        if entity_type == "version":
+            return self._contexts_for_versions(project_name, entity_ids)
+        return {}, {}
+
+    def _create_selection(
+        self,
+        project_name: str,
+        entity_ids: list[str],
+        entity_type: str,
+        version_context_by_id: dict[str, dict[str, Any]],
+        repre_context_by_id: dict[str, dict[str, Any]],
+    ) -> LoaderActionSelection:
+        return LoaderActionSelection(
+            project_name,
+            entity_ids,
+            entity_type,
+            project_settings=self._controller.get_project_settings(
+                project_name
+            ),
+            entities_cache=self._prepare_entities_cache(
+                project_name,
+                entity_type,
+                version_context_by_id,
+                repre_context_by_id,
+            ),
+        )
 
     def _prepare_entities_cache(
         self,

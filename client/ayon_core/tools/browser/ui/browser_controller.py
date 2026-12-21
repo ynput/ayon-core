@@ -36,6 +36,7 @@ from qtpy import QtCore
 from ayon_core.lib import Logger
 from ayon_core.tools.browser.abstract import (
     ActionItem,
+    DefaultActionTrigger,
     LoadersGrouping,
     ProductGroupsInfo,
 )
@@ -590,6 +591,14 @@ class BrowserWidgetController(QtCore.QObject):
             self._get_column_context()
         )
 
+    def prepare_column_providers(self) -> None:
+        """Let column providers read host data before rows are fetched.
+
+        Must be called on the main thread, page fetches enrich the rows
+        on worker threads.
+        """
+        self._column_manager.prepare(self._get_column_context())
+
     def enrich_loaded_rows(self, rows: list[dict[str, Any]]) -> None:
         """Re-run column-provider enrichment on already-loaded rows.
 
@@ -598,7 +607,9 @@ class BrowserWidgetController(QtCore.QObject):
         `BrowserColumnManager.enrich_rows`, so calling this when nothing
         is listening is inexpensive.
         """
-        self._column_manager.enrich_rows(self._get_column_context(), rows)
+        context = self._get_column_context()
+        self._column_manager.prepare(context)
+        self._column_manager.enrich_rows(context, rows)
 
     @property
     def current_category(self) -> str:
@@ -2320,6 +2331,27 @@ class BrowserWidgetController(QtCore.QObject):
             project_name, version_ids
         )
 
+    def trigger_default_action(
+        self,
+        project_name: str,
+        version_id: str,
+        trigger: DefaultActionTrigger,
+    ) -> bool:
+        """Trigger the action set in settings for a double click or space bar.
+
+        Args:
+            project_name: AYON project name.
+            version_id: Version id the user double clicked or pressed
+                space bar on.
+            trigger: What the user did.
+
+        Returns:
+            False if no action is set for the trigger.
+        """
+        return self._loader_controller.trigger_default_action(
+            project_name, version_id, trigger
+        )
+
     def get_representation_items(
         self,
         project_name: str,
@@ -3516,6 +3548,8 @@ class BrowserWidgetController(QtCore.QObject):
             if filter_by_providers
             else set()
         )
+        if filter_by_providers:
+            self._column_manager.prepare(column_context)
         if provider_query_keys:
             query = get_versions_query(provider_query_keys)
         else:

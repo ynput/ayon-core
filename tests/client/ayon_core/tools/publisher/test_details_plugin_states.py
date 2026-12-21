@@ -19,6 +19,7 @@ from ayon_core.tools.publisher.publish_report_viewer.delegates import (
 from ayon_core.tools.publisher.publish_report_viewer.model import (
     PluginsModel,
 )
+from ayon_core.ui.style_types import get_ayon_style
 
 
 def _process(*logs: tuple[str, int | None]) -> SimpleNamespace:
@@ -93,9 +94,8 @@ def test_warned_plugin_has_warning_dot_unless_errored(qtbot):
     view.show()
     qtbot.waitExposed(view)
 
-    publisher_colors = get_objected_colors("publisher")
-    warning_color = publisher_colors["warning"].get_qcolor()
-    crash_color = publisher_colors["crash"].get_qcolor()
+    warning_color = get_objected_colors("publisher", "warning").get_qcolor()
+    error_color = get_ayon_style().model.palette()["--md-ref-palette-error60"]
     assert _dot_color(view, 0).name() == colors["ok"].name()
     assert _dot_color(view, 1).name() == warning_color.name()
-    assert _dot_color(view, 2).name() == crash_color.name()
+    assert _dot_color(view, 2).name() == error_color

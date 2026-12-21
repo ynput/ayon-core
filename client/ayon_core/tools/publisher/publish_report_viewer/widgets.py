@@ -26,6 +26,7 @@ from ayon_core.ui.components import (
     AYLineEdit,
     AYSpinBox,
 )
+from ayon_core.ui.style_types import get_ayon_style
 
 from .constants import (
     ITEM_ID_ROLE,
@@ -862,6 +863,26 @@ class _LogMatchDelegate(QtWidgets.QStyledItemDelegate):
         painter.restore()
 
 
+class LogLevelsComboBox(MultiSelectionComboBox):
+    """Log levels filter matching the logs search field.
+
+    Nothing checked means all levels, so the placeholder is shown in the
+    placeholder color of the search field, not dimmed.
+    """
+    _placeholder_color = None
+
+    @classmethod
+    def _get_placeholder_color(cls) -> QtGui.QColor:
+        if cls._placeholder_color is None:
+            style = get_ayon_style().model.get_style(
+                "QLineEdit", AYLineEdit.Variants.Low.value, "base"
+            )
+            cls._placeholder_color = QtGui.QColor(
+                style["placeholder-color"]
+            )
+        return cls._placeholder_color
+
+
 class _LogMatchesView(QtWidgets.QListView):
     """List of search matches showing a placeholder when it is empty."""
 
@@ -901,7 +922,7 @@ class DetailsWidget(QtWidgets.QWidget):
             parent=header_widget,
             variant=AYButton.Variants.Nav,
         )
-        level_filter = MultiSelectionComboBox(
+        level_filter = LogLevelsComboBox(
             parent=header_widget,
             placeholder="Log levels (all)",
         )
