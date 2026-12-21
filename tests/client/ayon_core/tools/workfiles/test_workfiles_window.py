@@ -379,6 +379,18 @@ def test_column_headers_are_aligned(window):
     assert len(tops) == 1
 
 
+def test_filters_row_has_one_height(window):
+    widgets = (
+        window._files_filter_input,
+        window._files_view_switch,
+        window._filters_widget,
+    )
+    assert len({
+        widget.mapTo(window, QtCore.QPoint(0, 0)).y() for widget in widgets
+    }) == 1
+    assert len({widget.height() for widget in widgets}) == 1
+
+
 def test_workarea_empty_state(qtbot, window):
     widget = window._files_widget._workarea_widget
     assert widget._proxy_model.rowCount() == 1

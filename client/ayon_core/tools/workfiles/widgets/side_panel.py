@@ -36,9 +36,10 @@ class SidePanelWidget(AYContainer):
             parent,
             layout=AYContainer.Layout.VBox,
             variant=AYContainer.Variants.High,
-            layout_margin=6,
             layout_spacing=4,
         )
+        # Title is on one line with filters in the other columns
+        self._layout.setContentsMargins(6, 4, 0, 0)
 
         # ── Details section ─────────────────────────────────────────
         self.add_widget(AYLabel("Details", rel_text_size=1, parent=self))

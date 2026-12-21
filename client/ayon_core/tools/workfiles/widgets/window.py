@@ -146,7 +146,7 @@ class WorkfilesToolWindow(AYContainer):
         pages_widget.addWidget(home_page_widget)
 
         # Build home
-        home_page_layout = AYVBoxLayout(home_page_widget, margin=0, spacing=4)
+        home_page_layout = AYVBoxLayout(home_page_widget, margin=0, spacing=8)
         home_page_layout.addWidget(context_widget, 0)
         home_page_layout.addWidget(home_body_widget, 1)
 

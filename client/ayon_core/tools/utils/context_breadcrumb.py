@@ -98,14 +98,11 @@ class ContextBreadcrumb(QtWidgets.QWidget):
         thumbnail_label = QtWidgets.QLabel(self)
         thumbnail_label.setVisible(False)
 
-        # Highlight of clickable parts needs space around the text
-        part_margin = 3 if clickable else 0
-        layout = AYHBoxLayout(self, margin=0, spacing=4 - part_margin)
+        layout = AYHBoxLayout(self, margin=0, spacing=2 if clickable else 4)
         layout.addWidget(icon_label, 0)
         layout.addWidget(thumbnail_label, 0)
 
         self._clickable = clickable
-        self._part_margin = part_margin
         self._icon_label = icon_label
         self._icon_color = icon_color
         self._thumbnail_label = thumbnail_label
@@ -161,7 +158,8 @@ class ContextBreadcrumb(QtWidgets.QWidget):
                     icon_size=16,
                     icon_color=task_icon_color or self._icon_color,
                 )
-                icon_label.setContentsMargins(self._part_margin, 0, 0, 0)
+                if self._clickable:
+                    icon_label.setContentsMargins(4, 0, 0, 0)
                 self._add_label(icon_label)
 
             kwargs = {"parent": self, "dim": not is_last, "bold": is_last}
@@ -176,9 +174,9 @@ class ContextBreadcrumb(QtWidgets.QWidget):
                         self.folder_clicked.emit,
                         "/" + "/".join(parts[1:idx + 1]),
                     ))
-            label.setContentsMargins(
-                self._part_margin, 0, self._part_margin, 0
-            )
+            if self._clickable:
+                # Highlight needs space around the text
+                label.setContentsMargins(4, 2, 4, 2)
             self._add_label(label)
 
     def set_thumbnail(self, thumbnail: QtGui.QPixmap | None) -> None:
