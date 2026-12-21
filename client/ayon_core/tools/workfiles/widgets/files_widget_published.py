@@ -4,10 +4,7 @@ from qtpy import QtCore, QtGui
 
 from ayon_core.lib.icon_definitions import MaterialSymbolsIcon
 
-from ayon_core.style import (
-    get_default_entity_icon_color,
-    get_disabled_entity_icon_color,
-)
+from ayon_core.style import get_default_entity_icon_color
 from ayon_core.ui.components import (
     AYContainer,
     AYLabel,
@@ -20,6 +17,7 @@ from ayon_core.tools.utils import get_qt_icon
 
 from .utils import (
     USERNAME_ROLE,
+    FilesView,
     NaturalSortProxyModel,
     BaseOverlayFrame,
     WorkfilesDelegate,
@@ -40,6 +38,7 @@ class PublishedFilesModel(QtGui.QStandardItemModel):
         controller (AbstractWorkfilesFrontend): The control object.
     """
 
+    refreshed = QtCore.Signal()
     columns = [
         "Name",
         "Author",
@@ -69,18 +68,12 @@ class PublishedFilesModel(QtGui.QStandardItemModel):
         ))
         self._controller = controller
         self._items_by_id = {}
-        self._missing_context_item = None
-        self._missing_context_used = False
-        self._empty_root_item = None
-        self._empty_item_used = False
 
         self._published_mode = False
         self._context_select_mode = False
 
         self._last_folder_id = None
         self._last_task_id = None
-
-        self._add_empty_item()
 
     def set_published_mode(self, published_mode):
         if self._published_mode == published_mode:
@@ -108,71 +101,13 @@ class PublishedFilesModel(QtGui.QStandardItemModel):
         if self._published_mode:
             self._fill_items()
 
+    def has_context(self) -> bool:
+        return bool(self._last_folder_id)
+
     def _clear_items(self):
-        self._remove_missing_context_item()
-        self._remove_empty_item()
-        if self._items_by_id:
-            root = self.invisibleRootItem()
-            root.removeRows(0, root.rowCount())
-            self._items_by_id = {}
-
-    def _get_missing_context_item(self):
-        if self._missing_context_item is None:
-            message = "Select folder"
-            item = QtGui.QStandardItem(message)
-            icon = get_qt_icon(MaterialSymbolsIcon(
-                "folder_open",
-                color=get_disabled_entity_icon_color(),
-            ))
-            item.setData(icon, QtCore.Qt.DecorationRole)
-            item.setFlags(QtCore.Qt.NoItemFlags)
-            item.setColumnCount(self.columnCount())
-            self._missing_context_item = item
-        return self._missing_context_item
-
-    def _add_missing_context_item(self):
-        if self._missing_context_used:
-            return
-        self._clear_items()
-        root_item = self.invisibleRootItem()
-        root_item.appendRow(self._get_missing_context_item())
-        self._missing_context_used = True
-
-    def _remove_missing_context_item(self):
-        if not self._missing_context_used:
-            return
-        root_item = self.invisibleRootItem()
-        root_item.takeRow(self._missing_context_item.row())
-        self._missing_context_used = False
-
-    def _get_empty_root_item(self):
-        if self._empty_root_item is None:
-            message = "Didn't find any published workfiles."
-            item = QtGui.QStandardItem(message)
-            icon = get_qt_icon(MaterialSymbolsIcon(
-                "home_repair_service",
-                color=get_disabled_entity_icon_color(),
-            ))
-            item.setData(icon, QtCore.Qt.DecorationRole)
-            item.setFlags(QtCore.Qt.NoItemFlags)
-            item.setColumnCount(self.columnCount())
-            self._empty_root_item = item
-        return self._empty_root_item
-
-    def _add_empty_item(self):
-        if self._empty_item_used:
-            return
-        self._clear_items()
-        root_item = self.invisibleRootItem()
-        root_item.appendRow(self._get_empty_root_item())
-        self._empty_item_used = True
-
-    def _remove_empty_item(self):
-        if not self._empty_item_used:
-            return
-        root_item = self.invisibleRootItem()
-        root_item.takeRow(self._empty_root_item.row())
-        self._empty_item_used = False
+        root = self.invisibleRootItem()
+        root.removeRows(0, root.rowCount())
+        self._items_by_id = {}
 
     def _on_folder_changed(self, event):
         self._last_folder_id = event["folder_id"]
@@ -192,21 +127,23 @@ class PublishedFilesModel(QtGui.QStandardItemModel):
             self._fill_items()
 
     def _fill_items(self):
-        folder_id = self._last_folder_id
-        task_id = self._last_task_id
-        if not folder_id:
-            self._add_missing_context_item()
+        try:
+            self._fill_items_impl()
+        finally:
+            self.refreshed.emit()
+
+    def _fill_items_impl(self):
+        if not self.has_context():
+            self._clear_items()
             return
 
         file_items = self._controller.get_published_file_items(
-            folder_id, task_id
+            self._last_folder_id, self._last_task_id
         )
-        root_item = self.invisibleRootItem()
         if not file_items:
-            self._add_empty_item()
+            self._clear_items()
             return
-        self._remove_empty_item()
-        self._remove_missing_context_item()
+        root_item = self.invisibleRootItem()
 
         user_items_by_name = self._controller.get_user_items_by_name()
 
@@ -252,9 +189,6 @@ class PublishedFilesModel(QtGui.QStandardItemModel):
         for repre_id in items_to_remove:
             item = self._items_by_id.pop(repre_id)
             root_item.removeRow(item.row())
-
-        if root_item.rowCount() == 0:
-            self._add_empty_item()
 
     def flags(self, index):
         # Use flags of first column for all columns
@@ -358,12 +292,19 @@ class PublishedFilesWidget(AYContainer):
         select_overlay = SelectContextOverlay(view)
         select_overlay.setVisible(False)
 
-        self.add_widget(view, stretch=1)
+        files_view = FilesView(
+            view,
+            missing_context_text="Select a folder to show published workfiles",
+            empty_text="No published workfiles found",
+            parent=self,
+        )
+        self.add_widget(files_view, stretch=1)
 
         selection_model = view.selectionModel()
         selection_model.selectionChanged.connect(self._on_selection_change)
         view.double_clicked.connect(self._on_mouse_double_click)
         view.customContextMenuRequested.connect(self._on_context_menu)
+        model.refreshed.connect(self._update_empty_state)
 
         controller.register_event_callback(
             "expected_selection_changed",
@@ -371,11 +312,14 @@ class PublishedFilesWidget(AYContainer):
         )
 
         self._view = view
+        self._files_view = files_view
         self._select_overlay = select_overlay
         self._model = model
         self._proxy_model = proxy_model
         self._work_files_delegate = work_files_delegate
         self._controller = controller
+
+        self._update_empty_state()
 
     def set_published_mode(self, published_mode):
         self._model.set_published_mode(published_mode)
@@ -386,6 +330,10 @@ class PublishedFilesWidget(AYContainer):
 
     def set_text_filter(self, text_filter):
         self._proxy_model.setFilterFixedString(text_filter)
+        self._update_empty_state()
+
+    def _update_empty_state(self):
+        self._files_view.update_empty_state(self._model.has_context())
 
     def get_selected_repre_info(self):
         selection_model = self._view.selectionModel()
