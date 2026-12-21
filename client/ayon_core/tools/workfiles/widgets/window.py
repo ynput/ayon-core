@@ -22,12 +22,12 @@ from ayon_core.tools.workfiles.abstract import ActionSelectionData
 from ayon_core.tools.workfiles.control import BaseWorkfileController
 from ayon_core.ui.components import (
     AYButton,
-    AYCheckBox,
     AYLabel,
     AYContainer,
     AYHBoxLayout,
     AYVBoxLayout,
-    AYLineEdit
+    AYLineEdit,
+    AYSegmentedControl,
 )
 
 from .files_widget import FilesWidget
@@ -40,6 +40,10 @@ from .utils import (
 )
 
 WORKFILE_CSS_PATH = Path(__file__).parent / "workfiles_style.css"
+
+# Values of the files view switch
+WORKAREA_VIEW = "workarea"
+PUBLISHED_VIEW = "published"
 
 
 class InvalidHostOverlay(BaseOverlayFrame):
@@ -199,7 +203,7 @@ class WorkfilesToolWindow(AYContainer):
         self._post_init()
 
     def _post_init(self):
-        self._on_published_checkbox_changed()
+        self._on_files_view_changed()
 
         # Keep column headers of all views on one line
         header_widgets = (
@@ -296,12 +300,14 @@ class WorkfilesToolWindow(AYContainer):
             parent=header_widget,
         )
 
-        published_checkbox = AYCheckBox("Published", parent=header_widget)
-        published_checkbox.setToolTip("Show published workfiles")
+        files_view_switch = AYSegmentedControl(
+            [(WORKAREA_VIEW, "Work area"), (PUBLISHED_VIEW, "Published")],
+            parent=header_widget,
+        )
 
         header_layout = AYHBoxLayout(header_widget, margin=0, spacing=4)
         header_layout.addWidget(files_filter_input, 1)
-        header_layout.addWidget(published_checkbox, 0)
+        header_layout.addWidget(files_view_switch, 0)
 
         files_widget = FilesWidget(controller, col_widget)
 
@@ -311,12 +317,10 @@ class WorkfilesToolWindow(AYContainer):
 
         files_filter_input.textChanged.connect(
             self._on_file_text_filter_change)
-        published_checkbox.stateChanged.connect(
-            self._on_published_checkbox_changed
-        )
+        files_view_switch.value_changed.connect(self._on_files_view_changed)
 
         self._files_filter_input = files_filter_input
-        self._published_checkbox = published_checkbox
+        self._files_view_switch = files_view_switch
 
         self._files_widget = files_widget
         self._files_header_widget = header_widget
@@ -404,13 +408,13 @@ class WorkfilesToolWindow(AYContainer):
     def _on_file_text_filter_change(self, text):
         self._files_widget.set_text_filter(text)
 
-    def _on_published_checkbox_changed(self):
-        """Publish mode changed.
+    def _on_files_view_changed(self):
+        """Work area or published view was selected.
 
         Tell children widgets about it so they can handle the mode.
         """
 
-        published_mode = self._published_checkbox.isChecked()
+        published_mode = self._files_view_switch.value() == PUBLISHED_VIEW
         self._files_widget.set_published_mode(published_mode)
         self._side_panel.set_published_mode(published_mode)
 
@@ -591,8 +595,10 @@ class WorkfilesToolWindow(AYContainer):
 
     def _redirect(self, redirect):
         if redirect.area is not None:
-            self._published_checkbox.setChecked(
-                redirect.area == WorkfileAreaType.published
+            self._files_view_switch.set_value(
+                PUBLISHED_VIEW
+                if redirect.area == WorkfileAreaType.published
+                else WORKAREA_VIEW
             )
 
         # Use current selection if the context is not defined
