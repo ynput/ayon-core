@@ -115,6 +115,7 @@ class BrowserTable(AYContainer):
     display_type_changed = QtCore.Signal(QtWidgets.QAbstractItemView)
     default_view_message = QtCore.Signal(str, bool)
     filter_criteria_changed = QtCore.Signal(list)
+    refresh_requested = QtCore.Signal()
 
     def __init__(
         self,
@@ -220,7 +221,7 @@ class BrowserTable(AYContainer):
             variant=AYButton.Variants.Surface,
         )
         self._refresh_btn.setToolTip("Refresh")
-        self._refresh_btn.clicked.connect(self.refresh_filter)
+        self._refresh_btn.clicked.connect(self._on_refresh_clicked)
 
         _card_fetcher = _make_card_async_fetcher(self._model)
 
@@ -750,6 +751,10 @@ class BrowserTable(AYContainer):
     def clear_expansion_state(self) -> None:
         """Clear remembered row expansions without reloading the model."""
         self._reset_expansion_state()
+
+    def _on_refresh_clicked(self) -> None:
+        self.refresh_requested.emit()
+        self.refresh_filter()
 
     def refresh_filter(self) -> None:
         """Refresh data using the active query filter criteria."""

@@ -434,6 +434,18 @@ class BrowserSlicer(AYContainer):
             context.get("project_name") or ""
         )
         self._selector.refresh()
+        self._reload_hierarchy()
+
+    def refresh(self) -> None:
+        """Load folders and tasks that changed on server."""
+        self._be_controller.reset_hierarchy()
+        self._reload_hierarchy()
+
+    def _reload_hierarchy(self) -> None:
+        # Other categories load folders once user goes back to hierarchy
+        if self.current_category() == BrowserSlicerCategory.HIERARCHY.value:
+            self._folders_model.reset()
+            self._tasks.refresh()
 
     def reset(self) -> None:
         category = self.current_category()
