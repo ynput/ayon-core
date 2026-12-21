@@ -3,11 +3,11 @@ import pyblish.api
 from typing import List
 
 from ayon_core.lib import EnumDef
-from ayon_core.pipeline import OptionalPyblishPluginMixin
+from ayon_core.pipeline import AYONPyblishPluginMixin
 
 
 class AttachReviewables(
-    pyblish.api.InstancePlugin, OptionalPyblishPluginMixin
+    pyblish.api.InstancePlugin, AYONPyblishPluginMixin
 ):
     """Attach reviewable to other instances
 
@@ -25,6 +25,7 @@ class AttachReviewables(
     families = ["render", "review"]
     order = pyblish.api.IntegratorOrder - 0.499
     label = "Attach reviewables"
+    section_label = "Review"
 
     settings_category = "core"
 
