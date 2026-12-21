@@ -3,11 +3,11 @@ import pyblish.api
 from typing import List
 
 from ayon_core.lib import EnumDef
-from ayon_core.pipeline import OptionalPyblishPluginMixin
+from ayon_core.pipeline import AYONPyblishPluginMixin
 
 
 class AttachReviewables(
-    pyblish.api.InstancePlugin, OptionalPyblishPluginMixin
+    pyblish.api.InstancePlugin, AYONPyblishPluginMixin
 ):
     """Attach reviewable to other instances
 
