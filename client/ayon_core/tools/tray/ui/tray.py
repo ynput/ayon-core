@@ -120,6 +120,12 @@ class TrayManager:
         self.errors = []
 
         self._outdated_dialog = None
+        # User postponed the update dialog, it does not show while the timer
+        #   is running, not even for a newer bundle
+        update_remind_timer = QtCore.QTimer()
+        update_remind_timer.setSingleShot(True)
+        update_remind_timer.timeout.connect(self._validate_bundle)
+        self._update_remind_timer = update_remind_timer
 
         self._launcher_window = None
         self._browser_window = None
@@ -545,13 +551,18 @@ class TrayManager:
 
         self._restart_action.setVisible(True)
 
+        if self._update_remind_timer.isActive():
+            return
+
         if self._outdated_dialog is None:
-            self._outdated_dialog = UpdateDialog()
+            self._outdated_dialog = UpdateDialog(
+                self._update_check_interval // (60 * 1000)
+            )
             self._outdated_dialog.restart_requested.connect(
                 self._restart_and_install
             )
-            self._outdated_dialog.ignore_requested.connect(
-                self._outdated_bundle_ignored
+            self._outdated_dialog.postpone_requested.connect(
+                self._on_update_postponed
             )
 
         self._outdated_dialog.show()
@@ -571,13 +582,12 @@ class TrayManager:
     def _restart_and_install(self):
         self.restart()
 
-    def _outdated_bundle_ignored(self):
+    def _on_update_postponed(self, minutes):
+        if minutes > 0:
+            self._update_remind_timer.start(minutes * 60 * 1000)
         self.show_tray_message(
-            "AYON update ignored",
-            (
-                "Please restart AYON launcher as soon as possible"
-                " to propagate updates."
-            )
+            "AYON update postponed",
+            "Use Restart & Update in the AYON tray menu when you are ready."
         )
 
     def _main_thread_execution(self):

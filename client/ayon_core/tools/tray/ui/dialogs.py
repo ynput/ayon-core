@@ -41,14 +41,37 @@ class PixmapLabel(QtWidgets.QLabel):
         super(PixmapLabel, self).resizeEvent(event)
 
 
+def _format_minutes(minutes):
+    if minutes % 60:
+        return f"{minutes} min"
+    hours = minutes // 60
+    if hours == 1:
+        return "1 hour"
+    return f"{hours} hours"
+
+
 class UpdateDialog(QtWidgets.QDialog):
+    """Ask user to restart AYON to use the new bundle.
+
+    User can postpone the dialog instead, by 'remind_minutes' or by hours
+    picked from the 'Remind me later' menu. Closing the dialog postpones
+    it by 'remind_minutes'.
+
+    Args:
+        remind_minutes (int): Minutes of the first 'Remind me later'
+            option. The option is not available when 0.
+        parent (Optional[QtWidgets.QWidget]): Parent widget.
+
+    """
     restart_requested = QtCore.Signal()
-    ignore_requested = QtCore.Signal()
+    # Minutes until the dialog may show again
+    postpone_requested = QtCore.Signal(int)
 
     _min_width = 400
     _min_height = 130
+    _remind_hours = (1, 2, 8, 24)
 
-    def __init__(self, parent=None):
+    def __init__(self, remind_minutes, parent=None):
         super(UpdateDialog, self).__init__(parent)
 
         icon = QtGui.QIcon(resources.get_ayon_icon_filepath())
@@ -69,9 +92,11 @@ class UpdateDialog(QtWidgets.QDialog):
 
         label_widget = QtWidgets.QLabel(
             (
-                "Your AYON needs to update."
-                "<br/><br/>Please restart AYON launcher and all running"
-                " applications as soon as possible."
+                "<b>An AYON update is available.</b>"
+                "<br/><br/>Save your work, then restart AYON launcher and"
+                " all running applications to use it."
+                "<br/><br/>Not a good time? Choose when to be reminded."
+                " You can also restart from the AYON tray menu at any time."
             ),
             top_widget
         )
@@ -83,15 +108,35 @@ class UpdateDialog(QtWidgets.QDialog):
         top_layout.addWidget(gift_icon_label, 0, QtCore.Qt.AlignCenter)
         top_layout.addWidget(label_widget, 1)
 
-        ignore_btn = QtWidgets.QPushButton("Ignore", self)
+        remind_menu = QtWidgets.QMenu(self)
+        if remind_minutes > 0:
+            action = remind_menu.addAction(
+                f"In {_format_minutes(remind_minutes)}"
+            )
+            action.setData(remind_minutes)
+            remind_menu.addSeparator()
+        for hours in self._remind_hours:
+            if hours * 60 == remind_minutes:
+                continue
+            action = remind_menu.addAction(
+                f"In {_format_minutes(hours * 60)}"
+            )
+            action.setData(hours * 60)
+        remind_btn = QtWidgets.QPushButton("Remind me later", self)
+        remind_btn.setMenu(remind_menu)
+
         restart_btn = QtWidgets.QPushButton("Restart && Update", self)
         restart_btn.setObjectName("TrayRestartButton")
+        restart_btn.setToolTip(
+            "Restart AYON launcher now. Restart running applications"
+            " yourself."
+        )
 
         btns_layout = QtWidgets.QHBoxLayout()
         btns_layout.setContentsMargins(0, 0, 0, 0)
         btns_layout.setSpacing(6)
         btns_layout.addStretch(1)
-        btns_layout.addWidget(ignore_btn, 0)
+        btns_layout.addWidget(remind_btn, 0)
         btns_layout.addWidget(restart_btn, 0)
 
         layout = QtWidgets.QVBoxLayout(self)
@@ -101,49 +146,35 @@ class UpdateDialog(QtWidgets.QDialog):
         layout.addStretch(1)
         layout.addLayout(btns_layout, 0)
 
-        ignore_btn.clicked.connect(self._on_ignore)
-        restart_btn.clicked.connect(self._on_reset)
+        remind_menu.triggered.connect(self._on_remind_action)
+        restart_btn.clicked.connect(self._on_restart)
 
         self._label_widget = label_widget
         self._gift_icon_label = gift_icon_label
-        self._ignore_btn = ignore_btn
+        self._remind_btn = remind_btn
+        self._remind_menu = remind_menu
         self._restart_btn = restart_btn
 
-        self._restart_accepted = False
-        self._current_is_higher = False
-
-        self._close_silently = False
+        self._remind_minutes = remind_minutes
 
         self.setStyleSheet(style.load_stylesheet())
 
     def close_silently(self):
-        self._close_silently = True
-        self.close()
+        """Close the dialog without postponing it."""
+        self.hide()
 
-    def showEvent(self, event):
-        super(UpdateDialog, self).showEvent(event)
-        self._close_silently = False
-        self._restart_accepted = False
+    def reject(self):
+        # Called by 'Escape' and window close
+        super(UpdateDialog, self).reject()
+        self.postpone_requested.emit(self._remind_minutes)
 
-    def closeEvent(self, event):
-        super(UpdateDialog, self).closeEvent(event)
-        if self._restart_accepted or self._current_is_higher:
-            return
+    def _on_remind_action(self, action):
+        self.hide()
+        self.postpone_requested.emit(action.data())
 
-        if self._close_silently:
-            return
-
-        # Trigger ignore requested only if restart was not clicked and current
-        #   version is lower
-        self.ignore_requested.emit()
-
-    def _on_ignore(self):
-        self.reject()
-
-    def _on_reset(self):
-        self._restart_accepted = True
+    def _on_restart(self):
+        self.hide()
         self.restart_requested.emit()
-        self.accept()
 
     def _get_gift_pixmap(self):
         image_path = os.path.join(
