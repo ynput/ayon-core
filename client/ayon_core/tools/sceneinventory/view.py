@@ -27,6 +27,7 @@ from .switch_dialog import SwitchAssetDialog
 from .select_version_dialog import SelectVersionDialog, VersionOption
 
 DEFAULT_COLOR = "#f4f5f5"
+VERSION_COLOR = "#fb9c15"
 VERSION_UP_SHORTCUT = "Ctrl+Up"
 VERSION_DOWN_SHORTCUT = "Ctrl+Down"
 VERSION_LATEST_SHORTCUT = "Ctrl+Shift+Up"
@@ -560,7 +561,7 @@ class SceneInventoryView(AYTableView):
         switch_to_versioned = None
         if has_loaded_hero_versions:
             update_icon = get_icon(
-                "format_list_numbered", color=DEFAULT_COLOR
+                "format_list_numbered", color=VERSION_COLOR
             )
             switch_to_versioned = QtWidgets.QAction(
                 update_icon,
@@ -594,7 +595,7 @@ class SceneInventoryView(AYTableView):
 
         if approved_version_by_item_id:
             update_icon = get_icon(
-                "keyboard_double_arrow_up", color=DEFAULT_COLOR
+                "keyboard_double_arrow_up", color="#00f0b4"
             )
             update_to_last_approved_action = QtWidgets.QAction(
                 update_icon,
@@ -610,7 +611,7 @@ class SceneInventoryView(AYTableView):
         update_to_latest_action = None
         if has_outdated or has_loaded_hero_versions:
             update_icon = get_icon(
-                "keyboard_double_arrow_up", color=DEFAULT_COLOR
+                "keyboard_double_arrow_up", color=VERSION_COLOR
             )
             update_to_latest_action = QtWidgets.QAction(
                 update_icon,
@@ -628,7 +629,7 @@ class SceneInventoryView(AYTableView):
 
         change_to_hero = None
         if has_available_hero_version:
-            change_icon = get_icon("star", color=DEFAULT_COLOR)
+            change_icon = get_icon("star", color="#00b359")
             change_to_hero = QtWidgets.QAction(
                 change_icon,
                 "Change to hero",
@@ -643,7 +644,7 @@ class SceneInventoryView(AYTableView):
         # set version
         set_version_action = None
         if active_repre_id is not None:
-            set_version_icon = get_icon("tag", color=DEFAULT_COLOR)
+            set_version_icon = get_icon("tag", color=VERSION_COLOR)
             set_version_action = QtWidgets.QAction(
                 set_version_icon,
                 "Set version",
@@ -655,7 +656,7 @@ class SceneInventoryView(AYTableView):
 
         # version up / down
         version_up_action = QtWidgets.QAction(
-            get_icon("keyboard_arrow_up", color=DEFAULT_COLOR),
+            get_icon("keyboard_arrow_up", color=VERSION_COLOR),
             "Version up",
             menu
         )
@@ -666,7 +667,7 @@ class SceneInventoryView(AYTableView):
             version_up_action, VERSION_UP_SHORTCUT
         )
         version_down_action = QtWidgets.QAction(
-            get_icon("keyboard_arrow_down", color=DEFAULT_COLOR),
+            get_icon("keyboard_arrow_down", color=VERSION_COLOR),
             "Version down",
             menu
         )
