@@ -186,7 +186,7 @@ class ExtractReview(pyblish.api.InstancePlugin):
     image_exts = {
         "exr", "jpg", "jpeg", "png", "dpx", "tga", "tiff", "tif", "psd"
     }
-    video_exts = {"mov", "mp4"}
+    video_exts = {"mov", "mp4", "webm"}
     supported_exts = image_exts | video_exts
 
     alpha_exts = {"exr", "png", "dpx"}
@@ -602,7 +602,7 @@ class ExtractReview(pyblish.api.InstancePlugin):
                 # like Resolve or Premiere can detect the start frame for e.g.
                 # review output files
                 "timecode": frame_to_timecode(
-                    frame=temp_data.frame_start_handle,
+                    frame=temp_data.output_frame_start,
                     fps=float(instance.data["fps"])
                 )
             })

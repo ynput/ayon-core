@@ -195,7 +195,12 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             return
 
         self._fill_check = False
+        try:
+            self._refresh(init_refresh)
+        finally:
+            self._fill_check = True
 
+    def _refresh(self, init_refresh):
         validation_state = ValidationState()
         self._folders_field.refresh()
 
@@ -234,8 +239,6 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             self._folders_field.set_selected_item(self._init_folder_id)
             self._products_combox.set_valid_value(self._init_product_name)
             self._representations_box.set_valid_value(self._init_repre_name)
-
-        self._fill_check = True
 
     def set_labels(self):
         project_label = self._projects_combox.get_valid_value()
@@ -281,12 +284,23 @@ class SwitchAssetDialog(QtWidgets.QDialog):
         self._set_style_property(self._accept_btn, "state", accept_state)
 
     def find_last_versions(self, product_ids):
+        """Last active versions by product id.
+
+        Products without an active version are not in the output.
+        """
         project_name = self._project_name
-        return ayon_api.get_last_versions(
+        last_versions_by_product_id = ayon_api.get_last_versions(
             project_name,
             product_ids,
             fields={"id", "productId", "version"}
         )
+        return {
+            product_id: version_entity
+            for product_id, version_entity in (
+                last_versions_by_product_id.items()
+            )
+            if version_entity is not None
+        }
 
     def _on_show_timer(self):
         if self._show_counter == 2:
@@ -305,6 +319,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
         repre_entities = list(ayon_api.get_representations(
             project_name,
             representation_ids=repre_ids,
+            active=None,
         ))
         repres_by_id = {r["id"]: r for r in repre_entities}
 
@@ -316,12 +331,11 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             repre_entity = repres_by_id.get(repre_id)
             if repre_entity is None:
                 missing_repre_ids.add(repre_id)
-            elif not repres_by_id[repre_id]["active"]:
+                continue
+            if not repre_entity["active"]:
                 inactive_repre_ids.add(repre_id)
-                version_ids.add(repre_entity["versionId"])
-            else:
-                content_repre_entities_by_id[repre_id] = repre_entity
-                version_ids.add(repre_entity["versionId"])
+            content_repre_entities_by_id[repre_id] = repre_entity
+            version_ids.add(repre_entity["versionId"])
 
         version_entities = ayon_api.get_versions(
             project_name,
@@ -382,7 +396,7 @@ class SwitchAssetDialog(QtWidgets.QDialog):
         init_folder_id = None
         init_product_name = None
         init_repre_name = None
-        if len(repre_entities) == 1:
+        if len(repre_entities) == 1 and not inactive_repre_ids:
             init_repre_entity = repre_entities[0]
             init_version_entity = content_version_entities_by_id.get(
                 init_repre_entity["versionId"])
@@ -948,6 +962,8 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             product_id = product_entity["id"]
             last_versions_by_product_id = self.find_last_versions([product_id])
             version_entity = last_versions_by_product_id.get(product_id)
+            if not version_entity:
+                return []
             repre_entities = ayon_api.get_representations(
                 project_name,
                 version_ids={version_entity["id"]},
@@ -1096,6 +1112,11 @@ class SwitchAssetDialog(QtWidgets.QDialog):
         if selected_product_name is not None:
             return
 
+        # Product of a missing representation is unknown
+        if self._missing_repre_ids:
+            validation_state.product_ok = False
+            return
+
         # [ ] [ ] [?]
         if selected_folder_id is None:
             # If there were archived products and folder is not selected
@@ -1127,6 +1148,11 @@ class SwitchAssetDialog(QtWidgets.QDialog):
         # [?] [?] [x]
         # If product is selected then must be ok
         if selected_repre is not None:
+            return
+
+        # Name of a missing representation is unknown
+        if self._missing_repre_ids:
+            validation_state.repre_ok = False
             return
 
         # [ ] [ ] [ ]
@@ -1372,75 +1398,18 @@ class SwitchAssetDialog(QtWidgets.QDialog):
         hero_version_entities_by_product_id,
         repre_entities_by_name_version_id,
     ):
-        container_repre_id = container["representation"]
-        container_repre = self._repre_entities_by_id[container_repre_id]
-        container_repre_name = container_repre["name"]
-        container_version_id = container_repre["versionId"]
-
-        container_version = self._version_entities_by_id[container_version_id]
-
-        container_product_id = container_version["productId"]
-        container_product = self._product_entities_by_id[container_product_id]
-        container_product_name = container_product["name"]
-
-        container_folder_id = container_product["folderId"]
-
-        if selected_folder_id:
-            folder_id = selected_folder_id
-        else:
-            folder_id = container_folder_id
-
-        products_by_name = product_entities_by_parent_and_name[folder_id]
-        if selected_product_name:
-            product_entity = products_by_name[selected_product_name]
-        else:
-            product_entity = products_by_name[container_product["name"]]
-
-        repre_entity = None
-        product_id = product_entity["id"]
-        if container_version["version"] < 0:
-            hero_version = hero_version_entities_by_product_id.get(
-                product_id
-            )
-            if hero_version:
-                _repres = repre_entities_by_name_version_id.get(
-                    hero_version["id"]
-                )
-                if selected_representation:
-                    repre_entity = _repres.get(selected_representation)
-                else:
-                    repre_entity = _repres.get(container_repre_name)
-
-        if not repre_entity:
-            version_entities_by_version = (
-                version_entities_by_product_id[product_id]
-            )
-            # If folder or product are selected for switching, we use latest
-            # version else we try to keep the current container version.
-            version = None
-            if (
-                selected_folder_id in (None, container_folder_id)
-                and selected_product_name in (None, container_product_name)
-            ):
-                version = container_version.get("version")
-
-            version_entity = None
-            if version is not None:
-                version_entity = version_entities_by_version.get(version)
-
-            if version_entity is None:
-                version_name = max(version_entities_by_version)
-                version_entity = version_entities_by_version[version_name]
-
-            version_id = version_entity["id"]
-            repres_by_name = repre_entities_by_name_version_id[version_id]
-            if selected_representation:
-                repre_entity = repres_by_name[selected_representation]
-            else:
-                repre_entity = repres_by_name[container_repre_name]
-
         error = None
         try:
+            repre_entity = self._get_switch_repre_entity(
+                container,
+                selected_folder_id,
+                selected_product_name,
+                selected_representation,
+                product_entities_by_parent_and_name,
+                version_entities_by_product_id,
+                hero_version_entities_by_product_id,
+                repre_entities_by_name_version_id,
+            )
             switch_container(
                 container,
                 repre_entity,
@@ -1468,3 +1437,81 @@ class SwitchAssetDialog(QtWidgets.QDialog):
             dialog.setWindowTitle("Switch asset failed")
             dialog.setText(error)
             dialog.exec_()
+
+    def _get_switch_repre_entity(
+        self,
+        container,
+        selected_folder_id,
+        selected_product_name,
+        selected_representation,
+        product_entities_by_parent_and_name,
+        version_entities_by_product_id,
+        hero_version_entities_by_product_id,
+        repre_entities_by_name_version_id,
+    ):
+        # Container of a missing representation has no folder, product
+        #   or representation name to keep, the selection defines them.
+        container_folder_id = None
+        container_product_name = None
+        container_repre_name = None
+        container_version = None
+        container_repre = self._repre_entities_by_id.get(
+            container["representation"]
+        )
+        if container_repre is not None:
+            container_repre_name = container_repre["name"]
+            container_version = self._version_entities_by_id[
+                container_repre["versionId"]
+            ]
+            container_product = self._product_entities_by_id[
+                container_version["productId"]
+            ]
+            container_product_name = container_product["name"]
+            container_folder_id = container_product["folderId"]
+
+        folder_id = selected_folder_id or container_folder_id
+        product_name = selected_product_name or container_product_name
+        repre_name = selected_representation or container_repre_name
+
+        products_by_name = product_entities_by_parent_and_name[folder_id]
+        product_id = products_by_name[product_name]["id"]
+        if container_version is not None and container_version["version"] < 0:
+            hero_version = hero_version_entities_by_product_id.get(
+                product_id
+            )
+            if hero_version:
+                repre_entity = repre_entities_by_name_version_id[
+                    hero_version["id"]
+                ].get(repre_name)
+                if repre_entity:
+                    return repre_entity
+
+        version_entities_by_version = (
+            version_entities_by_product_id[product_id]
+        )
+        # If folder or product are selected for switching, we use latest
+        # version else we try to keep the current container version.
+        version_entity = None
+        if (
+            container_version is not None
+            and folder_id == container_folder_id
+            and product_name == container_product_name
+        ):
+            version_entity = version_entities_by_version.get(
+                container_version["version"]
+            )
+
+        # Representation names are offered from the latest versions
+        if (
+            version_entity is None
+            or repre_name not in repre_entities_by_name_version_id[
+                version_entity["id"]
+            ]
+        ):
+            version_name = max(version_entities_by_version)
+            version_entity = version_entities_by_version[version_name]
+
+        repres_by_name = repre_entities_by_name_version_id[
+            version_entity["id"]
+        ]
+        return repres_by_name[repre_name]

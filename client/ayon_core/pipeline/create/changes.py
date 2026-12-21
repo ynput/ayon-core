@@ -1,4 +1,7 @@
+from __future__ import annotations
+
 import copy
+from typing import Any
 
 _EMPTY_VALUE = object()
 
@@ -73,7 +76,7 @@ class TrackChangesItem:
         new_value (Any): New value.
     """
 
-    def __init__(self, old_value, new_value):
+    def __init__(self, old_value: Any, new_value: Any) -> None:
         self._changed = old_value != new_value
         # Resolve if value is '_EMPTY_VALUE' after comparison of the values
         if old_value is _EMPTY_VALUE:
@@ -86,28 +89,30 @@ class TrackChangesItem:
         self._old_is_dict = isinstance(old_value, dict)
         self._new_is_dict = isinstance(new_value, dict)
 
-        self._old_keys = None
-        self._new_keys = None
-        self._available_keys = None
-        self._removed_keys = None
+        self._old_keys: set[str] | None = None
+        self._new_keys: set[str] | None = None
+        self._available_keys: set[str] | None = None
+        self._removed_keys: set[str] | None = None
 
-        self._changed_keys = None
+        self._changed_keys: set[str] | None = None
 
-        self._sub_items = None
+        self._sub_items: dict[str, TrackChangesItem] | None = None
 
-    def __getitem__(self, key):
+    def __getitem__(self, key: str) -> TrackChangesItem:
         """Getter looks into subitems if object is dictionary."""
 
         if self._sub_items is None:
             self._prepare_sub_items()
         return self._sub_items[key]
 
-    def __bool__(self):
+    def __bool__(self) -> bool:
         """Boolean of object is if old and new value are the same."""
 
         return self._changed
 
-    def get(self, key, default=None):
+    def get(
+        self, key: str, default: TrackChangesItem | None = None
+    ) -> TrackChangesItem | None:
         """Try to get sub item."""
 
         if self._sub_items is None:
@@ -115,7 +120,7 @@ class TrackChangesItem:
         return self._sub_items.get(key, default)
 
     @property
-    def old_value(self):
+    def old_value(self) -> Any:
         """Get copy of old value.
 
         Returns:
@@ -125,7 +130,7 @@ class TrackChangesItem:
         return copy.deepcopy(self._old_value)
 
     @property
-    def new_value(self):
+    def new_value(self) -> Any:
         """Get copy of new value.
 
         Returns:
@@ -135,7 +140,7 @@ class TrackChangesItem:
         return copy.deepcopy(self._new_value)
 
     @property
-    def changed(self):
+    def changed(self) -> bool:
         """Value changed.
 
         Returns:
@@ -145,7 +150,7 @@ class TrackChangesItem:
         return self._changed
 
     @property
-    def is_dict(self):
+    def is_dict(self) -> bool:
         """Object can be used as dictionary.
 
         Returns:
@@ -155,18 +160,18 @@ class TrackChangesItem:
         return self._old_is_dict or self._new_is_dict
 
     @property
-    def changes(self):
+    def changes(self) -> dict[str, tuple[Any, Any]]:
         """Get changes in raw data.
 
         This method should be used only if 'is_dict' value is 'True'.
 
         Returns:
-            Dict[str, Tuple[Any, Any]]: Changes are by key in tuple
+            dict[str, tuple[Any, Any]]: Changes are by key in tuple
                 (<old value>, <new value>). If 'is_dict' is 'False' then
                 output is always empty dictionary.
         """
 
-        output = {}
+        output: dict[str, tuple[Any, Any]] = {}
         if not self.is_dict:
             return output
 
@@ -184,13 +189,13 @@ class TrackChangesItem:
 
     # Methods/properties that can be used when 'is_dict' is 'True'
     @property
-    def old_keys(self):
+    def old_keys(self) -> set[str]:
         """Keys from old value.
 
         Empty set is returned if old value is not a dict.
 
         Returns:
-            Set[str]: Keys from old value.
+            set[str]: Keys from old value.
         """
 
         if self._old_keys is None:
@@ -198,13 +203,13 @@ class TrackChangesItem:
         return set(self._old_keys)
 
     @property
-    def new_keys(self):
+    def new_keys(self) -> set[str]:
         """Keys from new value.
 
         Empty set is returned if old value is not a dict.
 
         Returns:
-            Set[str]: Keys from new value.
+            set[str]: Keys from new value.
         """
 
         if self._new_keys is None:
@@ -212,13 +217,13 @@ class TrackChangesItem:
         return set(self._new_keys)
 
     @property
-    def changed_keys(self):
+    def changed_keys(self) -> set[str]:
         """Keys that has changed from old to new value.
 
         Empty set is returned if both old and new value are not a dict.
 
         Returns:
-            Set[str]: Keys of changed keys.
+            set[str]: Keys of changed keys.
         """
 
         if self._changed_keys is None:
@@ -226,14 +231,14 @@ class TrackChangesItem:
         return set(self._changed_keys)
 
     @property
-    def available_keys(self):
+    def available_keys(self) -> set[str]:
         """All keys that are available in old and new value.
 
         Empty set is returned if both old and new value are not a dict.
         Output is Union of 'old_keys' and 'new_keys'.
 
         Returns:
-            Set[str]: All keys from old and new value.
+            set[str]: All keys from old and new value.
         """
 
         if self._available_keys is None:
@@ -241,18 +246,18 @@ class TrackChangesItem:
         return set(self._available_keys)
 
     @property
-    def removed_keys(self):
+    def removed_keys(self) -> set[str]:
         """Key that are not available in new value but were in old value.
 
         Returns:
-            Set[str]: All removed keys.
+            set[str]: All removed keys.
         """
 
         if self._removed_keys is None:
             self._prepare_sub_items()
         return set(self._removed_keys)
 
-    def _prepare_keys(self):
+    def _prepare_keys(self) -> None:
         old_keys = set()
         new_keys = set()
         if self._old_is_dict and self._new_is_dict:
@@ -270,7 +275,7 @@ class TrackChangesItem:
         self._available_keys = old_keys | new_keys
         self._removed_keys = old_keys - new_keys
 
-    def _prepare_sub_items(self):
+    def _prepare_sub_items(self) -> None:
         sub_items = {}
         changed_keys = set()
 
