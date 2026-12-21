@@ -5,12 +5,14 @@ import platform
 import typing
 import collections
 from string import Formatter
-from typing import Optional
+from typing import overload
 
 if typing.TYPE_CHECKING:
     from typing import Union, Literal
 
     PlatformName = Literal["windows", "linux", "darwin"]
+    # 'Union' because mypy does not allow '|' in type aliases
+    #   for Python 3.9
     EnvValue = Union[str, list[str], dict[str, str], dict[str, list[str]]]
 
 
@@ -24,20 +26,45 @@ class DynamicKeyClashError(Exception):
     pass
 
 
+@overload
 def env_value_to_bool(
-    env_key: Optional[str] = None,
-    value: Optional[str] = None,
+    env_key: str | None = None,
+    value: str | None = None,
     default: bool = False,
 ) -> bool:
+    ...
+
+
+@overload
+def env_value_to_bool(
+    env_key: str | None = None,
+    value: str | None = None,
+    *,
+    default: None,
+) -> bool | None:
+    ...
+
+
+def env_value_to_bool(
+    env_key: str | None = None,
+    value: str | None = None,
+    default: bool | None = False,
+) -> bool | None:
     """Convert environment variable value to boolean.
 
     Function is based on value of the environemt variable. Value is lowered
     so function is not case sensitive.
 
+    Args:
+        env_key (str | None): Environment variable name.
+        value (str | None): Value to convert, used instead of 'env_key'.
+        default (bool | None): Value returned when value is not set
+            or not recognized.
+
     Returns:
-        bool: If value match to one of ["true", "yes", "1"] result if True
-            but if value match to ["false", "no", "0"] result is False else
-            default value is returned.
+        bool | None: If value match to one of ["true", "yes", "1"] result
+            if True but if value match to ["false", "no", "0"] result is
+            False else default value is returned.
 
     """
     if value is None and env_key is None:
@@ -56,21 +83,21 @@ def env_value_to_bool(
 
 
 def get_paths_from_environ(
-    env_key: Optional[str] = None,
-    env_value: Optional[str] = None,
+    env_key: str | None = None,
+    env_value: str | None = None,
     return_first: bool = False,
-) -> Optional[Union[str, list[str]]]:
+) -> str | list[str] | None:
     """Return existing paths from specific environment variable.
 
     Args:
-        env_key (Optional[str]): Environment key where should look for paths.
-        env_value (Optional[str]): Value of environment variable.
+        env_key (str | None): Environment key where should look for paths.
+        env_value (str | None): Value of environment variable.
             Argument `env_key` is skipped if this argument is entered.
         return_first (bool): Return first found value or return list of found
             paths. `None` or empty list returned if nothing found.
 
     Returns:
-        Optional[Union[str, list[str]]]: Result of found path/s.
+        str | list[str] | None: Result of found path/s.
 
     """
     existing_paths = []
@@ -106,17 +133,17 @@ def get_paths_from_environ(
 
 def parse_env_variables_structure(
     env: dict[str, EnvValue],
-    platform_name: Optional[PlatformName] = None
+    platform_name: PlatformName | None = None
 ) -> dict[str, str]:
     """Parse environment for platform-specific values and paths as lists.
 
     Args:
-        env (dict): The source environment to read.
-        platform_name (Optional[PlatformName]): Name of platform to parse for.
+        env (dict[str, EnvValue]): The source environment to read.
+        platform_name (PlatformName | None): Name of platform to parse for.
             Defaults to current platform.
 
     Returns:
-        dict: The flattened environment for a platform.
+        dict[str, str]: The flattened environment for a platform.
 
     """
     if platform_name is None:
@@ -188,11 +215,11 @@ class _PartialFormatDict(dict):
     Missing keys are replaced with the return value of __missing__.
 
     """
-    def __init__(self, **kwargs):
+    def __init__(self, **kwargs: str) -> None:
         super().__init__(**kwargs)
         self._missing_template: str = "{{{key}}}"
 
-    def set_missing_template(self, template: str):
+    def set_missing_template(self, template: str) -> None:
         self._missing_template = template
 
     def __missing__(self, key: str) -> str:
@@ -202,14 +229,14 @@ class _PartialFormatDict(dict):
 def _partial_format(
     value: str,
     data: dict[str, str],
-    missing_template: Optional[str] = None,
+    missing_template: str | None = None,
 ) -> str:
     """Return string `s` formatted by `data` allowing a partial format
 
     Arguments:
         value (str): The string that will be formatted
-        data (dict): The dictionary used to format with.
-        missing_template (Optional[str]): The template to use when a key is
+        data (dict[str, str]): The dictionary used to format with.
+        missing_template (str | None): The template to use when a key is
             missing from the data. If `None`, the key will remain unformatted.
 
     Example:
@@ -297,7 +324,7 @@ def compute_env_variables_structure(
 def merge_env_variables(
     src_env: dict[str, str],
     dst_env: dict[str, str],
-    missing_template: Optional[str] = None,
+    missing_template: str | None = None,
 ) -> dict[str, str]:
     """Merge the tools environment with the 'current_env'.
 
@@ -307,11 +334,11 @@ def merge_env_variables(
     Remaining missing variables result in an empty value.
 
     Args:
-        src_env (dict): The dynamic environment
-        dst_env (dict): The target environment variables mapping to merge
-            the dynamic environment into.
-        missing_template (str): Argument passed to '_partial_format' during
-            merging. `None` should keep missing keys unchanged.
+        src_env (dict[str, str]): The dynamic environment
+        dst_env (dict[str, str]): The target environment variables mapping
+            to merge the dynamic environment into.
+        missing_template (str | None): Argument passed to '_partial_format'
+            during merging. `None` should keep missing keys unchanged.
 
     Returns:
         dict[str, str]: The resulting environment after the merge.

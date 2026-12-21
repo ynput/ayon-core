@@ -10,6 +10,7 @@ from pathlib import Path
 import platform
 import sys
 import types
+from typing import Any, Callable, Iterator
 import warnings
 
 from .log import Logger
@@ -92,7 +93,7 @@ class ModuleInfo:
     module: types.ModuleType
 
     # Backwards compatibility - added 27/08/2026
-    def __iter__(self):
+    def __iter__(self) -> Iterator[str | types.ModuleType]:
         # Yield data as tuple for unpacking
         warnings.warn(
             (
@@ -124,7 +125,7 @@ class CrashedModuleInfo:
     exc_info: tuple
 
     # Backwards compatibility - added 27/08/2026
-    def __iter__(self):
+    def __iter__(self) -> Iterator[str | tuple]:
         # Yield data as tuple for unpacking
         warnings.warn(
             (
@@ -162,7 +163,7 @@ class ModulesResult:
         self.crashed.append(CrashedModuleInfo(path, exc_info))
 
     # Backwards compatibility - added 27/08/2026
-    def __iter__(self):
+    def __iter__(self) -> Iterator[list[ModuleInfo] | list[CrashedModuleInfo]]:
         # Yield data as tuple for unpacking
         warnings.warn(
             (
@@ -346,7 +347,9 @@ def import_module_from_dirpath(
     return module
 
 
-def is_func_signature_supported(func, *args, **kwargs):
+def is_func_signature_supported(
+    func: Callable[..., Any], *args: Any, **kwargs: Any
+) -> bool:
     """Check if a function signature supports passed args and kwargs.
 
     This check does not actually call the function, just look if function can

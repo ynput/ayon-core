@@ -1,13 +1,19 @@
+from __future__ import annotations
+
 import re
+import logging
+from typing import Any, Iterable, Mapping
 
 from .log import Logger
 
 log = Logger.get_logger(__name__)
 
 
-def compile_list_of_regexes(in_list):
+def compile_list_of_regexes(
+    in_list: Iterable[str | None] | None,
+) -> list[re.Pattern[str]]:
     """Convert strings in entered list to compiled regex objects."""
-    regexes = list()
+    regexes: list[re.Pattern[str]] = list()
     if not in_list:
         return regexes
 
@@ -25,7 +31,10 @@ def compile_list_of_regexes(in_list):
     return regexes
 
 
-def _profile_exclusion(matching_profiles, logger):
+def _profile_exclusion(
+    matching_profiles: list[tuple[dict[str, Any], list[bool]]],
+    logger: logging.Logger | logging.LoggerAdapter,
+) -> dict[str, Any] | None:
     """Find out most matching profile byt host, task and family match.
 
     Profiles are selectively filtered. Each item in passed argument must
@@ -40,11 +49,12 @@ def _profile_exclusion(matching_profiles, logger):
     profiles is returned.
 
     Args:
-        matching_profiles (list): Profiles with same scores. Each item is tuple
-            with (profile, profile values)
+        matching_profiles (list[tuple[dict[str, Any], list[bool]]]): Profiles
+            with same scores. Each item is tuple with
+            (profile, profile values)
 
     Returns:
-        dict: Most matching profile.
+        dict[str, Any] | None: Most matching profile.
     """
     if not matching_profiles:
         return None
@@ -73,7 +83,9 @@ def _profile_exclusion(matching_profiles, logger):
     return matching_profiles[0][0]
 
 
-def fullmatch(regex, string, flags=0):
+def fullmatch(
+    regex: str | re.Pattern[str], string: str, flags: int = 0
+) -> re.Match[str] | None:
     """Emulate python-3.4 re.fullmatch()."""
     matched = re.match(regex, string, flags=flags)
     if matched and matched.span()[1] == len(string):
@@ -81,12 +93,16 @@ def fullmatch(regex, string, flags=0):
     return None
 
 
-def validate_value_by_regexes(value, in_list):
+def validate_value_by_regexes(
+    value: str | None,
+    in_list: str | list[str] | tuple[str, ...] | set[str] | None,
+) -> int:
     """Validates in any regex from list match entered value.
 
     Args:
-        value (str): String where regexes is checked.
-        in_list (list): List with regexes.
+        value (str | None): String where regexes is checked.
+        in_list (str | list[str] | tuple[str, ...] | set[str] | None): List
+            with regexes.
 
     Returns:
         int: Returns `0` when list is not set, is empty or contain "*".
@@ -119,7 +135,12 @@ def validate_value_by_regexes(value, in_list):
     return -1
 
 
-def filter_profiles(profiles_data, key_values, keys_order=None, logger=None):
+def filter_profiles(
+    profiles_data: list[dict[str, Any]] | None,
+    key_values: Mapping[str, str | None],
+    keys_order: Iterable[str] | None = None,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
+) -> dict[str, Any] | None:
     """ Filter profiles by entered key -> values.
 
     Profile if marked with score for each key/value from `key_values` with
@@ -138,16 +159,19 @@ def filter_profiles(profiles_data, key_values, keys_order=None, logger=None):
     matter).
 
     Args:
-        profiles_data (list): Profile definitions as dictionaries.
-        key_values (dict): Mapping of Key <-> Value. Key is checked if is
-            available in profile and if Value is matching it's values.
-        keys_order (list, tuple): Order of keys from `key_values` which matters
-            only when multiple profiles have same score.
-        logger (logging.Logger): Optionally can be passed different logger.
+        profiles_data (list[dict[str, Any]] | None): Profile definitions as
+            dictionaries.
+        key_values (Mapping[str, str | None]): Mapping of Key <-> Value. Key
+            is checked if is available in profile and if Value is matching
+            it's values.
+        keys_order (Iterable[str] | None): Order of keys from `key_values`
+            which matters only when multiple profiles have same score.
+        logger (logging.Logger | logging.LoggerAdapter | None): Optionally can
+            be passed different logger.
 
     Returns:
-        dict/None: Return most matching profile or None if none of profiles
-            match at least one criteria.
+        dict[str, Any] | None: Return most matching profile or None if none
+            of profiles match at least one criteria.
     """
     if not profiles_data:
         return None

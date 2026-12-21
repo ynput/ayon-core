@@ -10,7 +10,16 @@ import platform
 import warnings
 import functools
 from dataclasses import dataclass
-from typing import Optional
+from typing import (
+    Any,
+    BinaryIO,
+    Callable,
+    Iterator,
+    Literal,
+    Sequence,
+    TypeVar,
+    overload,
+)
 
 import xml.etree.ElementTree
 
@@ -74,8 +83,22 @@ VIDEO_EXTENSIONS = {
     ".roq", ".svi", ".vob", ".webm", ".wmv", ".yuv"
 }
 
+_F = TypeVar("_F", bound=Callable[..., Any])
 
-def deprecated(new_destination):
+
+@overload
+def deprecated(new_destination: _F) -> _F:
+    ...
+
+
+@overload
+def deprecated(new_destination: str | None) -> Callable[[_F], _F]:
+    ...
+
+
+def deprecated(
+    new_destination: _F | str | None,
+) -> _F | Callable[[_F], _F]:
     """Mark functions as deprecated.
 
     It will result in a warning being emitted when the function is used.
@@ -86,7 +109,7 @@ def deprecated(new_destination):
         func = new_destination
         new_destination = None
 
-    def _decorator(decorated_func):
+    def _decorator(decorated_func: _F) -> _F:
         if new_destination is None:
             warning_message = (
                 " Please check content of deprecated function to figure out"
@@ -98,7 +121,7 @@ def deprecated(new_destination):
             )
 
         @functools.wraps(decorated_func)
-        def wrapper(*args, **kwargs):
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
             warnings.simplefilter("always", DeprecationWarning)
             warnings.warn(
                 (
@@ -109,7 +132,7 @@ def deprecated(new_destination):
                 stacklevel=4
             )
             return decorated_func(*args, **kwargs)
-        return wrapper
+        return wrapper  # type: ignore[return-value]
 
     if func is None:
         return _decorator
@@ -125,7 +148,7 @@ class MissingRGBAChannelsError(ValueError):
     """
 
 
-def get_transcode_temp_directory():
+def get_transcode_temp_directory() -> str:
     """Creates temporary folder for transcoding.
 
     Its local, in case of farm it is 'local' to the farm machine.
@@ -137,20 +160,54 @@ def get_transcode_temp_directory():
     )
 
 
+@overload
+def get_oiio_info_for_input(
+    filepath: str,
+    *,
+    subimages: Literal[False] = False,
+    verbose: bool = True,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
+) -> dict[str, Any]:
+    ...
+
+
+@overload
+def get_oiio_info_for_input(
+    filepath: str,
+    *,
+    subimages: Literal[True],
+    verbose: bool = True,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
+) -> list[dict[str, Any]]:
+    ...
+
+
+@overload
 def get_oiio_info_for_input(
     filepath: str,
     *,
     subimages: bool = False,
     verbose: bool = True,
-    logger: logging.Logger = None,
-):
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
+) -> dict[str, Any] | list[dict[str, Any]]:
+    ...
+
+
+def get_oiio_info_for_input(
+    filepath: str,
+    *,
+    subimages: bool = False,
+    verbose: bool = True,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
+) -> dict[str, Any] | list[dict[str, Any]]:
     """Call oiiotool to get information about input and return stdout.
 
     Args:
         filepath (str): Path to file.
         subimages (bool): include info about subimages in the output.
         verbose (bool): get the full metadata about each input image.
-        logger (logging.Logger): Logger used for logging.
+        logger (logging.Logger | logging.LoggerAdapter | None): Logger used for
+            logging.
 
     Stdout should contain xml format string.
     """
@@ -204,7 +261,7 @@ def get_oiio_info_for_input(
 class RationalToInt:
     """Rational value stored as division of 2 integers using string."""
 
-    def __init__(self, string_value):
+    def __init__(self, string_value: str) -> None:
         parts = string_value.split("/")
         top = float(parts[0])
         bottom = 1.0
@@ -215,27 +272,31 @@ class RationalToInt:
         self._string_value = string_value
 
     @property
-    def value(self):
+    def value(self) -> float:
         return self._value
 
     @property
-    def string_value(self):
+    def string_value(self) -> str:
         return self._string_value
 
-    def __format__(self, *args, **kwargs):
+    def __format__(self, *args: Any, **kwargs: Any) -> str:
         return self._string_value.__format__(*args, **kwargs)
 
-    def __float__(self):
+    def __float__(self) -> float:
         return self._value
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self._string_value
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "<{}> {}".format(self.__class__.__name__, self._string_value)
 
 
-def convert_value_by_type_name(value_type, value, logger=None):
+def convert_value_by_type_name(
+    value_type: str,
+    value: str,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
+) -> Any:
     """Convert value to proper type based on type name.
 
     In some cases value types have custom python class.
@@ -260,7 +321,7 @@ def convert_value_by_type_name(value_type, value, logger=None):
     # Matrix should be always have square size of element 3x3, 4x4
     # - are returned as list of lists
     if value_type in ("matrix", "matrixd"):
-        output = []
+        output: list[Any] = []
         parts = value.split(",")
         parts_len = len(parts)
         if parts_len == 1:
@@ -324,9 +385,12 @@ def convert_value_by_type_name(value_type, value, logger=None):
     return value
 
 
-def parse_oiio_xml_output(xml_string, logger=None):
+def parse_oiio_xml_output(
+    xml_string: str,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
+) -> dict[str, Any]:
     """Parse xml output from OIIO info command."""
-    output = {}
+    output: dict[str, Any] = {}
     if not xml_string:
         return output
 
@@ -345,7 +409,7 @@ def parse_oiio_xml_output(xml_string, logger=None):
         logger = Logger.get_logger("OIIO-xml-parse")
 
     tree = xml.etree.ElementTree.fromstring(xml_string)
-    attribs = {}
+    attribs: dict[str, Any] = {}
     output["attribs"] = attribs
     for child in tree:
         tag_name = child.tag
@@ -389,8 +453,8 @@ def parse_oiio_xml_output(xml_string, logger=None):
 def get_review_info_by_layer_name(
     channel_names: list[str],
     *,
-    review_layers: Optional[list[str]] = None
-) -> list[dict]:
+    review_layers: list[str] | None = None
+) -> list[dict[str, Any]]:
     """Get channels info grouped by layer name.
 
     Finds all layers in channel names and returns list of dictionaries with
@@ -424,14 +488,16 @@ def get_review_info_by_layer_name(
 
     Args:
         channel_names (list[str]): List of channel names.
-        review_layers (Optional[list[str]]): List of reviewable layers.
+        review_layers (list[str] | None): List of reviewable layers.
 
     Returns:
-        list[dict]: List of channels information.
+        list[dict[str, Any]]: List of channels information.
     """
 
     layer_names_order = []
-    channels_by_layer_name = collections.defaultdict(dict)
+    channels_by_layer_name: dict[str, dict[str, str]] = (
+        collections.defaultdict(dict)
+    )
     for channel_name in channel_names:
         layer_name = ""
         last_part = channel_name
@@ -540,8 +606,8 @@ def get_review_info_by_layer_name(
 def get_convert_rgb_channels(
     channel_names: list[str],
     *,
-    review_layers: Optional[list[str]] = None,
-) -> Optional[tuple[str, str, str, Optional[str]]]:
+    review_layers: list[str] | None = None,
+) -> tuple[str, str, str, str | None] | None:
     """Get first available RGB(A) group from channels info.
 
     ## Examples
@@ -566,10 +632,10 @@ def get_convert_rgb_channels(
 
     Args:
         channel_names (list[str]): List of channel names.
-        review_layers (Optional[list[str]]): List of reviewable layers.
+        review_layers (list[str] | None): List of reviewable layers.
 
     Returns:
-        Union[NoneType, tuple[str, str, str, Union[str, None]]]: Tuple of
+        NoneType | tuple[str, str, str, str | None]: Tuple of
             4 channel names defying channel names for R, G, B, A or None
             if there is not any layer with RGB combination.
     """
@@ -590,16 +656,16 @@ def get_convert_rgb_channels(
 def get_review_layer_name(
     src_filepath: str,
     *,
-    review_layers: Optional[list[str]] = None,
-) -> Optional[str]:
+    review_layers: list[str] | None = None,
+) -> str | None:
     """Find layer name that could be used for review.
 
     Args:
         src_filepath (str): Path to input file.
-        review_layers (Optional[list[str]]): List of reviewable layers.
+        review_layers (list[str] | None): List of reviewable layers.
 
     Returns:
-        Union[str, None]: Layer name of None.
+        str | None: Layer name of None.
     """
 
     ext = os.path.splitext(src_filepath)[-1].lower()
@@ -628,15 +694,15 @@ def get_review_layer_name(
 def should_convert_for_ffmpeg(
     src_filepath: str,
     *,
-    review_layers: Optional[list[str]] = None,
-) -> Optional[bool]:
+    review_layers: list[str] | None = None,
+) -> bool | None:
     """Find out if input should be converted for ffmpeg.
 
     Currently cares only about exr inputs and is based on OpenImageIO.
 
     Args:
         src_filepath (str): Path to input file.
-        review_layers (Optional[list[str]]): List of reviewable layers.
+        review_layers (list[str] | None): List of reviewable layers.
 
     Returns:
         bool/NoneType: True if should be converted, False if should not and
@@ -688,7 +754,7 @@ def should_convert_for_ffmpeg(
 
 
 def _get_attributes_to_erase(
-    input_info: dict, logger: logging.Logger
+    input_info: dict[str, Any], logger: logging.Logger | logging.LoggerAdapter
 ) -> list[str]:
     """FFMPEG does not support some attributes in metadata."""
     erase_attrs: dict[str, str] = {}  # Attr name to reason mapping
@@ -719,12 +785,12 @@ def _get_attributes_to_erase(
 
 
 def convert_input_paths_for_ffmpeg(
-    input_paths: str,
+    input_paths: list[str],
     output_dir: str,
     # TODO move 'review_layers' before logger
-    logger: logging.Logger = None,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
     *,
-    review_layers: Optional[list[str]] = None,
+    review_layers: list[str] | None = None,
 ) -> None:
     """Convert source file to format supported in ffmpeg.
 
@@ -738,12 +804,13 @@ def convert_input_paths_for_ffmpeg(
         frame template
 
     Args:
-        input_paths (str): Paths that should be converted. It is expected that
-            contains single file or image sequence of same type.
+        input_paths (list[str]): Paths that should be converted. It is
+            expected that contains single file or image sequence of same type.
         output_dir (str): Path to directory where output will be rendered.
             Must not be same as input's directory.
-        logger (logging.Logger): Logger used for logging.
-        review_layers (Optional[list[str]]): List of reviewable layers.
+        logger (logging.Logger | logging.LoggerAdapter | None): Logger used for
+            logging.
+        review_layers (list[str] | None): List of reviewable layers.
 
     Raises:
         ValueError: If input filepath has extension not supported by function.
@@ -810,7 +877,7 @@ def convert_input_paths_for_ffmpeg(
             ])
             # Use printf-style token ('%04d' or '%d' for unpadded frames)
             if input_item.padding != 0:
-                input_item: str = input_item.format("{head}{padding}{tail}")
+                input_item = input_item.format("{head}{padding}{tail}")
             else:
                 head = input_item.format("{head}")
                 tail = input_item.format("{tail}")
@@ -846,12 +913,16 @@ def convert_input_paths_for_ffmpeg(
 
 
 # FFMPEG functions
-def get_ffprobe_data(path_to_file, logger=None):
+def get_ffprobe_data(
+    path_to_file: str,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
+) -> dict[str, Any]:
     """Load data about entered filepath via ffprobe.
 
     Args:
         path_to_file (str): absolute path
-        logger (logging.Logger): injected logger, if empty new is created
+        logger (logging.Logger | logging.LoggerAdapter | None): injected
+            logger, if empty new is created
     """
     if not logger:
         logger = Logger.get_logger(__name__)
@@ -875,7 +946,7 @@ def get_ffprobe_data(path_to_file, logger=None):
     logger.debug("FFprobe command: {}".format(
         subprocess.list2cmdline(args)
     ))
-    kwargs = {
+    kwargs: dict[str, Any] = {
         "stdout": subprocess.PIPE,
         "stderr": subprocess.PIPE,
     }
@@ -902,22 +973,29 @@ def get_ffprobe_data(path_to_file, logger=None):
     return json.loads(popen_stdout)
 
 
-def get_ffprobe_streams(path_to_file, logger=None):
+def get_ffprobe_streams(
+    path_to_file: str,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
+) -> list[dict[str, Any]]:
     """Load streams from entered filepath via ffprobe.
 
     Args:
         path_to_file (str): absolute path
-        logger (logging.Logger): injected logger, if empty new is created
+        logger (logging.Logger | logging.LoggerAdapter | None): injected
+            logger, if empty new is created
     """
     return get_ffprobe_data(path_to_file, logger)["streams"]
 
 
-def get_ffmpeg_format_args(ffprobe_data, source_ffmpeg_cmd=None):
+def get_ffmpeg_format_args(
+    ffprobe_data: dict[str, Any], source_ffmpeg_cmd: str | None = None
+) -> list[str]:
     """Copy format from input metadata for output.
 
     Args:
-        ffprobe_data(dict): Data received from ffprobe.
-        source_ffmpeg_cmd(str): Command that created input if available.
+        ffprobe_data(dict[str, Any]): Data received from ffprobe.
+        source_ffmpeg_cmd(str | None): Command that created input if
+            available.
     """
     input_format = ffprobe_data.get("format") or {}
     format_name = input_format.get("format_name") or ""
@@ -928,18 +1006,20 @@ def get_ffmpeg_format_args(ffprobe_data, source_ffmpeg_cmd=None):
     return []
 
 
-def _ffmpeg_mxf_format_args(ffprobe_data, source_ffmpeg_cmd):
+def _ffmpeg_mxf_format_args(
+    ffprobe_data: dict[str, Any], source_ffmpeg_cmd: str | None
+) -> list[str]:
     input_format = ffprobe_data["format"]
     format_tags = input_format.get("tags") or {}
     operational_pattern_ul = format_tags.get("operational_pattern_ul") or ""
-    output = []
+    output: list[str] = []
     if operational_pattern_ul == "060e2b34.04010102.0d010201.10030000":
         output.extend(["-f", "mxf_opatom"])
     return output
 
 
-def _ffmpeg_mov_format_args(ffprobe_data: dict) -> list[str]:
-    output = []
+def _ffmpeg_mov_format_args(ffprobe_data: dict[str, Any]) -> list[str]:
+    output: list[str] = []
     filepath = ffprobe_data["format"].get("filename")
     if not filepath:
         return output
@@ -976,7 +1056,9 @@ class _MovAtomsInfo:
     has_metadata_keys: bool = False
 
 
-def _iter_mov_atoms(stream, start: int, end: int):
+def _iter_mov_atoms(
+    stream: BinaryIO, start: int, end: int
+) -> Iterator[tuple[bytes, int, int]]:
     """Iterate over atoms in range of mov/mp4 file.
 
     Only atom headers are read, the stream is moved to the end of atom
@@ -1022,7 +1104,7 @@ def _iter_mov_atoms(stream, start: int, end: int):
         position = atom_end
 
 
-def _mov_meta_has_keys(stream, start: int, end: int) -> bool:
+def _mov_meta_has_keys(stream: BinaryIO, start: int, end: int) -> bool:
     # ISO 'meta' atom starts with 4 bytes of version and flags, which
     #   are '0', QuickTime 'meta' atom starts directly with child atoms
     stream.seek(start)
@@ -1035,7 +1117,9 @@ def _mov_meta_has_keys(stream, start: int, end: int) -> bool:
     return False
 
 
-def _mov_moov_has_metadata_keys(stream, start: int, end: int) -> bool:
+def _mov_moov_has_metadata_keys(
+    stream: BinaryIO, start: int, end: int
+) -> bool:
     # Metadata with custom keys are in 'moov/udta/meta' (ffmpeg) or
     #   in 'moov/meta' (QuickTime)
     for atom_type, atom_start, atom_end in _iter_mov_atoms(
@@ -1095,12 +1179,17 @@ def _get_mov_atoms_info(filepath: str) -> _MovAtomsInfo:
     return atoms_info
 
 
-def get_ffmpeg_codec_args(ffprobe_data, source_ffmpeg_cmd=None, logger=None):
+def get_ffmpeg_codec_args(
+    ffprobe_data: dict[str, Any],
+    source_ffmpeg_cmd: str | None = None,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
+) -> list[str]:
     """Copy codec from input metadata for output.
 
     Args:
-        ffprobe_data(dict): Data received from ffprobe.
-        source_ffmpeg_cmd(str): Command that created input if available.
+        ffprobe_data(dict[str, Any]): Data received from ffprobe.
+        source_ffmpeg_cmd(str | None): Command that created input if
+            available.
     """
     if logger is None:
         logger = Logger.get_logger(__name__)
@@ -1162,8 +1251,10 @@ def get_ffmpeg_codec_args(ffprobe_data, source_ffmpeg_cmd=None, logger=None):
     return output
 
 
-def _ffmpeg_prores_codec_args(stream_data, source_ffmpeg_cmd):
-    output = []
+def _ffmpeg_prores_codec_args(
+    stream_data: dict[str, Any], source_ffmpeg_cmd: str | None
+) -> list[str]:
+    output: list[str] = []
 
     tags = stream_data.get("tags") or {}
     encoder = tags.get("encoder") or ""
@@ -1201,7 +1292,9 @@ def _ffmpeg_prores_codec_args(stream_data, source_ffmpeg_cmd):
     return output
 
 
-def _ffmpeg_h264_codec_args(stream_data, source_ffmpeg_cmd):
+def _ffmpeg_h264_codec_args(
+    stream_data: dict[str, Any], source_ffmpeg_cmd: str | None
+) -> list[str]:
     output = ["-codec:v", "h264"]
 
     # Use arguments from source if are available source arguments
@@ -1240,7 +1333,7 @@ _AV1_ENCODER_PREFERENCE = (
 )
 
 
-def _pick_av1_encoder():
+def _pick_av1_encoder() -> str:
     """Return the best available AV1 encoder for this FFmpeg build.
 
     Falls back to the bare ``av1`` codec (FFmpeg picks its own default)
@@ -1253,7 +1346,7 @@ def _pick_av1_encoder():
     return "av1"
 
 
-def _default_av1_crf(stream_data):
+def _default_av1_crf(stream_data: dict[str, Any]) -> str:
     """Pick a default CRF from the input resolution.
 
     CRF is not stored in the source file and cannot be read back, so the
@@ -1269,7 +1362,11 @@ def _default_av1_crf(stream_data):
     return "30"
 
 
-def _ffmpeg_av1_codec_args(stream_data, source_ffmpeg_cmd, logger=None):
+def _ffmpeg_av1_codec_args(
+    stream_data: dict[str, Any],
+    source_ffmpeg_cmd: str | None,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
+) -> list[str]:
     if logger is None:
         logger = logging.getLogger(__name__)
 
@@ -1286,9 +1383,9 @@ def _ffmpeg_av1_codec_args(stream_data, source_ffmpeg_cmd, logger=None):
     # args. Rate-control args ('-b:v'/'-maxrate'/'-bufsize') are
     # intentionally NOT copied: every output frame is a keyframe, so a cap
     # meant for a long-GOP encode destroys quality.
-    copied = set()
+    copied: set[str] = set()
     if source_ffmpeg_cmd:
-        copy_args = []
+        copy_args: list[str] = []
         if uses_crf:
             copy_args.append("-crf")
         if uses_preset:
@@ -1367,7 +1464,9 @@ def _find_closest_dnxhd_bitrate(
     return str(int(closest_mbps * 1_000_000))
 
 
-def _ffmpeg_dnxhd_codec_args(stream_data, source_ffmpeg_cmd):
+def _ffmpeg_dnxhd_codec_args(
+    stream_data: dict[str, Any], source_ffmpeg_cmd: str | None
+) -> list[str]:
     output = ["-codec:v", "dnxhd"]
 
     # Use source profile (profiles in metadata are not usable in args directly)
@@ -1404,7 +1503,7 @@ def _ffmpeg_dnxhd_codec_args(stream_data, source_ffmpeg_cmd):
         bit_rate_args = ("-b:v", "-vb",)
         # Separate the two variables in case something else should be copied
         #   from source command
-        copy_args = []
+        copy_args: list[str] = []
         copy_args.extend(bit_rate_args)
 
         args = source_ffmpeg_cmd.split(" ")
@@ -1434,7 +1533,7 @@ def _ffmpeg_dnxhd_codec_args(stream_data, source_ffmpeg_cmd):
     return output
 
 
-def convert_ffprobe_fps_value(str_value):
+def convert_ffprobe_fps_value(str_value: str) -> str:
     """Returns (str) value of fps from ffprobe frame format (120/1)"""
     if str_value == "0/0":
         print("WARNING: Source has \"r_frame_rate\" value set to \"0/0\".")
@@ -1454,7 +1553,7 @@ def convert_ffprobe_fps_value(str_value):
     return str(fps)
 
 
-def convert_ffprobe_fps_to_float(value):
+def convert_ffprobe_fps_to_float(value: str) -> float:
     """Convert string value of frame rate to float.
 
     Copy of 'convert_ffprobe_fps_value' which raises exceptions on invalid
@@ -1465,7 +1564,7 @@ def convert_ffprobe_fps_to_float(value):
         value (str): Value to be converted.
 
     Returns:
-        Float: Converted frame rate in float. If divisor in value is '0' then
+        float: Converted frame rate in float. If divisor in value is '0' then
             '0.0' is returned.
 
     Raises:
@@ -1494,16 +1593,16 @@ def convert_ffprobe_fps_to_float(value):
 # --- Deprecated functions ---
 @deprecated("oiio_color_convert")
 def convert_colorspace(
-    input_path,
-    output_path,
-    config_path,
-    source_colorspace,
-    target_colorspace=None,
-    view=None,
-    display=None,
-    additional_command_args=None,
-    logger=None,
-):
+    input_path: str,
+    output_path: str,
+    config_path: str,
+    source_colorspace: str,
+    target_colorspace: str | None = None,
+    view: str | None = None,
+    display: str | None = None,
+    additional_command_args: list[str] | None = None,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
+) -> None:
     """DEPRECATED function use `oiio_color_convert` instead
 
     Args:
@@ -1511,17 +1610,18 @@ def convert_colorspace(
         output_path (str): Path to output file where result will be stored.
         config_path (str): Path to OCIO config file.
         source_colorspace (str): OCIO valid color space of source files.
-        target_colorspace (str, optional): OCIO valid target color space.
+        target_colorspace (str | None): OCIO valid target color space.
             If filled, 'view' and 'display' must be empty.
-        view (str, optional): Name for target viewer space (OCIO valid).
+        view (str | None): Name for target viewer space (OCIO valid).
             Both 'view' and 'display' must be filled
             (if not 'target_colorspace').
-        display (str, optional): Name for target display-referred
+        display (str | None): Name for target display-referred
             reference space. Both 'view' and 'display' must be filled
             (if not 'target_colorspace').
-        additional_command_args (list, optional): Additional arguments
+        additional_command_args (list[str] | None): Additional arguments
             for oiiotool (like binary depth for .dpx).
-        logger (logging.Logger, optional): Logger used for logging.
+        logger (logging.Logger | logging.LoggerAdapter | None): Logger used for
+            logging.
 
     Returns:
         None: Function returns None.
@@ -1543,22 +1643,22 @@ def convert_colorspace(
 
 
 def oiio_color_convert(
-    input_path,
-    output_path,
-    config_path,
-    source_colorspace,
-    source_display=None,
-    source_view=None,
-    target_colorspace=None,
-    target_display=None,
-    target_view=None,
-    additional_command_args=None,
-    frames: Optional[str] = None,
-    frame_padding: Optional[int] = None,
+    input_path: str,
+    output_path: str,
+    config_path: str,
+    source_colorspace: str | None,
+    source_display: str | None = None,
+    source_view: str | None = None,
+    target_colorspace: str | None = None,
+    target_display: str | None = None,
+    target_view: str | None = None,
+    additional_command_args: list[str] | None = None,
+    frames: str | None = None,
+    frame_padding: int | None = None,
     parallel_frames: bool = False,
-    logger: Optional[logging.Logger] = None,
+    logger: logging.Logger | logging.LoggerAdapter | None = None,
     *,
-    review_layers: Optional[list[str]] = None,
+    review_layers: list[str] | None = None,
 ) -> None:
     """Transcode source file to other with colormanagement.
 
@@ -1575,32 +1675,34 @@ def oiio_color_convert(
             (must follow format of 'input_path', eg. single file or
              sequence in 'file.FRAMESTART-FRAMEEND#.ext', `output.1-3#.tif`)
         config_path (str): path to OCIO config file
-        source_colorspace (Optional[str]): ocio valid color space of source
+        source_colorspace (str | None): ocio valid color space of source
             files. Required unless source_display and source_view are set.
-        source_display (str, optional): name for source display-referred
+        source_display (str | None): name for source display-referred
             reference space (ocio valid). If provided, source_view must also be
             provided, and source_colorspace will be ignored
-        source_view (str, optional): name for source viewer space (ocio valid)
+        source_view (str | None): name for source viewer space (ocio valid)
             If provided, source_display must also be provided, and
             source_colorspace will be ignored
-        target_colorspace (str): ocio valid target color space
+        target_colorspace (str | None): ocio valid target color space
                     if filled, 'view' and 'display' must be empty
-        target_display (str): name for target display-referred reference space
-            (ocio valid) both 'view' and 'display' must be filled (if
-            'target_colorspace')
-        target_view (str): name for target viewer space (ocio valid)
+        target_display (str | None): name for target display-referred
+            reference space (ocio valid) both 'view' and 'display' must be
+            filled (if 'target_colorspace')
+        target_view (str | None): name for target viewer space (ocio valid)
             both 'view' and 'display' must be filled (if 'target_colorspace')
-        additional_command_args (list): arguments for oiiotool (like binary
+        additional_command_args (list[str] | None): arguments for oiiotool
+            (like binary
             depth for .dpx)
-        frames (Optional[str]): Complex frame range to process. This requires
+        frames (str | None): Complex frame range to process. This requires
             input path and output path to use frame token placeholder like
             `#` or `%d`, e.g. file.#.exr
-        frame_padding (Optional[int]): Frame padding to use for the input and
+        frame_padding (int | None): Frame padding to use for the input and
             output when using a sequence filepath.
         parallel_frames (bool): If True, process frames in parallel inside
             the `oiiotool` process. Only supported in OIIO 2.5.20.0+.
-        logger (logging.Logger): Logger used for logging.
-        review_layers (Optional[list[str]]): List of reviewable layers.
+        logger (logging.Logger | logging.LoggerAdapter | None): Logger used for
+            logging.
+        review_layers (list[str] | None): List of reviewable layers.
     Raises:
         ValueError: if misconfigured
 
@@ -1755,10 +1857,10 @@ def get_rescaled_command_arguments(
     target_width: int,
     target_height: int,
     *,
-    target_par: float = None,
-    bg_color: Optional[list[int]] = None,
-    review_layers: Optional[list[str]] = None,
-    log: Optional[logging.Logger] = None,
+    target_par: float | None = None,
+    bg_color: Sequence[float] | None = None,
+    review_layers: list[str] | None = None,
+    log: logging.Logger | logging.LoggerAdapter | None = None,
 ) -> list[str]:
     """Get command arguments for rescaling input to target size.
 
@@ -1768,16 +1870,17 @@ def get_rescaled_command_arguments(
         input_path (str): Path to input file.
         target_width (int): Width of target.
         target_height (int): Height of target.
-        target_par (Optional[float]): Pixel aspect ratio of target.
-        bg_color (Optional[list[int]]): List of 8bit int values for
-            background color. Should be in range 0 - 255.
-        log (Optional[logging.Logger]): Logger used for logging.
-        review_layers (Optional[list[str]]): List of reviewable layers.
+        target_par (float | None): Pixel aspect ratio of target.
+        bg_color (Sequence[float] | None): 8bit int values
+            for RGB of background color in range 0 - 255 and alpha.
+        log (logging.Logger | logging.LoggerAdapter | None): Logger used for
+            logging.
+        review_layers (list[str] | None): List of reviewable layers.
 
     Returns:
         list[str]: List of command arguments.
     """
-    command_args = []
+    command_args: list[str] = []
     target_par = target_par or 1.0
     input_par = 1.0
 
@@ -1900,22 +2003,26 @@ def get_rescaled_command_arguments(
     return command_args
 
 
-def _get_image_dimensions(application, input_path, log):
+def _get_image_dimensions(
+    application: str, input_path: str,
+    log: logging.Logger | logging.LoggerAdapter | None,
+) -> tuple[int, int, str | None]:
     """Uses 'ffprobe' first and then 'oiiotool' if available to get dim.
 
     Args:
         application (str): "oiiotool"|"ffmpeg"
         input_path (str): path to image file
-        log (Optional[logging.Logger]): Logger used for logging.
+        log (logging.Logger | logging.LoggerAdapter | None): Logger used for
+            logging.
     Returns:
-        (tuple) (int, int, dict) - (height, width, sample_aspect_ratio)
+        tuple[int, int, str | None]: (height, width, sample_aspect_ratio)
     Raises:
         RuntimeError if image dimensions couldn't be parsed out.
     """
     # ffmpeg command
     input_file_metadata = get_ffprobe_data(input_path, logger=log)
     input_width = input_height = 0
-    stream = next(
+    stream: dict[str, Any] = next(
         (
             s for s in input_file_metadata["streams"]
             if s.get("codec_type") == "video"
@@ -1946,13 +2053,15 @@ def _get_image_dimensions(application, input_path, log):
     return input_height, input_width, stream_input_par
 
 
-def convert_color_values(application, color_value):
+def convert_color_values(
+    application: str, color_value: Sequence[float]
+) -> str:
     """Get color mapping for ffmpeg and oiiotool.
 
     Args:
         application (str): Application for which command should be created.
-        color_value (tuple[int, int, int, float]): List of 8bit int values
-            for RGBA.
+        color_value (Sequence[float]): RGBA values, 8bit int values
+            for RGB and float alpha.
 
     Returns:
         str: ffmpeg returns hex string, oiiotool is string with floats.
@@ -1979,18 +2088,19 @@ def convert_color_values(application, color_value):
 
 
 def get_oiio_input_and_channel_args(
-    oiio_input_info: dict,
-    alpha_default: float = None,
+    oiio_input_info: dict[str, Any],
+    alpha_default: float | None = None,
     *,
-    review_layers: Optional[list[str]] = None,
+    review_layers: list[str] | None = None,
 ) -> tuple[str, str]:
     """Get input and channel arguments for oiiotool.
     Args:
-        oiio_input_info (dict): Information about input from oiio tool.
+        oiio_input_info (dict[str, Any]): Information about input from
+            oiio tool.
             Should be output of function 'get_oiio_info_for_input' (can be
             called with 'verbose=False').
-        alpha_default (float, optional): Default value for alpha channel.
-        review_layers (Optional[list[str]], optional): List of reviewable
+        alpha_default (float | None): Default value for alpha channel.
+        review_layers (list[str] | None, optional): List of reviewable
             layers.
 
     Returns:
@@ -2035,7 +2145,7 @@ def get_oiio_input_and_channel_args(
     return input_arg, channels_arg
 
 
-def _get_media_mime_type_from_ftyp(content):
+def _get_media_mime_type_from_ftyp(content: bytes) -> str | None:
     if content[8:10] == b"qt":
         return "video/quicktime"
 
@@ -2051,14 +2161,14 @@ def _get_media_mime_type_from_ftyp(content):
     return None
 
 
-def get_media_mime_type(filepath: str) -> Optional[str]:
+def get_media_mime_type(filepath: str) -> str | None:
     """Determine Mime-Type of a file.
 
     Args:
         filepath (str): Path to file.
 
     Returns:
-        Optional[str]: Mime type or None if is unknown mime type.
+        str | None: Mime type or None if is unknown mime type.
 
     """
     # The implementation is identical or better with ayon_api >=1.1.0,

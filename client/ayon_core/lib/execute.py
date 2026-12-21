@@ -6,6 +6,7 @@ import platform
 import json
 import tempfile
 import shlex
+from typing import Any
 
 from .log import Logger
 from .vendor_bin_utils import find_executable
@@ -14,7 +15,13 @@ from .vendor_bin_utils import find_executable
 CREATE_NO_WINDOW = 0x08000000
 
 
-def execute(args, silent=False, cwd=None, env=None, shell=None):
+def execute(
+    args: list[str],
+    silent: bool = False,
+    cwd: str | None = None,
+    env: dict[str, str] | None = None,
+    shell: bool | None = None,
+) -> int:
     """Execute command as process.
 
     This will execute given command as process, monitor its output
@@ -25,11 +32,11 @@ def execute(args, silent=False, cwd=None, env=None, shell=None):
         :mod:`subprocess` module in Python.
 
     Args:
-        args (list): list of arguments passed to process.
+        args (list[str]): list of arguments passed to process.
         silent (bool): control output of executed process.
-        cwd (str): current working directory for process.
-        env (dict): environment variables for process.
-        shell (bool): use shell to execute, default is no.
+        cwd (str | None): current working directory for process.
+        env (dict[str, str] | None): environment variables for process.
+        shell (bool | None): use shell to execute, default is no.
 
     Returns:
         int: return code of process
@@ -88,7 +95,7 @@ def _escape_cmd_ampersands(command: str) -> str:
     return '"'.join(parts)
 
 
-def run_subprocess(*args, **kwargs):
+def run_subprocess(*args: Any, **kwargs: Any) -> str:
     """Convenience method for getting output errors for subprocess.
 
     Output logged when process finish.
@@ -201,14 +208,16 @@ def run_subprocess(*args, **kwargs):
     return full_output
 
 
-def clean_envs_for_ayon_process(env=None):
+def clean_envs_for_ayon_process(
+    env: dict[str, str] | None = None
+) -> dict[str, str]:
     """Modify environments that may affect ayon-launcher process.
 
     Main reason to implement this function is to pop PYTHONPATH which may be
     affected by in-host environments.
 
     Args:
-        env (Optional[dict[str, str]]): Environment variables to modify.
+        env (dict[str, str] | None): Environment variables to modify.
 
     Returns:
         dict[str, str]: Environment variables for ayon process.
@@ -226,7 +235,7 @@ def clean_envs_for_ayon_process(env=None):
 
 
 def _prepare_ayon_launcher_env(
-    add_sys_paths: bool, kwargs: dict
+    add_sys_paths: bool, kwargs: dict[str, Any]
 ) -> dict[str, str]:
     env = kwargs.pop("env", None)
     # Keep env untouched if are passed and not empty
@@ -246,16 +255,18 @@ def _prepare_ayon_launcher_env(
     return env
 
 
-def run_detached_process(args, **kwargs):
+def run_detached_process(
+    args: list[str], **kwargs: Any
+) -> subprocess.Popen:
     """Execute process with passed arguments as separated process.
 
     Example:
-        >>> run_detached_process("run", "./path_to.py")
+        >>> run_detached_process(["run", "./path_to.py"])
 
 
     Args:
-        args (Iterable[str]): AYON cli arguments.
-        **kwargs (dict): Keyword arguments for subprocess.Popen.
+        args (list[str]): AYON cli arguments.
+        **kwargs (Any): Keyword arguments for subprocess.Popen.
 
     Returns:
         subprocess.Popen: Pointer to launched process but it is possible that
@@ -323,7 +334,7 @@ def run_detached_process(args, **kwargs):
 
 
 def run_ayon_launcher_process(
-    *args, add_sys_paths: bool = False, **kwargs
+    *args: str, add_sys_paths: bool = False, **kwargs: Any
 ) -> str:
     """Execute AYON process with passed arguments and wait.
 
@@ -353,7 +364,7 @@ def run_ayon_launcher_process(
 
 
 def run_detached_ayon_launcher_process(
-    *args, add_sys_paths: bool = False, **kwargs
+    *args: str, add_sys_paths: bool = False, **kwargs: Any
 ) -> subprocess.Popen:
     """Execute AYON process with passed arguments and wait.
 
@@ -383,7 +394,7 @@ def run_detached_ayon_launcher_process(
     return run_detached_process(args, env=env, **kwargs)
 
 
-def path_to_subprocess_arg(path):
+def path_to_subprocess_arg(path: str) -> str:
     """Prepare path for subprocess arguments.
 
     Returned path can be wrapped with quotes or kept as is.
@@ -397,7 +408,7 @@ def path_to_subprocess_arg(path):
     return subprocess.list2cmdline([path])
 
 
-def get_ayon_launcher_args(*args):
+def get_ayon_launcher_args(*args: str) -> list[str]:
     """Arguments to run AYON launcher process.
 
     Arguments for subprocess when need to spawn new AYON launcher process.
@@ -428,7 +439,7 @@ def get_ayon_launcher_args(*args):
     return launch_args
 
 
-def get_linux_launcher_args(*args):
+def get_linux_launcher_args(*args: str) -> list[str] | None:
     """Path to application mid process executable.
 
     This function should be able as arguments are different when used
@@ -441,12 +452,12 @@ def get_linux_launcher_args(*args):
         Replace by script in scripts for ayon-launcher.
 
     Args:
-        args (iterable): List of additional arguments added after executable
+        *args (str): Additional arguments added after executable
             argument.
 
     Returns:
-        list: Executables with possible positional argument to script when
-            called from code.
+        list[str] | None: Executables with possible positional argument to
+            script when called from code.
     """
     filename = "app_launcher"
     executable = os.environ["AYON_EXECUTABLE"]
