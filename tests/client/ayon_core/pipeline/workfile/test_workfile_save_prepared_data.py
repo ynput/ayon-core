@@ -200,7 +200,9 @@ def test_after_save_extra_folders_use_context_settings(mocker, tmp_path):
     )
 
     create_extra_folders.assert_called_once()
-    assert create_extra_folders.call_args.args[-1] is PROJECT_SETTINGS
+    assert create_extra_folders.call_args.kwargs["project_settings"] is (
+        PROJECT_SETTINGS
+    )
 
 
 def test_copied_workfile_opens_with_context_data(mocker, tmp_path):
