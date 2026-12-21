@@ -23,6 +23,7 @@ from ayon_core.tools.common_models import (
     WSEventsModel,
     ThumbnailsModel,
     PublishedVersionsModel,
+    TaskTypeItem,
 )
 
 from .abstract import (
@@ -44,7 +45,6 @@ if typing.TYPE_CHECKING:
         FolderItem,
         TaskItem,
         FolderTypeItem,
-        TaskTypeItem,
         StatusItem,
         UserItem,
         PublishedVersionItem,
@@ -287,6 +287,20 @@ class BaseWorkfileController(
         return self._projects_model.get_task_type_items(
             project_name, sender
         )
+
+    def fetch_task_type_item(
+        self, project_name: str, folder_id: str, task_name: str
+    ) -> TaskTypeItem | None:
+        task = ayon_api.get_task_by_name(
+            project_name, folder_id, task_name, fields={"type"}
+        )
+        project = self.get_project_entity(project_name)
+        if not task or not project:
+            return None
+        for task_type in project["taskTypes"]:
+            if task_type["name"] == task["type"]:
+                return TaskTypeItem.from_project_item(task_type)
+        return None
 
     def get_project_status_items(
         self, project_name: str, sender: str | None = None

@@ -9,7 +9,8 @@ from qtpy import QtCore, QtTest, QtWidgets
 
 from ayon_core.host import IWorkfileHost
 from ayon_core.lib.events import emit_event
-from ayon_core.tools.common_models import hierarchy
+from ayon_core.style import get_default_entity_icon_color
+from ayon_core.tools.common_models import TaskTypeItem, hierarchy
 from ayon_core.tools.workfiles.abstract import PublishedWorkfileWrap
 from ayon_core.tools.workfiles.control import BaseWorkfileController
 from ayon_core.tools.workfiles.widgets.window import (
@@ -23,8 +24,13 @@ from ayon_core.ui.components.views import ServerViewManager
 PROJECT_NAME = "test_project"
 TASKS_BY_FOLDER_ID = {
     "sh010": ["comp", "layout"],
-    "sh020": ["comp"],
+    "sh020": ["comp", "layout"],
 }
+TASK_TYPES = [
+    {"name": "Comp", "shortName": "", "icon": "layers", "color": "#ff0000"},
+    # Icon and color are not filled
+    {"name": "Layout", "shortName": "", "icon": "", "color": None},
+]
 
 
 def _rest_folder(folder_id, parent_id, path):
@@ -98,14 +104,13 @@ class _Controller(BaseWorkfileController):
     def get_folder_type_items(self, project_name, sender=None):
         return []
 
+    def get_project_entity(self, project_name):
+        return {"name": project_name, "taskTypes": TASK_TYPES}
+
     def get_task_type_items(self, project_name, sender=None):
         return [
-            SimpleNamespace(
-                name="Comp", short="", icon="layers", color="#ff0000"
-            ),
-            SimpleNamespace(
-                name="Layout", short="", icon="grid_view", color=""
-            ),
+            TaskTypeItem.from_project_item(task_type)
+            for task_type in TASK_TYPES
         ]
 
     def get_project_status_items(self, project_name, sender=None):
@@ -200,6 +205,15 @@ def window(qtbot, monkeypatch, host):
             for task_name in TASKS_BY_FOLDER_ID.get(folder_id, [])
         ],
     )
+    monkeypatch.setattr(
+        hierarchy.ayon_api,
+        "get_task_by_name",
+        lambda project_name, folder_id, task_name, **kwargs: (
+            _task(folder_id, task_name)
+            if task_name in TASKS_BY_FOLDER_ID.get(folder_id, [])
+            else None
+        ),
+    )
     # Views are stored on server
     for name in (
         "get_working_view",
@@ -274,14 +288,39 @@ def test_path_shows_current_context(window):
     assert context_path.text() == "test_project/shots/sq01/sh010/comp"
 
 
-def test_path_shows_task_type_icon(qtbot, window):
-    qtbot.waitUntil(
-        lambda: any(
-            label._icon == "layers"
+def _path_icon(window):
+    """Name and color of the task icon in the path."""
+    return next(
+        (
+            (label._icon, label._icon_color)
             for label in window._context_path._labels
+            if label._icon
+        ),
+        None
+    )
+
+
+def test_path_shows_task_type_icon(qtbot, window, host):
+    qtbot.waitUntil(
+        lambda: _path_icon(window) == ("layers", "#ff0000"), timeout=5000
+    )
+
+    # Folder of the new context is not selected in the window
+    host.get_current_context.return_value = {
+        "project_name": PROJECT_NAME,
+        "folder_path": "/shots/sq01/sh020",
+        "task_name": "layout",
+    }
+    emit_event("taskChanged")
+    # Icon of the previous task is not shown until the type is fetched
+    assert _path_icon(window) is None
+    qtbot.waitUntil(
+        lambda: _path_icon(window) == (
+            "task_alt", get_default_entity_icon_color()
         ),
         timeout=5000,
     )
+    assert window._controller.get_selected_folder_id() == "sh010"
 
 
 @pytest.mark.parametrize("folder_name", ["shots", "sq01", "sh010"])

@@ -9,6 +9,7 @@ from ayon_core.pipeline.actions.workfile import (
     SAVE_CHANGES_FORM_KEY,
     TASK_IN_USE_FORM_KEY,
 )
+from ayon_core.style import get_default_entity_icon_color
 from ayon_core.tools.attribute_defs import AttributeDefinitionsDialog
 from ayon_core.tools.utils import (
     FoldersWidget,
@@ -31,6 +32,7 @@ from ayon_core.ui.components import (
     AYLineEdit,
     AYSegmentedControl,
 )
+from ayon_core.ui.components.task_queue import AsyncTask, get_task_queue
 
 from .files_widget import FilesWidget
 from .save_as_dialog import SaveAsDialog
@@ -226,6 +228,7 @@ class WorkfilesToolWindow(AYContainer):
 
         self._context_path = context_path
         self._project_thumbnail_loader = project_thumbnail_loader
+        self._task_icon_context_id = f"workfiles_task_icon_{id(self)}"
         self._side_panel = side_panel
 
         self._show_timer = show_timer
@@ -313,8 +316,6 @@ class WorkfilesToolWindow(AYContainer):
         col_layout = AYVBoxLayout(col_widget, margin=0, spacing=4)
         col_layout.addWidget(header_widget, 0)
         col_layout.addWidget(tasks_widget, 1)
-
-        tasks_widget.refreshed.connect(self._on_tasks_refreshed)
 
         self._tasks_widget = tasks_widget
         self._tasks_header_widget = header_widget
@@ -464,19 +465,10 @@ class WorkfilesToolWindow(AYContainer):
     def _on_current_context_changed(self) -> None:
         # Window is refreshed when it is shown
         if self.isVisible():
-            self._update_context_path(use_task_type=True)
+            self._update_context_path()
 
-    def _on_tasks_refreshed(self) -> None:
-        self._update_context_path(use_task_type=True)
-
-    def _update_context_path(self, use_task_type: bool = False) -> None:
-        """Show current context of the host.
-
-        Args:
-            use_task_type (bool): Update icon of the task. Use it only when
-                tasks are loaded, they would be queried in main thread.
-
-        """
+    def _update_context_path(self) -> None:
+        """Show current context of the host."""
         project_name = self._controller.get_current_project_name()
         if not project_name:
             return
@@ -490,54 +482,47 @@ class WorkfilesToolWindow(AYContainer):
                 parts.append(task_name)
         path = "/".join(parts)
 
-        task_type_item = None
-        if use_task_type:
-            task_type_item = self._get_task_type_item(
-                project_name, context["folder_id"], task_name
-            )
-        if task_type_item is not None:
-            self._context_path.setText(
-                path, task_name, task_type_item.icon, task_type_item.color
-            )
-        # Keep the icon if the context is the same
-        elif path != self._context_path.text():
+        # Keep the task icon if the context is the same
+        if path != self._context_path.text():
             self._context_path.setText(path, task_name)
+        self._load_task_icon(
+            path, project_name, context["folder_id"], task_name
+        )
 
         self._project_thumbnail_loader.load(
             [project_name], self.devicePixelRatioF()
         )
         self._update_project_thumbnail()
 
-    def _get_task_type_item(self, project_name, folder_id, task_name):
-        """Task type of a task in the selected folder.
+    def _load_task_icon(self, path, project_name, folder_id, task_name):
+        """Show icon of the current task once its type is fetched."""
+        task_queue = get_task_queue()
+        # Drop pending fetch of previous context
+        task_queue.clear_context_tasks(self._task_icon_context_id)
+        if not folder_id or not task_name:
+            return
 
-        Tasks of the selected folder are already loaded. Tasks of other
-        folders would have to be queried, which would block the UI.
-        """
-        if (
-            not folder_id
-            or folder_id != self._controller.get_selected_folder_id()
-        ):
-            return None
-        task_type = next(
-            (
-                task_item.task_type
-                for task_item in self._controller.get_task_items(
-                    project_name, folder_id
-                )
-                if task_item.name == task_name
+        controller = self._controller
+        task_queue.enqueue(AsyncTask(
+            name="fetch_current_task_type",
+            function=lambda: controller.fetch_task_type_item(
+                project_name, folder_id, task_name
             ),
-            None
-        )
-        return next(
-            (
-                task_type_item
-                for task_type_item in self._controller.get_task_type_items(
-                    project_name
-                )
-                if task_type_item.name == task_type
+            callback=lambda item: self._on_task_type_fetched(
+                path, task_name, item
             ),
-            None
+            context_id=self._task_icon_context_id,
+        ))
+
+    def _on_task_type_fetched(self, path, task_name, task_type_item):
+        # Context changed meanwhile, or fetching failed
+        if task_type_item is None or path != self._context_path.text():
+            return
+        self._context_path.setText(
+            path,
+            task_name,
+            task_type_item.icon or "task_alt",
+            task_type_item.color or get_default_entity_icon_color(),
         )
 
     def _update_project_thumbnail(self) -> None:
