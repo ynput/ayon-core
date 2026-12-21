@@ -11,7 +11,6 @@ from .widgets import (
     PublishBtn,
     CreateNextPageOverlay,
     CommentInput,
-    ContextBreadcrumb,
 )
 from .help_widget import HelpDialog
 from .publish_frame import PublishFrame
@@ -32,7 +31,6 @@ __all__ = (
     "PublishBtn",
     "CreateNextPageOverlay",
     "CommentInput",
-    "ContextBreadcrumb",
 
     "HelpDialog",
 

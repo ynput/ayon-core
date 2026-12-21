@@ -21,6 +21,7 @@ from ayon_core.tools.utils import (
     MessageOverlayObject,
     PixmapLabel,
     ConnectionOverlay,
+    ContextBreadcrumb,
 )
 from ayon_core.tools.utils.lib import center_window
 from ayon_core.ui.components import (
@@ -50,7 +51,6 @@ from .widgets import (
 
     CreateNextPageOverlay,
     CommentInput,
-    ContextBreadcrumb,
 )
 
 if typing.TYPE_CHECKING:

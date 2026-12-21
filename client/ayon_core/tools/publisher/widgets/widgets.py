@@ -13,7 +13,6 @@ from ayon_core.style import get_objected_colors
 from ayon_core.ui.components import (
     AYButton,
     AYFrame,
-    AYHBoxLayout,
     AYLabel,
     AYLineEdit,
     AYMenu,
@@ -261,81 +260,6 @@ class PublishBtn(AYButton):
             icon_fill=True,
             tooltip="Publish",
         )
-
-
-class ContextBreadcrumb(QtWidgets.QWidget):
-    """Context title shown as path, the last item is highlighted."""
-
-    def __init__(self, parent: QtWidgets.QWidget) -> None:
-        super().__init__(parent)
-        icon_color = get_ayon_style().model.palette()[
-            "--md-ref-palette-neutral-variant50"
-        ]
-        icon_label = AYLabel(
-            parent=self,
-            icon="folder",
-            icon_size=16,
-            icon_color=icon_color,
-        )
-        layout = AYHBoxLayout(self, margin=0, spacing=4)
-        layout.addWidget(icon_label, 0)
-
-        self._icon_label = icon_label
-        self._icon_color = icon_color
-        self._layout = layout
-        self._labels: list[AYLabel] = []
-        self._text = ""
-
-    def text(self) -> str:
-        return self._text
-
-    def setText(
-        self,
-        text: str | None,
-        task_name: str | None = None,
-        task_icon: str | None = None,
-        task_icon_color: str | None = None,
-    ) -> None:
-        """Set context title.
-
-        Args:
-            text (str | None): Context title with parts separated by '/'.
-            task_name (str | None): Task name, last part of the title with
-                this name gets the task type icon.
-            task_icon (str | None): Material symbol name of task type.
-            task_icon_color (str | None): Color of task type icon.
-
-        """
-        self._text = text or ""
-        self.setToolTip(self._text)
-        for label in self._labels:
-            self._layout.removeWidget(label)
-            label.deleteLater()
-        self._labels = []
-
-        parts = [part for part in self._text.split("/") if part]
-        self._icon_label.setVisible(bool(parts))
-        for idx, part in enumerate(parts):
-            is_last = idx == len(parts) - 1
-            if idx:
-                self._add_label(AYLabel("/", parent=self, dim=True))
-            if is_last and task_icon and part == task_name:
-                self._add_label(AYLabel(
-                    parent=self,
-                    icon=task_icon,
-                    icon_size=16,
-                    icon_color=task_icon_color or self._icon_color,
-                ))
-            self._add_label(AYLabel(
-                part,
-                parent=self,
-                dim=not is_last,
-                bold=is_last,
-            ))
-
-    def _add_label(self, label: AYLabel) -> None:
-        self._labels.append(label)
-        self._layout.addWidget(label, 0)
 
 
 class CreateInstanceBtn(AYButton):
