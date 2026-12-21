@@ -849,10 +849,10 @@
                     }
                 },
                 "danger": {
-                    "background-color": "--md-sys-color-error-container-dark",
-                    "color": "--md-sys-color-on-error-container-dark",
+                    "color": "--md-sys-color-error-dark",
                     "hover": {
-                        "background-color": "--md-ref-palette-error25"
+                        "background-color": "--md-sys-color-error-container-dark",
+                        "color": "--md-sys-color-on-error-container-dark"
                     }
                 },
                 "low": {
