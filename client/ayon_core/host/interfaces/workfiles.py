@@ -963,7 +963,12 @@ class IWorkfileHost(AbstractHost):
 
         The context can be used to prepare the new workfile, e.g. its
             resolution. Unsaved changes of the current workfile are
-            discarded and the new workfile is not saved.
+            discarded.
+
+        The new workfile should stay unsaved. Some DCCs can only work in
+            a file that exists on disk. Then the integration saves
+            the new workfile itself and creates its workfile entity, e.g.
+            with 'save_workfile_with_context'.
 
         Args:
             new_workfile_context (NewWorkfileContext): Context of the new
@@ -1183,9 +1188,13 @@ class IWorkfileHost(AbstractHost):
     ) -> None:
         """Start a new empty workfile in the context.
 
-        The current context is changed to the passed context. The new
-            workfile is not saved. Unsaved changes of the current workfile
-            are discarded, ask a user to save them before calling this.
+        The current context is changed to the passed context. Unsaved
+            changes of the current workfile are discarded, ask a user to
+            save them before calling this.
+
+        The new workfile is not saved, unless the DCC needs a file on
+            disk. Then the integration saves it and creates the workfile
+            entity, see 'create_new_workfile'.
 
         Available only if 'supports_new_workfile' is 'True'.
 

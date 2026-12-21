@@ -17,7 +17,8 @@ class NewWorkfileAction(WorkfileSimpleActionPlugin):
     A user is asked if wants to work on a task that is in use by other
         users and what to do with unsaved changes of the current workfile
         first. Then the host starts a new empty workfile in the selected
-        task. The new workfile is not saved.
+        task. The new workfile is not saved, unless the DCC needs a file
+        on disk.
 
     Available only if the host integration supports new workfiles.
     """

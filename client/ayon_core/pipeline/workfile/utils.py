@@ -617,8 +617,9 @@ def create_new_workfile(
     """Start a new empty workfile in the host.
 
     Helper function to start a new workfile. The current context is used
-        if 'new_workfile_context' is not passed in. The new workfile is not
-        saved and unsaved changes of the current workfile are discarded.
+        if 'new_workfile_context' is not passed in. Unsaved changes of
+        the current workfile are discarded. The new workfile is not saved,
+        unless the DCC needs a file on disk.
 
     Args:
         new_workfile_context (Optional[NewWorkfileContext]): Context of
