@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import re
-import collections
+import collections.abc
 import uuid
 import json
 import copy
@@ -128,6 +128,10 @@ class AbstractAttrDef(metaclass=AbstractAttrDefMeta):
         enabled (Optional[bool]): Item is enabled (for UI purposes).
         hidden (Optional[bool]): DEPRECATED: Use 'visible' instead.
         disabled (Optional[bool]): DEPRECATED: Use 'enabled' instead.
+        section (Optional[str]): Label of section in UI where the item is
+            shown. Items of publish plugins without a section are in
+            the section of the plugin. Only the product and publish
+            settings in Publisher show sections.
 
     """
     type_attributes = []
@@ -145,6 +149,7 @@ class AbstractAttrDef(metaclass=AbstractAttrDefMeta):
         enabled: Optional[bool] = None,
         hidden: Optional[bool] = None,
         disabled: Optional[bool] = None,
+        section: Optional[str] = None,
     ):
         if is_label_horizontal is None:
             is_label_horizontal = True
@@ -163,6 +168,7 @@ class AbstractAttrDef(metaclass=AbstractAttrDefMeta):
         self.is_label_horizontal: bool = is_label_horizontal
         self.visible: bool = visible
         self.enabled: bool = enabled
+        self.section: Optional[str] = section
         self._id: str = uuid.uuid4().hex
 
         self.__init__class__ = AbstractAttrDef
@@ -269,7 +275,8 @@ class AbstractAttrDef(metaclass=AbstractAttrDefMeta):
             "default": self.default,
             "is_label_horizontal": self.is_label_horizontal,
             "visible": self.visible,
-            "enabled": self.enabled
+            "enabled": self.enabled,
+            "section": self.section,
         }
         for attr in self.type_attributes:
             data[attr] = getattr(self, attr)
@@ -686,7 +693,10 @@ class EnumDef(AbstractAttrDef):
 
     def convert_value(self, value):
         if not self.multiselection:
-            if value in self._item_values:
+            if (
+                isinstance(value, collections.abc.Hashable)
+                and value in self._item_values
+            ):
                 return value
             return self.default
 
@@ -1097,6 +1107,7 @@ class FileDef(AbstractAttrDef):
     ):
         if folders is None and extensions is None:
             folders = True
+        if extensions is None:
             extensions = []
 
         if default is None:
@@ -1189,7 +1200,9 @@ class FileDef(AbstractAttrDef):
             dict_items = []
             for item in value:
                 if isinstance(item, str):
-                    string_paths.append(item.strip())
+                    item = item.strip()
+                    if item:
+                        string_paths.append(item)
                 elif isinstance(item, dict):
                     try:
                         FileDefItem.from_dict(item)
@@ -1346,7 +1359,9 @@ def deserialize_attr_defs(
 for _attr_class in (
     UISeparatorDef,
     UILabelDef,
+    ButtonDef,
     UnknownDef,
+    HiddenDef,
     NumberDef,
     TextDef,
     EnumDef,

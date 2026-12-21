@@ -59,6 +59,7 @@ class PublishAttrDefsInfo:
     attr_defs: list[AbstractAttrDef]
     values: dict[str, list[tuple[str, Any, Any]]]
     instance_ids: list[str | None]
+    section_label: str
 
     def to_data(self) -> dict[str, Any]:
         return dict(
@@ -66,6 +67,7 @@ class PublishAttrDefsInfo:
             attr_defs=serialize_attr_defs(self.attr_defs),
             values=self.values,
             instance_ids=self.instance_ids,
+            section_label=self.section_label,
         )
 
     @classmethod
@@ -75,6 +77,7 @@ class PublishAttrDefsInfo:
             attr_defs=deserialize_attr_defs(data["attr_defs"]),
             values=data["values"],
             instance_ids=data["instance_ids"],
+            section_label=data["section_label"],
         )
 
 
@@ -83,30 +86,33 @@ class UIFailInfo:
     message: str
     # Error caused by 'PublishError' exception.
     is_publish_error: bool
+    # Message of the error is written for artists, e.g. 'KnownPublishError'
+    is_known_error: bool = False
+    plugin_id: str | None = None
+    plugin_label: str | None = None
+    instance_id: str | None = None
+    instance_label: str | None = None
 
     @classmethod
-    def from_exception(cls, exc) -> "UIFailInfo":
+    def from_exception(cls, exc, **kwargs) -> "UIFailInfo":
         if isinstance(exc, PublishError):
-            return cls(exc.message, True)
+            return cls(exc.message, True, **kwargs)
 
         if isinstance(exc, KnownPublishError):
-            msg = str(exc)
-        else:
-            msg = (
-                "Something went wrong. Send report"
-                " to your supervisor or Ynput team."
-            )
-        return cls(msg, False)
+            return cls(str(exc), False, is_known_error=True, **kwargs)
+
+        msg = (
+            "Something went wrong. Send the report"
+            " to your pipeline support."
+        )
+        return cls(msg, False, **kwargs)
 
     def to_data(self) -> dict[str, Any]:
-        return dict(
-            message=self.message,
-            is_publish_error=self.is_publish_error,
-        )
+        return asdict(self)
 
     @classmethod
     def from_data(cls, data: dict[str, Any]) -> "UIFailInfo":
-        return cls(data["message"], data["is_publish_error"])
+        return cls(**data)
 
 
 @dataclass
@@ -203,6 +209,8 @@ class UIPublishErrorItem:
         title (str | None): Error title.
         description (str | None): Error description.
         detail (str): Error detail.
+        description_is_markdown (bool): Description is Markdown, otherwise
+            plain text.
 
     """
     instance_id: str | None
@@ -213,6 +221,7 @@ class UIPublishErrorItem:
     title: str | None
     description: str | None
     detail: str | None
+    description_is_markdown: bool = True
 
     @classmethod
     def from_error_item(
@@ -232,6 +241,7 @@ class UIPublishErrorItem:
             title=error_info.title,
             description=error_info.description,
             detail=error_info.detail,
+            description_is_markdown=error_info.description_is_markdown,
         )
 
     def to_data(self) -> dict[str, str | bool | None]:
@@ -250,6 +260,7 @@ class UIPublishErrorItem:
             title=self.title,
             description=self.description,
             detail=self.detail,
+            description_is_markdown=self.description_is_markdown,
         )
 
     @classmethod
@@ -459,6 +470,24 @@ class AbstractPublisherCommon(ABC):
         This can define how the Comment field should behave, like having
         a minimum amount of required characters before being allowed to
         publish.
+
+        """
+        pass
+
+    @abstractmethod
+    def get_creator_icon(
+        self, identifier: str
+    ) -> str | dict[str, Any] | None:
+        """Receive creator's icon by identifier.
+
+        Todos:
+            Icon should be part of 'CreatorItem'.
+
+        Args:
+            identifier (str): Creator's identifier.
+
+        Returns:
+            str | dict[str, Any] | None: Creator's icon string.
 
         """
         pass
@@ -730,24 +759,6 @@ class AbstractPublisherFrontend(AbstractPublisherCommon):
         pass
 
     @abstractmethod
-    def get_creator_icon(
-        self, identifier: str
-    ) -> str | dict[str, Any] | None:
-        """Receive creator's icon by identifier.
-
-        Todos:
-            Icon should be part of 'CreatorItem'.
-
-        Args:
-            identifier (str): Creator's identifier.
-
-        Returns:
-            str | dict[str, Any] | None: Creator's icon string.
-
-        """
-        pass
-
-    @abstractmethod
     def get_pre_create_attribute_defs(
         self, identifier: str
     ) -> list[AbstractAttrDef]:
@@ -940,6 +951,19 @@ class AbstractPublisherFrontend(AbstractPublisherCommon):
         pass
 
     @abstractmethod
+    def has_unsaved_changes(self) -> bool:
+        """Values changed since last reset or save of changes.
+
+        Event 'create.model.unsaved.changes.changed' is emitted when
+            the state changes.
+
+        Returns:
+            bool: There are changes to save.
+
+        """
+        pass
+
+    @abstractmethod
     def save_changes(self) -> bool:
         """Save changes in create context.
 
@@ -1084,6 +1108,22 @@ class AbstractPublisherFrontend(AbstractPublisherCommon):
 
     @abstractmethod
     def get_publish_report(self) -> PublishReport:
+        pass
+
+    @abstractmethod
+    def get_publish_instance_icons(
+        self
+    ) -> dict[str, str | dict[str, Any] | None]:
+        """Icons of publish instances.
+
+        Icon from instance data, or icon of the instance's creator. The
+            context icon is under 'CONTEXT_ID' from its data.
+
+        Returns:
+            dict[str, str | dict[str, Any] | None]: Icon by publish
+                instance id.
+
+        """
         pass
 
     @abstractmethod

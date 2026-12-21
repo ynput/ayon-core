@@ -243,6 +243,7 @@ class _CardOverlay(QWidget):
         self._status_chip = AYLabel(
             self,
             icon_size=16,
+            icon_fill=True,
             variant=AYLabel.Variants.Entity_Label_Filled,
         )
         self._status_chip.hide()

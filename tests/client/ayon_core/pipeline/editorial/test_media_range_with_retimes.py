@@ -559,6 +559,37 @@ def test_img_sequence_frozen_frame():
     )
 
 
+def test_img_sequence_frozen_frame_resolve():
+    """
+    Img sequence clip (Resolve, no timecode)
+    available files = 1000-1100
+    available_range = 0-101 25fps
+    source_range = 0-99 25fps
+    speed = 0.0
+    """
+    expected_data = {
+        'mediaIn': 1000,
+        'mediaOut': 1000,
+        'handleStart': 0,
+        'handleEnd': 0,
+        'speed': 0.0,
+        'versionData': {
+            'retime': True,
+            'speed': 0.0,
+            'timewarps': [],
+            'handleStart': 0,
+            'handleEnd': 0,
+        }
+    }
+
+    _check_expected_retimed_values(
+        "img_seq_freeze_frame_resolve.json",
+        expected_data,
+        handle_start=10,
+        handle_end=10,
+    )
+
+
 def test_img_sequence_timewarp_beyond_range():
     """
     Img sequence clip
