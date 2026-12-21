@@ -25,22 +25,43 @@ from .icon_definitions import (
 )
 
 if typing.TYPE_CHECKING:
-    from typing import Union, TypedDict, Pattern
+    from typing import Union, TypedDict, Pattern, Sequence
     from typing_extensions import Self, NotRequired
 
     class EnumItemDict(TypedDict):
+        """Enum item after conversion with 'prepare_enum_items'."""
         label: str
         value: Any
         icon: NotRequired[IconBase | dict[str, str] | None]
         tooltip: NotRequired[str | None]
 
+    class EnumItemInputDict(TypedDict):
+        """Enum item passed to 'EnumDef', 'label' defaults to value."""
+        value: Any
+        label: NotRequired[str]
+        icon: NotRequired[IconBase | dict[str, str] | None]
+        tooltip: NotRequired[str | None]
+
     # 'Union' because mypy does not allow '|' in type aliases
     #   for Python 3.9
+    EnumItemInputType = Union[
+        EnumItemInputDict,
+        dict[str, Any],
+        # (value, label)
+        tuple[Any, str],
+        # (value, ) -> label is 'str(value)'
+        tuple[Any],
+        # value -> label is 'str(value)'
+        str,
+        int,
+        float,
+        bool,
+        None,
+    ]
     EnumItemsInputType = Union[
+        # {value: label}
         dict[Any, str],
-        list[tuple[Any, str]],
-        list[Any],
-        list[EnumItemDict],
+        Sequence[EnumItemInputType],
     ]
 
     class FileDefItemDict(TypedDict):
@@ -647,6 +668,14 @@ class EnumDef(AbstractAttrDef):
         placeholder (str | None): Placeholder for UI purposes, only for
             multiselection enumeration.
 
+    Items can be passed as a dictionary mapping value to label, or as
+    a list of items, where each item is one of:
+        - dictionary with required 'value' and optional 'label'
+            (defaults to 'str(value)'), 'icon' and 'tooltip'
+        - tuple '(value, label)'
+        - tuple '(value, )', label is 'str(value)'
+        - value itself, label is 'str(value)'
+
     Items defined as dictionaries can optionally define an 'icon'
     (`IconBase` or its serialized data) and a 'tooltip' to show in UI.
 
@@ -676,8 +705,8 @@ class EnumDef(AbstractAttrDef):
                 " defined values on initialization."
             )
 
-        items = self.prepare_enum_items(items)
-        item_values = [item["value"] for item in items]
+        enum_items = self.prepare_enum_items(items)
+        item_values = [item["value"] for item in enum_items]
         item_values_set = set(item_values)
 
         if multiselection:
@@ -690,7 +719,7 @@ class EnumDef(AbstractAttrDef):
 
         super().__init__(key, default=default, **kwargs)
 
-        self.items: list["EnumItemDict"] = items
+        self.items: list["EnumItemDict"] = enum_items
         self._item_values: set[Any] = item_values_set
         self.multiselection: bool = multiselection
         self.placeholder: str | None = placeholder
