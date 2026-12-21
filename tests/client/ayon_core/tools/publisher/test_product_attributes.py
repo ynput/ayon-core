@@ -190,6 +190,7 @@ def _publish_result(attr_defs, values, instance_ids):
                 for attr_def in attr_defs
             },
             instance_ids,
+            "Plugin",
         )
     ]
 

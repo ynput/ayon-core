@@ -442,6 +442,10 @@ class InventoryModel(QtGui.QStandardItemModel):
             if ignore_hero and group_item.data(VERSION_IS_HERO_ROLE):
                 continue
 
+            # Representation was not found ("NOT FOUND" items)
+            if group_item.data(PRODUCT_ID_ROLE) is None:
+                continue
+
             for idx in range(group_item.rowCount()):
                 item = group_item.child(idx)
                 outdated_item_ids.append(item.data(ITEM_ID_ROLE))

@@ -63,20 +63,24 @@ def prepare_changes(
     """
     changes = {}
     for key in set(new_entity.keys()):
-        if key == "attrib":
+        if key in ("attrib", "data"):
             continue
 
         if key in new_entity and new_entity[key] != old_entity.get(key):
             changes[key] = new_entity[key]
             continue
 
-    attrib_changes = {}
-    if "attrib" in new_entity:
-        for key, value in new_entity["attrib"].items():
-            if value != old_entity["attrib"].get(key):
-                attrib_changes[key] = value
-    if attrib_changes:
-        changes["attrib"] = attrib_changes
+    for key in ("attrib", "data"):
+        if key not in new_entity:
+            continue
+        old_values = old_entity.get(key) or {}
+        sub_changes = {
+            sub_key: value
+            for sub_key, value in new_entity[key].items()
+            if value != old_values.get(sub_key)
+        }
+        if sub_changes:
+            changes[key] = sub_changes
     return changes
 
 
@@ -190,8 +194,8 @@ class IntegrateHeroVersion(
 
         if hero_template is None:
             self.log.warning((
-                "!!! Anatomy of project \"{}\" does not have set"
-                " \"{}\" template key!"
+                "!!! Anatomy of project \"{}\" does not have"
+                " \"{}\" template key set!"
             ).format(project_name, template_key))
             return
 
@@ -389,7 +393,7 @@ class IntegrateHeroVersion(
                     if remainders or not collections or len(collections) > 1:
                         raise Exception((
                             "Integrity error. Files of published"
-                            " representation is combination of frame"
+                            " representation are a combination of frame"
                             " collections and single files. Collections:"
                             " `{}` Single files: `{}`"
                         ).format(str(collections), str(remainders)))
@@ -510,7 +514,7 @@ class IntegrateHeroVersion(
         if src_version_entity is None:
             msg = (
                 f"Instance '{instance.name}' does not have 'versionEntity' "
-                "data. It has to go first through product integrator."
+                "data. It has to go through the product integrator first."
             )
             self.log.error(msg)
             raise PublishError(msg)
@@ -756,7 +760,7 @@ class IntegrateHeroVersion(
                 os.rename(backup_hero_publish_dir, hero_publish_dir)
             self.log.error((
                 "!!! Creating of hero version failed."
-                " Previous hero version maybe lost some data!"
+                " Previous hero version may have lost some data!"
             ))
             raise
 
