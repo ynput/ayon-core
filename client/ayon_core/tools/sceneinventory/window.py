@@ -50,6 +50,7 @@ from ayon_core.ui.components.views import (
     ViewBindings,
     ViewSettings,
 )
+from ayon_core.ui.style import get_ayon_style
 from ayon_core.ui.utils import QSignalBlocker
 
 from .control import SceneInventoryController
@@ -89,6 +90,8 @@ DEFAULT_VISIBLE_COLUMNS = {
 # Shown only when grouping
 GROUP_COLUMNS = {"count"}
 OUTDATED_FILTER_KEY = "outdated"
+# Toolbar buttons drop their text to keep the filter bar this wide
+MIN_FILTER_BAR_WIDTH = 200
 
 
 class ThumbnailDelegate(QtWidgets.QStyledItemDelegate):
@@ -146,6 +149,34 @@ class ThumbnailDelegate(QtWidgets.QStyledItemDelegate):
             min(pixmap.height(), 128), QtCore.Qt.SmoothTransformation
         )
         self.parent().viewport().update()
+
+
+class CollapsibleButton(AYButton):
+    """Button with an icon and a text that can be hidden to save space."""
+
+    def __init__(self, label: str, **kwargs):
+        self._label = label
+        super().__init__(label, fixed_width=False, **kwargs)
+
+    def set_label(self, label: str) -> None:
+        self._label = label
+        if self.text():
+            self.setText(label)
+
+    def set_label_visible(self, visible: bool) -> None:
+        self.setText(self._label if visible else "")
+
+    def get_label_width(self) -> int:
+        """Width the button gains by showing its text."""
+        return self._get_width(self._label) - self._get_width("")
+
+    def _get_width(self, text: str) -> int:
+        option = QtWidgets.QStyleOptionButton()
+        self.initStyleOption(option)
+        option.text = text
+        return get_ayon_style().sizeFromContents(
+            QtWidgets.QStyle.CT_PushButton, option, QtCore.QSize(), self
+        ).width()
 
 
 class CustomizeButton(AYButtonMenu):
@@ -265,13 +296,15 @@ class SceneInventoryWindow(AYContainer):
         add_column_btn = AddColumnButton(view.header())
         add_column_btn.set_columns(model.columns)
 
-        outdated_btn = AYButton(
+        outdated_btn = CollapsibleButton(
+            "Outdated",
             icon="history",
             variant=AYButton.Variants.Surface,
             checkable=True,
             tooltip="Show outdated only",
         )
-        update_all_btn = AYButton(
+        update_all_btn = CollapsibleButton(
+            "Update all",
             icon="upgrade",
             variant=AYButton.Variants.Surface,
             tooltip="Update all outdated to latest version",
@@ -422,6 +455,8 @@ class SceneInventoryWindow(AYContainer):
         toolbar.add_widget(group_by_menu, stretch=0)
         toolbar.add_widget(customize_btn, stretch=0)
 
+        filter_bar.installEventFilter(self)
+
         self._view_selector = view_selector
         # The selector applied the working view while it was created
         self._sync_applied_view()
@@ -452,6 +487,9 @@ class SceneInventoryWindow(AYContainer):
                 self._add_column_btn.set_revealed(True)
             elif event.type() == QtCore.QEvent.Leave:
                 self._add_column_btn.set_revealed(False)
+        elif obj is self._filter_bar:
+            if event.type() == QtCore.QEvent.Resize:
+                self._update_button_labels()
         return False
 
     def refresh(self, force=False):
@@ -461,6 +499,11 @@ class SceneInventoryWindow(AYContainer):
         self._update_all_btn.setEnabled(
             bool(get_outdated_item_ids(self._container_rows))
         )
+        outdated_count = sum(
+            row["outdated"] == "Yes" for row in self._container_rows
+        )
+        self._outdated_btn.set_label(f"Outdated ({outdated_count})")
+        self._update_button_labels()
         self._model.set_rows(
             group_rows(self._container_rows, self._group_by)
         )
@@ -489,6 +532,17 @@ class SceneInventoryWindow(AYContainer):
 
     def _on_update_all(self):
         self._view.update_all()
+
+    def _update_button_labels(self) -> None:
+        """Show the button texts when they leave room for the filter bar."""
+        buttons = (self._outdated_btn, self._update_all_btn)
+        filter_width = self._filter_bar.width()
+        if not self._outdated_btn.text():
+            filter_width -= sum(
+                button.get_label_width() for button in buttons
+            )
+        for button in buttons:
+            button.set_label_visible(filter_width >= MIN_FILTER_BAR_WIDTH)
 
     # --- Grouping ---
     def _set_group_by(self, group_by: str) -> None:
