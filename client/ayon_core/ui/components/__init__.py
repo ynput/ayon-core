@@ -13,6 +13,7 @@ from .empty_placeholder import AYEmptyPlaceholder
 from .label import AYLabel
 from .layouts import AYGridLayout, AYHBoxLayout, AYVBoxLayout
 from .line_edit import AYLineEdit
+from .segmented_control import AYSegmentedControl
 from .spinbox import AYSpinBox
 from .progress_bar import (
     AYProgressBar,
@@ -59,6 +60,7 @@ __all__ = (
     "AYProgressBar",
     "ProgressBarState",
     "AYLineEdit",
+    "AYSegmentedControl",
     "AYSpinBox",
     "AYTextEdit",
     "AYTreeView",
