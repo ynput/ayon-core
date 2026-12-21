@@ -89,17 +89,23 @@ def test_last_context_is_restored(local_dir, monkeypatch):
     )
 
     assert controller.restore_last_context()
-    assert controller.get_selected_project_name() == "demo"
-    # Folder and task are selected by the UI once they are loaded
+    # The UI selects the context, like a recent action's context
     assert changes
+    assert controller.get_selected_project_name() is None
+    data = controller.get_expected_selection_data()
+    assert data["project"] == {
+        "name": "demo", "current": True, "selected": False
+    }
+    assert data["folder"]["id"] == "folder-id"
+    assert data["task"]["name"] == "layout"
+
+    # As the window does, then folder and task follow once loaded
+    controller.set_selected_project("demo")
+    controller.expected_project_selected("demo")
     data = controller.get_expected_selection_data()
     assert data["folder"] == {
         "id": "folder-id", "current": True, "selected": False
     }
-    assert data["task"]["name"] == "layout"
-    _wait_for_last_context({
-        "project_name": "demo", "folder_id": None, "task_name": None
-    })
 
 
 @pytest.mark.unit

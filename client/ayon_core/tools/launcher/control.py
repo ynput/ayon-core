@@ -12,7 +12,6 @@ from ayon_core.tools.common_models import (
     SettingsModel,
     ProjectsModel,
     HierarchyModel,
-    HierarchyExpectedSelection,
     UsersModel,
     WSEventsModel,
     ThumbnailsModel,
@@ -64,10 +63,6 @@ class BaseLauncherController(
         }
         self._last_context_executor = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="LauncherLastContext"
-        )
-        # Project is selected by the controller, folder and task by the UI
-        self._expected_selection = HierarchyExpectedSelection(
-            self, handle_project=False
         )
 
         self._addons_manager = None
@@ -188,22 +183,10 @@ class BaseLauncherController(
         ):
             return False
 
-        self.set_selected_project(project_name)
         self._expected_selection.set_expected_selection(
             project_name, context.get("folder_id"), context.get("task_name")
         )
         return True
-
-    def get_expected_selection_data(self) -> dict[str, Any]:
-        return self._expected_selection.get_expected_selection_data()
-
-    def expected_folder_selected(self, folder_id: Optional[str]) -> None:
-        self._expected_selection.expected_folder_selected(folder_id)
-
-    def expected_task_selected(
-        self, folder_id: Optional[str], task_name: Optional[str]
-    ) -> None:
-        self._expected_selection.expected_task_selected(folder_id, task_name)
 
     # Entity items for UI
     def get_project_items(self, sender=None):

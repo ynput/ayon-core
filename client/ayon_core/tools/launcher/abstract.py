@@ -415,49 +415,13 @@ class AbstractLauncherFrontEnd(AbstractLauncherCommon):
         """Select the context the user was at when Launcher ran last time.
 
         The last selected project, folder and task are stored on this
-        machine on every change. The project is selected right away,
-        folder and task once they are loaded, see
+        machine on every change. They are set as the expected selection,
+        which the UI selects like a recent action's context, see
         'get_expected_selection_data'. Projects should be loaded.
 
         Returns:
             bool: Whether the context is being selected, 'False' if none
                 is stored or its project is not available.
-
-        """
-        pass
-
-    @abstractmethod
-    def get_expected_selection_data(self) -> dict[str, Any]:
-        """Folder and task the UI should select, once loaded.
-
-        Changes are triggered with 'expected_selection_changed' event.
-
-        Returns:
-            dict[str, Any]: Expected selection data, see
-                'HierarchyExpectedSelection'.
-
-        """
-        pass
-
-    @abstractmethod
-    def expected_folder_selected(self, folder_id: Optional[str]) -> None:
-        """UI selected the expected folder.
-
-        Args:
-            folder_id (Optional[str]): Id of the selected folder.
-
-        """
-        pass
-
-    @abstractmethod
-    def expected_task_selected(
-        self, folder_id: Optional[str], task_name: Optional[str]
-    ) -> None:
-        """UI selected the expected task.
-
-        Args:
-            folder_id (Optional[str]): Id of folder of the task.
-            task_name (Optional[str]): Name of the selected task.
 
         """
         pass
