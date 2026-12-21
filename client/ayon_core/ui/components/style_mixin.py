@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from contextlib import contextmanager
 from typing import Sequence
 
 from qtpy.QtCore import QEvent, Qt
@@ -10,12 +9,12 @@ from qtpy.QtWidgets import QStyle
 from ..style_types import get_ayon_style
 
 # Dynamic properties Qt sets on a widget when a stylesheet changed its
-# minimum / maximum width or height.
+# minimum width, minimum height, maximum width or maximum height.
 _STYLESHEET_SIZE_FLAGS = (
-    "_q_stylesheet_minw",
-    "_q_stylesheet_minh",
-    "_q_stylesheet_maxw",
-    "_q_stylesheet_maxh",
+    b"_q_stylesheet_minw",
+    b"_q_stylesheet_minh",
+    b"_q_stylesheet_maxw",
+    b"_q_stylesheet_maxh",
 )
 _QWIDGETSIZE_MAX = 16777215
 
@@ -61,32 +60,40 @@ class StyleMixin:
     def event(self, event: QEvent) -> bool:
         if event.type() not in (
             QEvent.Type.Polish, QEvent.Type.StyleChange
-        ):
+        ) or self.style().metaObject().className() != "QStyleSheetStyle":
             return super().event(event)
-        with self._keep_own_size():
-            return super().event(event)
+        self._store_own_size()
+        result = super().event(event)
+        self._revert_stylesheet_size()
+        return result
 
     def setStyle(self, style: QStyle) -> None:
-        with self._keep_own_size():
-            super().setStyle(style)
+        self._store_own_size()
+        super().setStyle(style)
+        self._revert_stylesheet_size()
 
     def setStyleSheet(self, styleSheet: str) -> None:
-        with self._keep_own_size():
-            super().setStyleSheet(styleSheet)
+        self._store_own_size()
+        super().setStyleSheet(styleSheet)
+        self._revert_stylesheet_size()
 
-    @contextmanager
-    def _keep_own_size(self):
-        """Revert minimum / maximum sizes a stylesheet sets.
+    def _stylesheet_size_flags(self) -> list[int]:
+        """Indexes of the sizes a stylesheet set, see '_own_size'.
 
         With an application stylesheet Qt wraps every widget style in a
         stylesheet style, which applies 'min-*' / 'max-*' sizes when the
-        widget is polished, reparented or its style changes. Qt flags
-        each size it set, an unflagged size is the widget's own.
+        widget is polished, reparented or its style changes, and flags
+        each size it set.
         """
-        own_size = getattr(self, "_own_size", None)
-        if own_size is None:
-            own_size = [0, 0, _QWIDGETSIZE_MAX, _QWIDGETSIZE_MAX]
-            self._own_size = own_size
+        names = [name.data() for name in self.dynamicPropertyNames()]
+        return [
+            idx
+            for idx, flag in enumerate(_STYLESHEET_SIZE_FLAGS)
+            if flag in names
+        ]
+
+    def _store_own_size(self) -> None:
+        """Store minimum and maximum sizes not set by a stylesheet."""
         min_size = self.minimumSize()
         max_size = self.maximumSize()
         current = (
@@ -95,22 +102,32 @@ class StyleMixin:
             max_size.width(),
             max_size.height(),
         )
-        for idx, flag in enumerate(_STYLESHEET_SIZE_FLAGS):
-            if not self.property(flag):
-                own_size[idx] = current[idx]
-        yield
+        flags = self._stylesheet_size_flags()
+        if not flags:
+            self._own_size = current
+            return
+        own_size = getattr(self, "_own_size", None) or (
+            0, 0, _QWIDGETSIZE_MAX, _QWIDGETSIZE_MAX
+        )
+        self._own_size = tuple(
+            own_size[idx] if idx in flags else current[idx]
+            for idx in range(4)
+        )
+
+    def _revert_stylesheet_size(self) -> None:
+        """Revert sizes a stylesheet set to the stored own sizes."""
+        flags = self._stylesheet_size_flags()
+        if not flags:
+            return
         setters = (
             self.setMinimumWidth,
             self.setMinimumHeight,
             self.setMaximumWidth,
             self.setMaximumHeight,
         )
-        for flag, setter, value in zip(
-            _STYLESHEET_SIZE_FLAGS, setters, own_size
-        ):
-            if self.property(flag):
-                self.setProperty(flag, None)
-                setter(value)
+        for idx in flags:
+            self.setProperty(_STYLESHEET_SIZE_FLAGS[idx].decode(), None)
+            setters[idx](self._own_size[idx])
 
     def font(self) -> QFont:
         """Override to return our custom style font and circumvent the
