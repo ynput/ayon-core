@@ -117,10 +117,7 @@ class WorkfilesToolWindow(AYContainer):
         home_body_widget = QtWidgets.QWidget(home_page_widget)
 
         col_1_widget = self._create_col_1_widget(controller, parent)
-        tasks_widget = TasksWidget(
-            controller, home_body_widget, handle_expected_selection=True
-        )
-        tasks_widget.set_status_column_visible(True)
+        col_2_widget = self._create_col_2_widget(controller, home_body_widget)
         col_3_widget = self._create_col_3_widget(controller, home_body_widget)
         side_panel = SidePanelWidget(controller, home_body_widget)
 
@@ -134,7 +131,7 @@ class WorkfilesToolWindow(AYContainer):
         body_layout = AYVBoxLayout(home_body_widget, margin=0, spacing=4)
         split_widget = QtWidgets.QSplitter(home_body_widget)
         split_widget.addWidget(col_1_widget)
-        split_widget.addWidget(tasks_widget)
+        split_widget.addWidget(col_2_widget)
         split_widget.addWidget(col_3_widget)
         split_widget.addWidget(side_panel)
         split_widget.setSizes([350, 175, 550, 190])
@@ -195,7 +192,6 @@ class WorkfilesToolWindow(AYContainer):
 
         self._project_name = self._controller.get_current_project_name()
 
-        self._tasks_widget = tasks_widget
         self._side_panel = side_panel
 
         self._show_timer = show_timer
@@ -204,6 +200,18 @@ class WorkfilesToolWindow(AYContainer):
 
     def _post_init(self):
         self._on_published_checkbox_changed()
+
+        # Keep column headers of all views on one line
+        header_widgets = (
+            self._folders_header_widget,
+            self._tasks_header_widget,
+            self._files_header_widget,
+        )
+        header_height = max(
+            widget.sizeHint().height() for widget in header_widgets
+        )
+        for widget in header_widgets:
+            widget.setFixedHeight(header_height)
 
         # Force focus on the open button by default, required for Houdini.
         self._files_widget.setFocus()
@@ -251,8 +259,29 @@ class WorkfilesToolWindow(AYContainer):
         refresh_btn.clicked.connect(self._on_refresh_clicked)
 
         self._folders_widget = folder_widget
+        self._folders_header_widget = header_widget
 
         self._filters_widget = filters_widget
+
+        return col_widget
+
+    def _create_col_2_widget(self, controller, parent):
+        col_widget = QtWidgets.QWidget(parent)
+
+        # Empty space next to headers of the other columns
+        header_widget = QtWidgets.QWidget(col_widget)
+
+        tasks_widget = TasksWidget(
+            controller, col_widget, handle_expected_selection=True
+        )
+        tasks_widget.set_status_column_visible(True)
+
+        col_layout = AYVBoxLayout(col_widget, margin=0, spacing=4)
+        col_layout.addWidget(header_widget, 0)
+        col_layout.addWidget(tasks_widget, 1)
+
+        self._tasks_widget = tasks_widget
+        self._tasks_header_widget = header_widget
 
         return col_widget
 
@@ -290,6 +319,7 @@ class WorkfilesToolWindow(AYContainer):
         self._published_checkbox = published_checkbox
 
         self._files_widget = files_widget
+        self._files_header_widget = header_widget
 
         return col_widget
 
