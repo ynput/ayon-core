@@ -296,6 +296,7 @@ class CollectUSDLayerContributions(pyblish.api.InstancePlugin,
 
     order = pyblish.api.CollectorOrder + 0.35
     label = "Collect USD Layer Contributions (Asset/Shot)"
+    section_label = "USD"
     families = ["usd"]
     enabled = True
     settings_category = "core"
