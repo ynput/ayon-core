@@ -13,6 +13,8 @@ from ayon_core.tools.common_models import (
     TaskItem,
     TaskTypeItem,
     UserItem,
+    PublishedVersionItem,
+    ProductTypeIconMapping,
 )
 
 if typing.TYPE_CHECKING:
@@ -75,6 +77,7 @@ class ActionItem:
 class WorkfileItem:
     workfile_id: str
     filename: str
+    rootless_path: str
     exists: bool
     host_name: str | None
     icon: str | None
@@ -256,6 +259,21 @@ class AbstractLauncherBackend(AbstractLauncherCommon):
             dict[str, Any]: Project entity data.
         """
 
+        pass
+
+    @abstractmethod
+    def get_product_type_icons_mapping(
+        self, project_name: Optional[str]
+    ) -> ProductTypeIconMapping:
+        """Product type icons mapping.
+
+        Args:
+            project_name (Optional[str]): Project name.
+
+        Returns:
+            ProductTypeIconMapping: Product type icons mapping.
+
+        """
         pass
 
     @abstractmethod
@@ -910,6 +928,31 @@ class AbstractLauncherFrontEnd(AbstractLauncherCommon):
     @abstractmethod
     def expected_workfile_selected(self, workfile_id: Optional[str]):
         """UI selected the expected workfile."""
+        pass
+
+    @abstractmethod
+    def get_published_version_items(
+        self,
+        project_name: str,
+        folder_id: str,
+        rootless_paths: list[str],
+    ) -> dict[str, list[PublishedVersionItem]]:
+        """Versions published from workfiles.
+
+        Versions are cached per folder until the launcher is refreshed
+        with 'force'. Versions that are not cached are queried from the
+        server, the method should not be called from the main thread.
+
+        Args:
+            project_name (str): Project name.
+            folder_id (str): Id of folder the workfiles belong to.
+            rootless_paths (list[str]): Rootless paths of workfiles.
+
+        Returns:
+            dict[str, list[PublishedVersionItem]]: Published versions by
+                rootless path of the workfile.
+
+        """
         pass
 
     @abstractmethod

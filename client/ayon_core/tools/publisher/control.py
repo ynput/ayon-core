@@ -64,6 +64,8 @@ class PublisherController(
         "create.context.added.instance" - Create instance added to context.
         "create.context.value.changed" - Create instance or context value
             changed.
+        "create.model.unsaved.changes.changed" - Values changed since last
+            reset or save, or changes were saved.
         "create.context.pre.create.attrs.changed" - Pre create attributes
             changed.
         "create.context.create.attrs.changed" - Create attributes changed.
@@ -81,6 +83,8 @@ class PublisherController(
         "publish.process.started" - Publishing started. Can be started from
             paused state. Data contain 'stop_after_validation'.
         "publish.process.stopped" - Publishing stopped/paused process.
+        "publish.action.finished" - Plugin action finished. Data contain
+            action label, success, duration and logs of the action.
         "publish.process.plugin.changed" - Plugin state has changed.
         "publish.process.instance.changed" - Instance state has changed.
         "publish.has_validated" - Publishing validated.
@@ -319,24 +323,29 @@ class PublisherController(
         if not folder_paths:
             return {}
 
-        folder_items = self._hierarchy_model.get_folder_items_by_paths(
-            self.get_current_project_name(), folder_paths
-        )
-
-        output = {
-            folder_path: []
-            for folder_path in folder_paths
-        }
         project_name = self.get_current_project_name()
-        for folder_path, folder_item in folder_items.items():
-            task_items = []
-            if folder_item is not None:
-                task_items = self._hierarchy_model.get_task_items(
-                    project_name, folder_item.entity_id, None
-                )
-            output[folder_path] = task_items
-
-        return output
+        folder_items = self._hierarchy_model.get_folder_items_by_paths(
+            project_name, folder_paths
+        )
+        task_items_by_folder_id = (
+            self._hierarchy_model.get_task_items_by_folder_ids(
+                project_name,
+                {
+                    folder_item.entity_id
+                    for folder_item in folder_items.values()
+                    if folder_item is not None
+                },
+                None,
+            )
+        )
+        return {
+            folder_path: (
+                task_items_by_folder_id[folder_item.entity_id]
+                if folder_item is not None
+                else []
+            )
+            for folder_path, folder_item in folder_items.items()
+        }
 
     def are_folder_paths_valid(self, folder_paths):
         if not folder_paths:
@@ -552,7 +561,7 @@ class PublisherController(
             variant,
             folder_path,
             task_name,
-            instance_id=None
+            instance_id=instance_id
         )
 
     def trigger_convertor_items(self, convertor_identifiers):
@@ -603,6 +612,9 @@ class PublisherController(
 
         """
         return self._create_model.save_changes(show_message)
+
+    def has_unsaved_changes(self):
+        return self._create_model.has_unsaved_changes()
 
     def remove_instances(self, instance_ids):
         """Remove instances based on instance ids.

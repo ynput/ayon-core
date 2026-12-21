@@ -481,7 +481,8 @@ class DeliveryOptionsDialog(QtWidgets.QDialog):
                 template_name
             )
 
-            report_items.update(new_report_items)
+            for msg, items in new_report_items.items():
+                report_items[msg].extend(items)
             if new_report_items:
                 continue
 
@@ -601,7 +602,7 @@ class DeliveryOptionsDialog(QtWidgets.QDialog):
         frames.discard(None)
         first_frame = None
         if frames:
-            first_frame = min(frames)
+            first_frame = min(frames, key=int)
 
         fallback_logged = not log_frame_fallback
         for src_path, frame in sources_and_frames.items():

@@ -4,6 +4,7 @@ import copy
 from dataclasses import dataclass
 import logging
 import re
+import traceback
 from typing import (
     Union,
     List,
@@ -498,6 +499,8 @@ class CreateModel:
         )
         # State flags to prevent executing method which is already in progress
         self._creator_items = None
+        # Values did change since last reset or save
+        self._has_unsaved_changes = False
 
     @property
     def log(self) -> logging.Logger:
@@ -552,7 +555,7 @@ class CreateModel:
         self._creator_items = None
 
         self._reset_instances()
-
+        self._set_has_unsaved_changes(False)
         self._emit_event("create.model.reset")
 
         self._create_context.add_instances_added_callback(
@@ -829,6 +832,16 @@ class CreateModel:
                 CardMessageTypes.error
             )
 
+    def has_unsaved_changes(self) -> bool:
+        """Values changed since last reset or save.
+
+        Values filled with defaults during collection are not counted,
+            they are saved with the next save anyway. Event
+            'create.model.unsaved.changes.changed' is emitted when
+            the state changes.
+        """
+        return self._has_unsaved_changes
+
     def save_changes(self, show_message: Optional[bool] = True) -> bool:
         """Save changes happened during creation.
 
@@ -853,6 +866,7 @@ class CreateModel:
 
         try:
             self._create_context.save_changes()
+            self._set_has_unsaved_changes(False)
             if show_message:
                 self._controller.emit_card_message("Saved changes..")
             return True
@@ -863,6 +877,23 @@ class CreateModel:
                 {
                     "title": "Instances save failed",
                     "failed_info": exc.failed_info
+                }
+            )
+
+        except Exception as exc:
+            self.log.warning("Failed to save changes.", exc_info=True)
+            self._emit_event(
+                "instances.save.failed",
+                {
+                    "title": "Save changes failed",
+                    "failed_info": [{
+                        "creator_identifier": (
+                            self._create_context.host_name
+                        ),
+                        "creator_label": None,
+                        "message": str(exc),
+                        "traceback": traceback.format_exc(),
+                    }]
                 }
             )
 
@@ -1046,6 +1077,7 @@ class CreateModel:
                     attr_defs_by_plugin_name[plugin_name],
                     all_plugin_values[plugin_name],
                     instance_ids,
+                    plugin.get_section_label(),
                 )
             )
         return output
@@ -1083,6 +1115,19 @@ class CreateModel:
         data: Optional[Dict[str, Any]] = None
     ):
         self._controller.emit_event(topic, data, CREATE_EVENT_SOURCE)
+
+    def _set_has_unsaved_changes(self, has_changes: bool) -> None:
+        # Changes can't be saved if host is not valid
+        if not self._create_context.host_is_valid:
+            has_changes = False
+
+        if has_changes is self._has_unsaved_changes:
+            return
+        self._has_unsaved_changes = has_changes
+        self._emit_event(
+            "create.model.unsaved.changes.changed",
+            {"has_unsaved_changes": has_changes},
+        )
 
     def _get_current_project_settings(self) -> Dict[str, Any]:
         """Current project settings.
@@ -1271,6 +1316,7 @@ class CreateModel:
         )
 
     def _cc_value_changed(self, event):
+        self._set_has_unsaved_changes(True)
         if event.source == CREATE_EVENT_SOURCE:
             return
 
