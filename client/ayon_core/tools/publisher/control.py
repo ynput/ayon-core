@@ -323,24 +323,29 @@ class PublisherController(
         if not folder_paths:
             return {}
 
-        folder_items = self._hierarchy_model.get_folder_items_by_paths(
-            self.get_current_project_name(), folder_paths
-        )
-
-        output = {
-            folder_path: []
-            for folder_path in folder_paths
-        }
         project_name = self.get_current_project_name()
-        for folder_path, folder_item in folder_items.items():
-            task_items = []
-            if folder_item is not None:
-                task_items = self._hierarchy_model.get_task_items(
-                    project_name, folder_item.entity_id, None
-                )
-            output[folder_path] = task_items
-
-        return output
+        folder_items = self._hierarchy_model.get_folder_items_by_paths(
+            project_name, folder_paths
+        )
+        task_items_by_folder_id = (
+            self._hierarchy_model.get_task_items_by_folder_ids(
+                project_name,
+                {
+                    folder_item.entity_id
+                    for folder_item in folder_items.values()
+                    if folder_item is not None
+                },
+                None,
+            )
+        )
+        return {
+            folder_path: (
+                task_items_by_folder_id[folder_item.entity_id]
+                if folder_item is not None
+                else []
+            )
+            for folder_path, folder_item in folder_items.items()
+        }
 
     def are_folder_paths_valid(self, folder_paths):
         if not folder_paths:
