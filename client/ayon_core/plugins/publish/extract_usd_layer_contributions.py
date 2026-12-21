@@ -25,8 +25,6 @@ from ayon_core.lib import (
     TextDef,
     BoolDef,
     NumberDef,
-    UISeparatorDef,
-    UILabelDef,
     EnumDef,
     filter_profiles,
 )
@@ -296,6 +294,7 @@ class CollectUSDLayerContributions(pyblish.api.InstancePlugin,
 
     order = pyblish.api.CollectorOrder + 0.35
     label = "Collect USD Layer Contributions (Asset/Shot)"
+    section_label = "USD Contribution"
     families = ["usd"]
     enabled = True
     settings_category = "core"
@@ -648,8 +647,6 @@ class CollectUSDLayerContributions(pyblish.api.InstancePlugin,
         )
 
         return [
-            UISeparatorDef("usd_container_settings1"),
-            UILabelDef(label="<b>USD Contribution</b>"),
             BoolDef("contribution_enabled",
                     label="Enable",
                     tooltip=(
@@ -756,7 +753,6 @@ class CollectUSDLayerContributions(pyblish.api.InstancePlugin,
                 ),
                 visible=variant_visible,
             ),
-            UISeparatorDef("usd_container_settings3"),
         ]
 
     @classmethod
