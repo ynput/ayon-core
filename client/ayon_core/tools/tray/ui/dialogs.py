@@ -9,7 +9,7 @@ from ayon_core.tools.utils import paint_image_with_color
 class PixmapLabel(QtWidgets.QLabel):
     """Label resizing image to height of font."""
     def __init__(self, pixmap, parent):
-        super(PixmapLabel, self).__init__(parent)
+        super().__init__(parent)
         self._empty_pixmap = QtGui.QPixmap(0, 0)
         self._source_pixmap = pixmap
 
@@ -38,7 +38,7 @@ class PixmapLabel(QtWidgets.QLabel):
 
     def resizeEvent(self, event):
         self._set_resized_pix()
-        super(PixmapLabel, self).resizeEvent(event)
+        super().resizeEvent(event)
 
 
 def _format_minutes(minutes):
@@ -72,7 +72,7 @@ class UpdateDialog(QtWidgets.QDialog):
     _remind_hours = (1, 2, 8, 24)
 
     def __init__(self, remind_minutes, parent=None):
-        super(UpdateDialog, self).__init__(parent)
+        super().__init__(parent)
 
         icon = QtGui.QIcon(resources.get_ayon_icon_filepath())
         self.setWindowIcon(icon)
@@ -165,7 +165,7 @@ class UpdateDialog(QtWidgets.QDialog):
 
     def reject(self):
         # Called by 'Escape' and window close
-        super(UpdateDialog, self).reject()
+        super().reject()
         self.postpone_requested.emit(self._remind_minutes)
 
     def _on_remind_action(self, action):
