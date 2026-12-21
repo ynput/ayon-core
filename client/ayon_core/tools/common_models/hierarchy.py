@@ -47,6 +47,9 @@ _PROJECT_TOPICS = (
     "entity.project.deleted",
     "entity.project.renamed",
 )
+# Users who can read only folders with their assigned tasks get access to
+#   a folder with this event, there is no folder event for it.
+_TASK_ASSIGNEES_TOPIC = "entity.task.assignees_changed"
 
 
 @dataclass
@@ -322,6 +325,9 @@ class _SharedFoldersCache:
                 callbacks.append(
                     EventCallback(topic, self._on_folders_changed)
                 )
+            callbacks.append(EventCallback(
+                _TASK_ASSIGNEES_TOPIC, self._on_task_assignees_changed
+            ))
             event_hub.add_callbacks(callbacks, connect=False)
             self._hub_callbacks = callbacks
 
@@ -362,6 +368,12 @@ class _SharedFoldersCache:
                 entry = self._entries.get(project_name)
                 if entry is not None:
                     entry.changed = True
+
+    def _on_task_assignees_changed(self, event: Event) -> None:
+        # Users who can read all folders have the folder already cached
+        folder_id = event.summary["parentId"]
+        if folder_id not in self.get_items(event.project_name):
+            self._on_folders_changed(event)
 
 
 _SHARED_FOLDERS_CACHE = _SharedFoldersCache()
