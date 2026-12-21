@@ -17,7 +17,9 @@ from ayon_core.tools.utils import (
     FoldersFiltersWidget,
     get_qt_icon,
     ConnectionOverlay,
+    ContextBreadcrumb,
 )
+from ayon_core.tools.utils.entity_thumbnails import EntityThumbnailsLoader
 from ayon_core.tools.workfiles.abstract import ActionSelectionData
 from ayon_core.tools.workfiles.control import BaseWorkfileController
 from ayon_core.ui.components import (
@@ -118,6 +120,22 @@ class WorkfilesToolWindow(AYContainer):
         pages_widget = QtWidgets.QStackedWidget(self)
 
         home_page_widget = QtWidgets.QWidget(pages_widget)
+
+        # Current context of the host
+        context_widget = QtWidgets.QWidget(home_page_widget)
+        context_path = ContextBreadcrumb(context_widget, clickable=True)
+        context_layout = AYHBoxLayout(context_widget, margin=0, spacing=0)
+        context_layout.addWidget(context_path, 0)
+        context_layout.addStretch(1)
+
+        project_thumbnail_loader = EntityThumbnailsLoader(
+            controller,
+            "project",
+            QtCore.QSize(28, 16),
+            radius=2,
+            parent=self,
+        )
+
         home_body_widget = QtWidgets.QWidget(home_page_widget)
 
         col_1_widget = self._create_col_1_widget(controller, parent)
@@ -129,7 +147,8 @@ class WorkfilesToolWindow(AYContainer):
 
         # Build home
         home_page_layout = AYVBoxLayout(home_page_widget, margin=0, spacing=4)
-        home_page_layout.addWidget(home_body_widget)
+        home_page_layout.addWidget(context_widget, 0)
+        home_page_layout.addWidget(home_body_widget, 1)
 
         # Build home - body
         body_layout = AYVBoxLayout(home_body_widget, margin=0, spacing=4)
@@ -154,6 +173,11 @@ class WorkfilesToolWindow(AYContainer):
         show_timer.setInterval(50)
 
         show_timer.timeout.connect(self._on_show)
+        context_path.folder_clicked.connect(self._on_context_folder_clicked)
+        context_path.task_clicked.connect(self._on_go_to_current_clicked)
+        project_thumbnail_loader.thumbnails_changed.connect(
+            self._update_project_thumbnail
+        )
 
         controller.register_event_callback(
             "save_as.finished",
@@ -180,6 +204,10 @@ class WorkfilesToolWindow(AYContainer):
             self._on_controller_refresh_finished,
         )
         controller.register_event_callback(
+            "current_context.changed",
+            self._on_current_context_changed,
+        )
+        controller.register_event_callback(
             "ayon.connection.opened",
             self._on_server_connection_opened,
         )
@@ -196,6 +224,8 @@ class WorkfilesToolWindow(AYContainer):
 
         self._project_name = self._controller.get_current_project_name()
 
+        self._context_path = context_path
+        self._project_thumbnail_loader = project_thumbnail_loader
         self._side_panel = side_panel
 
         self._show_timer = show_timer
@@ -283,6 +313,8 @@ class WorkfilesToolWindow(AYContainer):
         col_layout = AYVBoxLayout(col_widget, margin=0, spacing=4)
         col_layout.addWidget(header_widget, 0)
         col_layout.addWidget(tasks_widget, 1)
+
+        tasks_widget.refreshed.connect(self._on_tasks_refreshed)
 
         self._tasks_widget = tasks_widget
         self._tasks_header_widget = header_widget
@@ -423,6 +455,97 @@ class WorkfilesToolWindow(AYContainer):
 
     def _on_go_to_current_clicked(self):
         self._controller.go_to_current_context()
+        self._folders_widget.scroll_to_selected_folder()
+
+    def _on_context_folder_clicked(self, folder_path: str) -> None:
+        self._folders_widget.set_selected_folder_path(folder_path)
+        self._folders_widget.scroll_to_selected_folder()
+
+    def _on_current_context_changed(self) -> None:
+        # Window is refreshed when it is shown
+        if self.isVisible():
+            self._update_context_path(use_task_type=True)
+
+    def _on_tasks_refreshed(self) -> None:
+        self._update_context_path(use_task_type=True)
+
+    def _update_context_path(self, use_task_type: bool = False) -> None:
+        """Show current context of the host.
+
+        Args:
+            use_task_type (bool): Update icon of the task. Use it only when
+                tasks are loaded, they would be queried in main thread.
+
+        """
+        project_name = self._controller.get_current_project_name()
+        if not project_name:
+            return
+
+        context = self._controller.get_current_context()
+        task_name = context["task_name"]
+        parts = [project_name]
+        if context["folder_path"]:
+            parts.append(context["folder_path"].strip("/"))
+            if task_name:
+                parts.append(task_name)
+        path = "/".join(parts)
+
+        task_type_item = None
+        if use_task_type:
+            task_type_item = self._get_task_type_item(
+                project_name, context["folder_id"], task_name
+            )
+        if task_type_item is not None:
+            self._context_path.setText(
+                path, task_name, task_type_item.icon, task_type_item.color
+            )
+        # Keep the icon if the context is the same
+        elif path != self._context_path.text():
+            self._context_path.setText(path, task_name)
+
+        self._project_thumbnail_loader.load(
+            [project_name], self.devicePixelRatioF()
+        )
+        self._update_project_thumbnail()
+
+    def _get_task_type_item(self, project_name, folder_id, task_name):
+        """Task type of a task in the selected folder.
+
+        Tasks of the selected folder are already loaded. Tasks of other
+        folders would have to be queried, which would block the UI.
+        """
+        if (
+            not folder_id
+            or folder_id != self._controller.get_selected_folder_id()
+        ):
+            return None
+        task_type = next(
+            (
+                task_item.task_type
+                for task_item in self._controller.get_task_items(
+                    project_name, folder_id
+                )
+                if task_item.name == task_name
+            ),
+            None
+        )
+        return next(
+            (
+                task_type_item
+                for task_type_item in self._controller.get_task_type_items(
+                    project_name
+                )
+                if task_type_item.name == task_type
+            ),
+            None
+        )
+
+    def _update_project_thumbnail(self) -> None:
+        self._context_path.set_thumbnail(
+            self._project_thumbnail_loader.get_pixmap(
+                self._controller.get_current_project_name()
+            )
+        )
 
     def _on_refresh_clicked(self):
         self.refresh(force=True)
@@ -439,6 +562,7 @@ class WorkfilesToolWindow(AYContainer):
             return
 
         self._project_name = self._controller.get_current_project_name()
+        self._update_context_path()
         self._folders_widget.set_project_name(self._project_name)
         self._tasks_widget.refresh()
 

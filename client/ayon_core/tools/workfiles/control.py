@@ -8,7 +8,10 @@ import ayon_api
 
 from ayon_core.host import IWorkfileHost
 from ayon_core.lib import Logger, get_ayon_username
-from ayon_core.lib.events import QueuedEventSystem
+from ayon_core.lib.events import (
+    QueuedEventSystem,
+    register_event_callback,
+)
 from ayon_core.pipeline import Anatomy, registered_host
 from ayon_core.pipeline.context_tools import get_global_context
 from ayon_core.tools.common_models import (
@@ -195,6 +198,10 @@ class BaseWorkfileController(
         self._actions_model = self._create_actions_model()
         self._ws_events_model = WSEventsModel(self)
 
+        register_event_callback(
+            "taskChanged", self._on_host_context_change
+        )
+
     @property
     def log(self) -> logging.Logger:
         return self._log
@@ -377,6 +384,7 @@ class BaseWorkfileController(
         self._update_current_context()
         return {
             "folder_id": self._current_folder_id,
+            "folder_path": self._current_folder_path,
             "task_name": self._current_task_name,
         }
 
@@ -818,6 +826,9 @@ class BaseWorkfileController(
         if hasattr(self._host, "get_current_context"):
             return self._host.get_current_context()
         return get_global_context()
+
+    def _on_host_context_change(self) -> None:
+        self._emit_event("current_context.changed")
 
     def _update_current_context(self) -> None:
         if not self._host_is_valid:

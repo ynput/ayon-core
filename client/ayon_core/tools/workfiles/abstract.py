@@ -298,13 +298,15 @@ class AbstractWorkfilesBackend(AbstractWorkfilesCommon):
 
     @abstractmethod
     def get_current_context(self) -> dict[str, str | None]:
-        """Folder id and task name from current context of host.
+        """Folder and task from current context of host.
 
-        Use it when both are needed, to get the host context only once.
+        Use it when more of them are needed, to get the host context only
+            once. Event 'current_context.changed' is triggered when
+            the host changed its context.
 
         Returns:
-            dict[str, str | None]: Current context with 'folder_id'
-                and 'task_name'.
+            dict[str, str | None]: Current context with 'folder_id',
+                'folder_path' and 'task_name'.
 
         """
         pass
