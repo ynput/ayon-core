@@ -1,8 +1,6 @@
 import os
 import shutil
 
-from ayon_core.settings import get_project_settings
-
 from ayon_core.pipeline.template_data import get_template_data
 from ayon_core.pipeline.workfile import (
     get_custom_workfile_template,
@@ -66,7 +64,7 @@ class CopyTemplateWorkfile(PreLaunchHook):
         task_name = self.data["task_name"]
         host_name = self.application.host_name
 
-        project_settings = get_project_settings(project_name)
+        project_settings = self.data["project_settings"]
 
         project_entity = self.data.get("project_entity")
         folder_entity = self.data.get("folder_entity")

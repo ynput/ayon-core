@@ -537,8 +537,8 @@ class CollectUSDLayerContributions(pyblish.api.InstancePlugin,
                     self.log.debug(
                         "Instance has different task name"
                         f" '{existing_instance_task_name}' than source"
-                        f" instance '{task_name}' because it already "
-                        " inherited the task name from another source "
+                        f" instance '{task_name}' because it already"
+                        " inherited the task name from another source"
                         " instance."
                     )
                 else:
@@ -718,7 +718,7 @@ class CollectUSDLayerContributions(pyblish.api.InstancePlugin,
                         "layer will be added as a variant where the variant "
                         "on the default root prim will be added as a "
                         "reference.\nWhen disabled the contribution will be "
-                        "appended to as a sublayer to the department layer "
+                        "appended as a sublayer to the department layer "
                         "instead."
                     ),
                     default=profile["contribution_apply_as_variant"],

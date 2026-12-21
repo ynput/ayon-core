@@ -391,30 +391,39 @@ class DeleteOldVersions(LoaderActionPlugin):
 
         op_session = OperationsSession()
         total_versions = len(version_ids)
+        removed_by_path: dict[str, bool] = {}
+        kept_version_ids = []
         try:
             for version_idx, version_id in enumerate(version_ids):
                 self.log.info(
                     f"Progressing version {version_idx + 1}/{total_versions}"
                 )
+                version_removed = True
                 for repre_id in repre_ids_by_version_id[version_id]:
+                    repre_removed = True
                     for filepath in filepaths_by_repre_id[repre_id]:
-                        publish_folder = os.path.dirname(filepath)
                         if remove_publish_folder:
-                            if os.path.exists(publish_folder):
-                                shutil.rmtree(
-                                    publish_folder, ignore_errors=True
-                                )
-                            continue
+                            filepath = os.path.dirname(filepath)
+                        if filepath not in removed_by_path:
+                            removed_by_path[filepath] = self._remove_path(
+                                filepath
+                            )
+                        if not removed_by_path[filepath]:
+                            repre_removed = False
 
-                        if os.path.exists(filepath):
-                            os.remove(filepath)
+                    if repre_removed:
+                        op_session.delete_entity(
+                            project_name, "representation", repre_id
+                        )
+                    else:
+                        version_removed = False
 
+                if version_removed:
                     op_session.delete_entity(
-                        project_name, "representation", repre_id
+                        project_name, "version", version_id
                     )
-                op_session.delete_entity(
-                    project_name, "version", version_id
-                )
+                else:
+                    kept_version_ids.append(version_id)
             self.log.info("All done")
 
         except Exception:
@@ -432,10 +441,60 @@ class DeleteOldVersions(LoaderActionPlugin):
                 project_name, candidate_product_ids
             )
 
+        if kept_version_ids:
+            labels = self._get_version_labels(selection, kept_version_ids)
+            self.log.warning(
+                "Kept versions because some of their files could not be"
+                f" removed: {', '.join(labels)}"
+            )
+            return LoaderActionResult(
+                message=(
+                    f"Could not remove files of {len(kept_version_ids)}"
+                    " version(s), so they were not deleted: "
+                    f"{', '.join(labels)}. Their files may be removed"
+                    " partially. Fix the cause and run the action again."
+                ),
+                success=False,
+            )
+
         return LoaderActionResult(
             message="Deleted versions",
             success=True,
         )
+
+    def _remove_path(self, path: str) -> bool:
+        """Remove file or folder, return whether it is gone."""
+        try:
+            if os.path.isdir(path):
+                shutil.rmtree(path, ignore_errors=True)
+            elif os.path.exists(path):
+                os.remove(path)
+        except OSError:
+            self.log.warning(f"Failed to remove {path}", exc_info=True)
+            return False
+
+        if os.path.exists(path):
+            self.log.warning(f"Failed to remove {path}")
+            return False
+        return True
+
+    def _get_version_labels(
+        self,
+        selection: LoaderActionSelection,
+        version_ids: list[str],
+    ) -> list[str]:
+        versions = selection.entities.get_versions(set(version_ids))
+        products_by_id = {
+            product["id"]: product
+            for product in selection.entities.get_products(
+                {version["productId"] for version in versions}
+            )
+        }
+        return [
+            f"{products_by_id[version['productId']]['name']}"
+            f" v{version['version']:03d}"
+            for version in versions
+        ]
 
     def _get_candidate_products_to_delete(
         self,

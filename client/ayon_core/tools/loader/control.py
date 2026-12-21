@@ -239,12 +239,16 @@ class LoaderController(BackendLoaderController, FrontendLoaderController):
         return self._hierarchy_model.get_folder_items(project_name, sender)
 
     def get_task_items(self, project_name, folder_ids, sender=None):
-        output = []
-        for folder_id in folder_ids:
-            output.extend(self._hierarchy_model.get_task_items(
-                project_name, folder_id, sender
-            ))
-        return output
+        task_items_by_folder_id = (
+            self._hierarchy_model.get_task_items_by_folder_ids(
+                project_name, folder_ids, sender
+            )
+        )
+        return [
+            task_item
+            for task_items in task_items_by_folder_id.values()
+            for task_item in task_items
+        ]
 
     def get_task_type_items(self, project_name, sender=None):
         return self._projects_model.get_task_type_items(

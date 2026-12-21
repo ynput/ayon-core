@@ -22,7 +22,7 @@ class ValidateFolderEntities(pyblish.api.InstancePlugin):
             return
 
         if instance.data.get("folderEntity"):
-            self.log.debug("Instance has set fodler entity in its data.")
+            self.log.debug("Instance has folder entity set in its data.")
 
         elif (
             instance.data.get("newHierarchyIntegration")
