@@ -1663,7 +1663,7 @@ class IWorkfileHost(AbstractHost):
             task_entity["taskType"],
             task_entity["name"],
             project_name,
-            project_settings,
+            project_settings=project_settings,
         )
 
     def _get_workfile_event_data(
