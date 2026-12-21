@@ -43,7 +43,7 @@ class ValidateOptional(
         (ExtractPlain, "ExtractPlain"),
         (ExtractLabeled, "Extract Labeled"),
         (SubmitFarm, "Farm"),
-        (ValidateOptional, "Validate Optional"),
+        (ValidateOptional, "Optional plug-ins"),
     ],
 )
 def test_get_section_label(plugin, expected):
@@ -55,8 +55,6 @@ class SubmitOptional(ValidateOptional):
 
 
 def test_optional_toggle_section():
-    """Only the toggle is in the optional section, options of the plugin
-    stay in its own section."""
     toggle, option = ValidateOptional.get_attribute_defs()
     assert toggle.section == "Optional plug-ins"
     assert option.section is None

@@ -339,6 +339,7 @@ class OptionalPyblishPluginMixin(AYONPyblishPluginMixin):
     ```
     """
 
+    section_label: str | None = "Optional plug-ins"
     # Allow exposing tooltip from class with `optional_tooltip` attribute
     optional_tooltip: Optional[str] = None
 
@@ -361,7 +362,7 @@ class OptionalPyblishPluginMixin(AYONPyblishPluginMixin):
                 default=active,
                 label=label,
                 tooltip=cls.optional_tooltip,
-                section=cls.section_label or "Optional plug-ins",
+                section=cls.section_label,
             )
         ]
 
