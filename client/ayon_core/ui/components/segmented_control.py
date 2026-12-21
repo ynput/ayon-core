@@ -5,11 +5,29 @@ from __future__ import annotations
 from typing import Sequence
 
 from qtpy import QtWidgets
-from qtpy.QtCore import Signal
+from qtpy.QtCore import QSize, Signal
 
 from .buttons import AYButton
 from .frame import AYFrame
 from .layouts import AYHBoxLayout
+
+
+class _Segment(AYButton):
+    """Smaller button, to have the control as high as other inputs."""
+
+    def __init__(self, text: str, parent: QtWidgets.QWidget) -> None:
+        super().__init__(
+            text,
+            parent=parent,
+            variant=AYButton.Variants.Nav,
+            checkable=True,
+        )
+
+    def sizeHint(self) -> QSize:
+        return super().sizeHint() + QSize(4, -8)
+
+    def minimumSizeHint(self) -> QSize:
+        return self.sizeHint()
 
 
 class AYSegmentedControl(AYFrame):
@@ -27,19 +45,15 @@ class AYSegmentedControl(AYFrame):
         options: Sequence[tuple[str, str]],
         parent: QtWidgets.QWidget | None = None,
     ) -> None:
-        super().__init__(parent, variant=AYFrame.Variants.Low)
+        super().__init__(parent, variant=AYFrame.Variants.Low_Framed_Thin)
 
-        layout = AYHBoxLayout(self, margin=0, spacing=0)
+        # Border and space around the selected option
+        layout = AYHBoxLayout(self, margin=3, spacing=2)
         # Makes the buttons exclusive
         group = QtWidgets.QButtonGroup(self)
         buttons = {}
         for value, label in options:
-            button = AYButton(
-                label,
-                parent=self,
-                variant=AYButton.Variants.Nav,
-                checkable=True,
-            )
+            button = _Segment(label, self)
             button.setChecked(not buttons)
             group.addButton(button)
             layout.addWidget(button)
