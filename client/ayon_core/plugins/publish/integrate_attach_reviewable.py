@@ -25,7 +25,7 @@ class AttachReviewables(
     families = ["render", "review"]
     order = pyblish.api.IntegratorOrder - 0.499
     label = "Attach reviewables"
-    section_label = "Review Options"
+    section_label = "Review"
 
     settings_category = "core"
 
