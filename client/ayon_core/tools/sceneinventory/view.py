@@ -20,6 +20,7 @@ from ayon_core.tools.utils.lib import (
 from ayon_core.lib import Logger
 from ayon_core.ui.components import AYMenu
 from ayon_core.ui.components.table_view import AYTableView
+from ayon_core.ui.style import get_ayon_style_data
 
 from .rows import get_outdated_item_ids
 from .switch_dialog import SwitchAssetDialog
@@ -494,8 +495,14 @@ class SceneInventoryView(AYTableView):
                 filtered_items.append(container_item)
 
         # remove
-        remove_icon = get_icon("delete", color=DEFAULT_COLOR)
+        danger_style = get_ayon_style_data("QMenu", "danger")
+        remove_icon = get_icon(
+            "delete",
+            color=danger_style["color"],
+            color_active=danger_style["hover"]["color"],
+        )
         remove_action = QtWidgets.QAction(remove_icon, "Remove items", menu)
+        remove_action.setProperty("variant", "danger")
         remove_action.triggered.connect(
             lambda: self._show_remove_warning_dialog(item_ids))
 
