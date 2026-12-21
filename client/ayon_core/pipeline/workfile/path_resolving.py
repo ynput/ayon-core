@@ -697,8 +697,11 @@ def get_custom_workfile_template(
 
     # get project, folder, task anatomy context data
     anatomy_context_data = get_template_data(
-        project_entity, folder_entity, task_entity, host_name,
-        project_settings,
+        project_entity,
+        folder_entity,
+        task_entity,
+        host_name,
+        project_settings=project_settings,
     )
     # add root dict
     anatomy_context_data["root"] = anatomy.roots
