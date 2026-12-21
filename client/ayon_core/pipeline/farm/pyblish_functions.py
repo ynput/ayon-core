@@ -607,22 +607,31 @@ def convert_frames_str_to_list(frames: str) -> list[int]:
     Returns:
         list[int]: List of frames.
 
+    Raises:
+        PublishError: When a frame or range is invalid, e.g. negative.
+
     """
-    range_pattern = re.compile(
-        r"^(-?\d+)-(-?\d+)(?:(?:step|by|every|x|:)(\d+))?$"
+    frame_pattern = re.compile(
+        r"^(\d+)(?:-(\d+)(?:(?:step|by|every|x|:)(\d+))?)?$"
     )
 
     output = []
     for frame in frames.split(","):
         frame = frame.strip()
-        match = range_pattern.match(frame)
-        if match:
-            frame_start, frame_end, step = match.groups()
-            output.extend(
-                range(int(frame_start), int(frame_end) + 1, int(step or 1))
+        match = frame_pattern.match(frame)
+        if not match:
+            raise PublishError(
+                f"Invalid frames '{frame}' in '{frames}'. Use frames like"
+                " '1001', '1001-1010' or '1001-1010x2'. Negative frames"
+                " are not supported."
             )
-        else:
-            output.append(int(frame))
+        frame_start, frame_end, step = match.groups()
+        if frame_end is None:
+            output.append(int(frame_start))
+            continue
+        output.extend(
+            range(int(frame_start), int(frame_end) + 1, int(step or 1))
+        )
     output.sort()
     return output
 
