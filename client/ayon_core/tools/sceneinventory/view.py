@@ -26,7 +26,7 @@ from .rows import get_outdated_item_ids
 from .switch_dialog import SwitchAssetDialog
 from .select_version_dialog import SelectVersionDialog, VersionOption
 
-DEFAULT_COLOR = "#fb9c15"
+DEFAULT_COLOR = "#f4f5f5"
 VERSION_UP_SHORTCUT = "Ctrl+Up"
 VERSION_DOWN_SHORTCUT = "Ctrl+Down"
 VERSION_LATEST_SHORTCUT = "Ctrl+Shift+Up"
@@ -594,7 +594,7 @@ class SceneInventoryView(AYTableView):
 
         if approved_version_by_item_id:
             update_icon = get_icon(
-                "keyboard_double_arrow_up", color="#00f0b4"
+                "keyboard_double_arrow_up", color=DEFAULT_COLOR
             )
             update_to_last_approved_action = QtWidgets.QAction(
                 update_icon,
@@ -628,7 +628,7 @@ class SceneInventoryView(AYTableView):
 
         change_to_hero = None
         if has_available_hero_version:
-            change_icon = get_icon("star", color="#00b359")
+            change_icon = get_icon("star", color=DEFAULT_COLOR)
             change_to_hero = QtWidgets.QAction(
                 change_icon,
                 "Change to hero",
