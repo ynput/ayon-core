@@ -132,6 +132,7 @@ def _hierarchy_slicer(category: str) -> SimpleNamespace:
     slicer = SimpleNamespace(
         calls=calls,
         _be_controller=calls.controller,
+        _ui_controller=calls.ui_controller,
         _folders_model=calls.folders,
         _tasks=calls.tasks,
         _selector=Mock(),
@@ -152,6 +153,7 @@ def test_refresh_loads_changed_folders_and_tasks():
         call.controller.reset_hierarchy(),
         call.folders.reset(),
         call.tasks.refresh(),
+        call.ui_controller.refresh_my_tasks_scope(),
     ]
 
 

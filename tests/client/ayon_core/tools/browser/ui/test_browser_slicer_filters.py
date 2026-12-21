@@ -16,6 +16,7 @@ from qtpy import QtGui
 
 from ayon_core.tools.browser.abstract import LoadersGrouping
 from ayon_core.tools.browser.control import BrowserController
+from ayon_core.tools.browser.ui import browser_controller
 from ayon_core.tools.browser.ui._browser_slicer import SlicerCategories
 from ayon_core.tools.browser.ui.browser_controller import (
     BrowserWidgetController,
@@ -110,6 +111,80 @@ def test_set_my_tasks_filter_clears_scope_when_disabled(monkeypatch):
 
     assert controller._folder_id_scope is None
     assert controller.get_task_id_scope() is None
+
+
+@pytest.fixture
+def my_tasks_controller(monkeypatch):
+    """Controller with active filter, collects tasks of the task queue."""
+    tasks = []
+    task_queue = Mock()
+    task_queue.enqueue.side_effect = tasks.append
+    monkeypatch.setattr(
+        browser_controller, "get_task_queue", lambda: task_queue
+    )
+    loader_controller = Mock()
+    loader_controller.get_my_tasks_entity_ids.return_value = {
+        "folder_ids": {"shot010"}, "task_ids": {"task-1"},
+    }
+    controller = BrowserWidgetController(loader_controller)
+    controller._current_project = "demo"
+    controller.set_my_tasks_filter(True)
+    controller.tasks = tasks
+    controller.scope_changed = Mock()
+    controller.my_tasks_scope_changed.connect(controller.scope_changed)
+    controller.filter_changed = Mock()
+    controller.my_tasks_filter_changed.connect(controller.filter_changed)
+    loader_controller.get_my_tasks_entity_ids.reset_mock()
+    loader_controller.get_my_tasks_entity_ids.return_value = {
+        "folder_ids": {"shot010", "shot020"},
+        "task_ids": {"task-1", "task-2"},
+    }
+    return controller
+
+
+def test_refresh_my_tasks_scope_does_not_block(my_tasks_controller):
+    controller = my_tasks_controller
+
+    controller.refresh_my_tasks_scope()
+
+    get_entity_ids = controller._loader_controller.get_my_tasks_entity_ids
+    get_entity_ids.assert_not_called()
+    task = controller.tasks.pop()
+    task.callback(task.function())
+
+    assert controller.get_folder_id_scope() == {"shot010", "shot020"}
+    assert controller.get_task_id_scope() == {"task-1", "task-2"}
+    controller.scope_changed.assert_called_once_with()
+    # Would mark the current view as modified
+    controller.filter_changed.assert_not_called()
+
+
+@pytest.mark.parametrize("reason", ["project", "filter", "failed"])
+def test_refreshed_my_tasks_scope_is_ignored(my_tasks_controller, reason):
+    controller = my_tasks_controller
+    controller.refresh_my_tasks_scope()
+    task = controller.tasks.pop()
+    result = task.function()
+
+    if reason == "project":
+        controller._current_project = "other"
+    elif reason == "filter":
+        controller.set_my_tasks_filter(False)
+    else:
+        result = None
+    scope = controller.get_folder_id_scope()
+    task.callback(result)
+
+    assert controller.get_folder_id_scope() == scope
+    controller.scope_changed.assert_not_called()
+
+
+def test_refresh_my_tasks_scope_without_filter(my_tasks_controller):
+    my_tasks_controller.set_my_tasks_filter(False)
+
+    my_tasks_controller.refresh_my_tasks_scope()
+
+    assert my_tasks_controller.tasks == []
 
 
 def _folders_proxy():

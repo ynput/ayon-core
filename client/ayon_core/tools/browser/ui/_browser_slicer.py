@@ -404,6 +404,9 @@ class BrowserSlicer(AYContainer):
         self._ui_controller.my_tasks_filter_changed.connect(
             self._on_controller_my_tasks_filter_changed
         )
+        self._ui_controller.my_tasks_scope_changed.connect(
+            self._sync_my_tasks_scope
+        )
         self._selector.selection_changed.connect(self._on_project_change)
         be_controller.register_event_callback(
             "controller.reset.finished",
@@ -446,6 +449,7 @@ class BrowserSlicer(AYContainer):
         if self.current_category() == BrowserSlicerCategory.HIERARCHY.value:
             self._folders_model.reset()
             self._tasks.refresh()
+            self._ui_controller.refresh_my_tasks_scope()
 
     def reset(self) -> None:
         category = self.current_category()
