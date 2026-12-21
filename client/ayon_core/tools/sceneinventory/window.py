@@ -258,6 +258,7 @@ class SceneInventoryWindow(AYContainer):
             model=model,
             parent=self,
             filters=self._create_filters(controller),
+            placeholder="Search and filter",
         )
         view.set_inventory_model(model, filter_bar.filter_model)
 

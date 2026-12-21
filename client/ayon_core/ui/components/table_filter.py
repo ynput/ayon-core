@@ -1936,6 +1936,7 @@ class AYTableFilter(AYContainer):
         filters: list[FilterEntry] | None = None,
         filter_locally: bool = True,
         local_filter_keys: set[str] | None = None,
+        placeholder: str = "Filter",
     ) -> None:
         super().__init__(
             parent=parent,
@@ -1952,6 +1953,7 @@ class AYTableFilter(AYContainer):
         )
 
         self._model = model
+        self._placeholder = placeholder
         self._filter_locally = filter_locally
         self._local_filter_keys = set(local_filter_keys or set())
         self._filter_columns = list(model.columns)
@@ -2206,7 +2208,7 @@ class AYTableFilter(AYContainer):
 
         if not self._criteria:
             empty_btn = AYButton(
-                "Filter",
+                self._placeholder,
                 variant=AYButton.Variants.Table_Filter,
                 label_alignment=Qt.AlignmentFlag.AlignLeft,
                 fixed_width=False,
