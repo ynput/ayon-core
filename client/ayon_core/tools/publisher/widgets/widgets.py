@@ -496,7 +496,13 @@ class SectionWidget(QtWidgets.QWidget):
         layout.setSpacing(4)
         layout.addLayout(title_layout, 0)
 
+        self._title_label = title_label
         self._title_layout = title_layout
+
+    def set_title_visible(self, visible: bool) -> None:
+        """Hide the title when the content has its own section titles."""
+        self._title_label.setVisible(visible)
+        self.layout().setSpacing(4 if visible else 0)
 
     def add_title_widget(self, widget: QtWidgets.QWidget) -> None:
         """Add widget to the right side of the title."""
