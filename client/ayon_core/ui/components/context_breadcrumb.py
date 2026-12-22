@@ -28,7 +28,6 @@ class _ClickablePart(AYLabel):
             palette["--md-sys-color-surface-container-highest-dark"]
         )
         self._hover_text_color = palette["--md-sys-color-on-surface-dark"]
-        self._mouse_pressed = False
         self.setCursor(QtCore.Qt.PointingHandCursor)
 
     def minimumSizeHint(self) -> QtCore.QSize:
@@ -49,18 +48,15 @@ class _ClickablePart(AYLabel):
         self.set_text_color("")
 
     def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:
-        if event.button() == QtCore.Qt.LeftButton:
-            self._mouse_pressed = True
-            event.accept()
-            return
-        super().mousePressEvent(event)
+        # Ignored press would be handled by the parent widget
+        event.accept()
 
     def mouseReleaseEvent(self, event: QtGui.QMouseEvent) -> None:
-        mouse_pressed, self._mouse_pressed = self._mouse_pressed, False
-        if mouse_pressed and self.rect().contains(event.pos()):
+        if (
+            event.button() == QtCore.Qt.LeftButton
+            and self.rect().contains(event.pos())
+        ):
             self.clicked.emit()
-            return
-        super().mouseReleaseEvent(event)
 
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
         if self.underMouse():

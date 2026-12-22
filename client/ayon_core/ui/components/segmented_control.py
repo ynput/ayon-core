@@ -61,15 +61,15 @@ class AYSegmentedControl(AYFrame):
 
         group.buttonToggled.connect(self._on_button_toggled)
 
-        self._group = group
         self._buttons: dict[str, AYButton] = buttons
 
     def value(self) -> str:
         """Value of the selected option."""
-        for value, button in self._buttons.items():
-            if button.isChecked():
-                return value
-        raise ValueError("Nothing is selected")
+        return next(
+            value
+            for value, button in self._buttons.items()
+            if button.isChecked()
+        )
 
     def set_value(self, value: str) -> None:
         """Select option by its value."""
