@@ -941,6 +941,9 @@ LogLevelsComboBox {
 #CrashedPluginsView, #CrashedPluginsView::branch {
     background: transparent;
 }
+#CrashedPluginsView::item {
+    margin: 1px 0px 1px 0px;
+}
 #ProductTypeIconLabel {
     font-size: 10pt;
 }
