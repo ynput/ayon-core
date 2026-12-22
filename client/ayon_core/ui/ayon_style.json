@@ -1044,6 +1044,7 @@
                     "color": "--color-table-text",
                     "border-color": "--md-sys-color-outline-variant-dark",
                     "border-width": 1,
+                    "edge-color": "--color-table-header-edge",
                     "height": 34,
                     "padding": [
                         4,
@@ -1091,6 +1092,7 @@
                     "group-metrics-color": "--md-sys-color-outline-dark",
                     "header-border-color": "--md-sys-color-outline-variant-dark",
                     "header-border-width": 1,
+                    "header-edge-color": "--color-table-header-edge",
                     "header-height": 34,
                     "header-padding": [
                         4,
@@ -1423,6 +1425,7 @@
         "--md-ref-palette-neutral-variant98": "#f6faff",
         "--md-ref-palette-neutral-variant99": "#fcfcff",
         "--md-ref-palette-neutral-variant100": "#ffffff",
+        "--color-table-header-edge": "#3b41474d",
         "--color-table-row": "#191c22",
         "--color-table-row-high": "#20242b",
         "--color-table-row-hover": "#272d35",

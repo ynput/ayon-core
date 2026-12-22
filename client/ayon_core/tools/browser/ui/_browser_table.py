@@ -424,7 +424,7 @@ class BrowserTable(AYContainer):
 
         toolbar = AYContainer(
             layout=AYContainer.Layout.HBox,
-            variant=AYContainer.Variants.High,
+            variant=AYContainer.Variants.Default,
             layout_margin=0,
             layout_spacing=4,
         )
@@ -436,14 +436,12 @@ class BrowserTable(AYContainer):
         toolbar.add_widget(self._customize, stretch=0)
         toolbar_area = AYContainer(
             layout=AYContainer.Layout.VBox,
-            variant=AYContainer.Variants.High,
+            variant=AYContainer.Variants.Default,
             layout_margin=0,
             layout_spacing=0,
         )
         toolbar_area.add_widget(toolbar, stretch=0)
-        toolbar_gap = QtWidgets.QWidget()
-        toolbar_gap.setFixedHeight(4)
-        toolbar_area.add_widget(toolbar_gap, stretch=0)
+        toolbar_area.layout().setContentsMargins(0, 0, 0, 4)
         self.add_widget(toolbar_area, stretch=0)
 
         self._views_stack = QtWidgets.QStackedLayout()
