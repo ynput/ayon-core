@@ -70,7 +70,6 @@ class SaveAsDialog(QtWidgets.QDialog):
         self._last_version = None
         self._template_key = None
         self._comment_value = None
-        self._version_value = None
         self._ext_value = None
         self._filename = None
         self._workdir = None
@@ -403,10 +402,7 @@ class SaveAsDialog(QtWidgets.QDialog):
         self._context_hint_label.setVisible(visible)
         self._context_hint_info.setVisible(visible)
 
-    def _on_version_spinbox_change(self, value):
-        if value == self._version_value:
-            return
-        self._version_value = value
+    def _on_version_spinbox_change(self):
         if not self._last_version_check.isChecked():
             self._update_filename()
 
@@ -472,7 +468,7 @@ class SaveAsDialog(QtWidgets.QDialog):
             "folder_id": self._folder_id,
             "task_id": self._task_id,
             "template_key": self._template_key,
-            "version": self._version_value,
+            "version": self._get_version(),
             "comment": self._comment_value,
             "description": self._description_input.toPlainText(),
         }
@@ -481,13 +477,18 @@ class SaveAsDialog(QtWidgets.QDialog):
     def _on_cancel_pressed(self):
         self.close()
 
+    def _get_version(self):
+        if self._last_version_check.isChecked():
+            return self._last_version
+        return self._version_input.value()
+
     def _update_filename(self):
         result = self._controller.fill_workarea_filepath(
             self._folder_id,
             self._task_id,
             self._ext_value,
             self._last_version_check.isChecked(),
-            self._version_value,
+            self._get_version(),
             self._comment_value,
         )
         self._filename = result.filename

@@ -26,6 +26,7 @@ from .path_resolving import (
 )
 
 if typing.TYPE_CHECKING:
+    from ayon_core.lib import StringTemplate
     from ayon_core.pipeline import Anatomy
     from ayon_core.host.interfaces import (
         SaveWorkfileContext,
@@ -559,6 +560,7 @@ def save_next_version(
             ):
                 last_workfile = workfile
 
+    use_next_version = version is None
     if version is None and last_workfile is not None:
         version = last_workfile.version + 1
 
@@ -600,6 +602,10 @@ def save_next_version(
 
     if ext:
         template_data["ext"] = ext
+
+    if use_next_version:
+        version = _get_unused_version(file_template, template_data, workdir)
+        template_data["version"] = version
 
     filename = file_template.format_strict(template_data)
     workfile_path = os.path.join(workdir, filename)
@@ -723,6 +729,7 @@ def copy_workfile_to_context(
         project_settings = get_project_settings(project_name)
         prepared_data.project_settings = project_settings
 
+    use_next_version = version is None
     if version is None:
         list_prepared_data = ListWorkfilesOptionalData(
             project_entity=prepared_data.project_entity,
@@ -781,6 +788,9 @@ def copy_workfile_to_context(
     workfile_template = anatomy.get_template_item(
         "work", template_key, "path"
     )
+    if use_next_version:
+        version = _get_unused_version(workfile_template, template_data)
+        template_data["version"] = version
     workfile_path = workfile_template.format_strict(template_data)
     prepared_data.rootless_path = workfile_path.rootless
     host.copy_workfile(
@@ -845,6 +855,35 @@ def find_workfile_rootless_path(
         if success:
             rootless_path = result
     return rootless_path
+
+
+def _get_unused_version(
+    template: StringTemplate,
+    template_data: dict[str, Any],
+    dirpath: str = "",
+) -> int:
+    """Get the first version from template data that is not used on disk.
+
+    Args:
+        template (StringTemplate): Workfile 'file' or 'path' template.
+        template_data (dict[str, Any]): Template data with 'version'.
+        dirpath (str): Directory of the filled 'file' template.
+
+    Returns:
+        int: Version from the template data, or the next version whose
+            path does not exist. The version is kept if the template does
+            not use it.
+
+    """
+    data = dict(template_data)
+    while True:
+        result = template.format_strict(data)
+        if (
+            "version" not in result.used_values
+            or not os.path.exists(os.path.join(dirpath, result))
+        ):
+            return data["version"]
+        data["version"] += 1
 
 
 def _create_workfile_info_entity(
