@@ -1983,9 +1983,7 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
         # Tabs and their content, moved to the popup and back
         details_tab_widget = QtWidgets.QWidget(details_widget)
 
-        details_tabs = AYTabBar(
-            details_tab_widget, variant=AYTabBar.Variants.Underline
-        )
+        details_tabs = AYTabBar(details_tab_widget)
         details_tabs.add_tab("Logs", "logs")
         details_tabs.add_tab("Plugins Details", "plugins")
         details_tabs.add_tab("Crashed plugins", "crashed")
