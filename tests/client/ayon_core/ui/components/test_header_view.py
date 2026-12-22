@@ -87,3 +87,12 @@ def test_header_has_edge_around_it(qtbot, view_cls):
         assert image.pixelColor(*point) == edge
     for point in ((50, 1), (50, bottom - 1), (1, 2), (right - 1, 2)):
         assert image.pixelColor(*point) == background
+
+
+@VIEWS
+def test_scrollbar_track_continues_view_background(qtbot, view_cls):
+    view = _make_view(qtbot, view_cls)
+    background = view.viewport().palette().color(QtGui.QPalette.Base)
+
+    assert view.horizontalScrollBar().track_color == background
+    assert view.verticalScrollBar().track_color == background

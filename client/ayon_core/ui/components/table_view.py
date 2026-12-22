@@ -322,7 +322,6 @@ class AYTableView(StyleMixin, QTreeView):
         self.viewport().setAttribute(
             Qt.WidgetAttribute.WA_TranslucentBackground, False
         )
-        self._sync_viewport_palette()
 
         # Custom item delegate — paints cells directly.
         delegate = TableItemDelegate(
@@ -340,6 +339,7 @@ class AYTableView(StyleMixin, QTreeView):
         hsb = AYScrollBar(Qt.Orientation.Horizontal, self)
         self.setHorizontalScrollBar(hsb)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self._sync_viewport_palette()
 
         # Viewport-aware persistent-editor management (open-only strategy).
         # Tracks every QPersistentModelIndex for which openPersistentEditor
@@ -434,6 +434,12 @@ class AYTableView(StyleMixin, QTreeView):
         p.setColor(QPalette.ColorRole.Base, bg)
         p.setColor(QPalette.ColorRole.Window, bg)
         self.viewport().setPalette(p)
+        # Scrollbars are outside of the viewport
+        for scrollbar in (
+            self.verticalScrollBar(), self.horizontalScrollBar()
+        ):
+            if isinstance(scrollbar, AYScrollBar):
+                scrollbar.track_color = bg
 
     def paintEvent(self, event: QPaintEvent) -> None:
         """Draw the outer container background before items.
