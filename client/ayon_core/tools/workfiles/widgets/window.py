@@ -12,6 +12,7 @@ from ayon_core.pipeline.actions.workfile import (
 from ayon_core.style import get_default_entity_icon_color
 from ayon_core.tools.attribute_defs import AttributeDefinitionsDialog
 from ayon_core.tools.utils import (
+    TASKS_MODEL_SENDER_NAME,
     FoldersWidget,
     MessageOverlayObject,
     TasksWidget,
@@ -499,11 +500,25 @@ class WorkfilesToolWindow(AYContainer):
             return
 
         controller = self._controller
+
+        def _fetch_task_type_item():
+            # Tasks widget would refresh in this thread with other sender
+            sender = TASKS_MODEL_SENDER_NAME
+            task_item = controller.get_task_item_by_name(
+                project_name, folder_id, task_name, sender
+            )
+            if task_item is None:
+                return None
+            for task_type_item in controller.get_task_type_items(
+                project_name, sender
+            ):
+                if task_type_item.name == task_item.task_type:
+                    return task_type_item
+            return None
+
         task_queue.enqueue(AsyncTask(
             name="fetch_current_task_type",
-            function=lambda: controller.fetch_task_type_item(
-                project_name, folder_id, task_name
-            ),
+            function=_fetch_task_type_item,
             callback=lambda item: self._on_task_type_fetched(
                 path, task_name, item
             ),

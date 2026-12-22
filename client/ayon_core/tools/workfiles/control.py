@@ -288,13 +288,6 @@ class BaseWorkfileController(
             project_name, sender
         )
 
-    def fetch_task_type_item(
-        self, project_name: str, folder_id: str, task_name: str
-    ) -> TaskTypeItem | None:
-        return self._hierarchy_model.fetch_task_type_item(
-            project_name, folder_id, task_name
-        )
-
     def get_project_status_items(
         self, project_name: str, sender: str | None = None
     ) -> list[StatusItem]:
@@ -512,6 +505,17 @@ class BaseWorkfileController(
     ) -> list[TaskItem]:
         return self._hierarchy_model.get_task_items(
             project_name, folder_id, sender
+        )
+
+    def get_task_item_by_name(
+        self,
+        project_name: str,
+        folder_id: str,
+        task_name: str,
+        sender: str | None = None,
+    ) -> TaskItem | None:
+        return self._hierarchy_model.get_task_item_by_name(
+            project_name, folder_id, task_name, sender
         )
 
     def get_thumbnail_paths(

@@ -1,6 +1,7 @@
 """Tests of the context path, files view switch and empty states."""
 from __future__ import annotations
 
+import threading
 from types import SimpleNamespace
 from unittest import mock
 
@@ -102,9 +103,6 @@ class _Controller(BaseWorkfileController):
     def get_folder_type_items(self, project_name, sender=None):
         return []
 
-    def get_project_entity(self, project_name):
-        return {"name": project_name, "taskTypes": TASK_TYPES}
-
     def get_task_type_items(self, project_name, sender=None):
         return [
             TaskTypeItem.from_project_item(task_type)
@@ -202,15 +200,6 @@ def window(qtbot, monkeypatch, host):
             for folder_id in folder_ids
             for task_name in TASKS_BY_FOLDER_ID.get(folder_id, [])
         ],
-    )
-    monkeypatch.setattr(
-        hierarchy.ayon_api,
-        "get_task_by_name",
-        lambda project_name, folder_id, task_name, **kwargs: (
-            _task(folder_id, task_name)
-            if task_name in TASKS_BY_FOLDER_ID.get(folder_id, [])
-            else None
-        ),
     )
     # Views are stored on server
     for name in (
@@ -319,6 +308,28 @@ def test_path_shows_task_type_icon(qtbot, window, host):
         timeout=5000,
     )
     assert window._controller.get_selected_folder_id() == "sh010"
+
+
+def test_task_icon_fetch_does_not_refresh_tasks_in_thread(
+    qtbot, window, monkeypatch
+):
+    refresh_threads = []
+    monkeypatch.setattr(
+        window._tasks_widget._tasks_model,
+        "set_context",
+        lambda *args: refresh_threads.append(threading.current_thread()),
+    )
+    fetched = []
+    monkeypatch.setattr(
+        window, "_on_task_type_fetched", lambda *args: fetched.append(args)
+    )
+    # Tasks of the selected folder are queried again
+    window._controller._hierarchy_model.reset()
+    emit_event("taskChanged")
+
+    qtbot.waitUntil(lambda: bool(fetched), timeout=5000)
+    assert fetched[0][-1].name == "Comp"
+    assert refresh_threads == []
 
 
 @pytest.mark.parametrize("folder_name", ["shots", "sq01", "sh010"])

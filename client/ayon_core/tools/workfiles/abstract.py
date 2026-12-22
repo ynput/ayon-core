@@ -650,26 +650,6 @@ class AbstractWorkfilesFrontend(AbstractWorkfilesCommon):
         pass
 
     @abstractmethod
-    def fetch_task_type_item(
-        self, project_name: str, folder_id: str, task_name: str
-    ) -> TaskTypeItem | None:
-        """Task type of a single task.
-
-        Task is queried from the server, the method should not be called
-        from the main thread. It does not trigger any events.
-
-        Args:
-            project_name (str): Project name.
-            folder_id (str): Folder id.
-            task_name (str): Task name.
-
-        Returns:
-            TaskTypeItem | None: Task type, None if the task does not exist.
-
-        """
-        pass
-
-    @abstractmethod
     def get_my_tasks_entity_ids(
         self, project_name: str
     ) -> dict[str, set[str]]:
@@ -954,6 +934,30 @@ class AbstractWorkfilesFrontend(AbstractWorkfilesCommon):
         Returns:
             list[TaskItem]: Minimum possible information needed
                 for visualisation of tasks.
+
+        """
+        pass
+
+    @abstractmethod
+    def get_task_item_by_name(
+        self,
+        project_name: str,
+        folder_id: str,
+        task_name: str,
+        sender: str | None = None,
+    ) -> TaskItem | None:
+        """Task item by its name.
+
+        This function may trigger the same events as 'get_task_items'.
+
+        Args:
+            project_name (str): Project name.
+            folder_id (str): Folder id.
+            task_name (str): Task name.
+            sender (str | None): Who requested the task item.
+
+        Returns:
+            TaskItem | None: Task item, None if the task does not exist.
 
         """
         pass
