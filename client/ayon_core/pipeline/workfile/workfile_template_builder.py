@@ -670,11 +670,10 @@ class AbstractTemplateBuilder(ABC):
         """
         if preset is None:
             preset = self.get_template_preset()
-
-        if not preset.profile:
-            raise TemplateProfileNotFound(
-                "No matching profile found for current context."
-            )
+            if not preset.profile:
+                raise TemplateProfileNotFound(
+                    "No matching profile found for current context."
+                )
 
         if not preset.has_valid_path():
             raise TemplateLoadFailed(
@@ -742,9 +741,15 @@ class AbstractTemplateBuilder(ABC):
             # In that case, do nothing
 
             if not preset.profile:
-                raise TemplateProfileNotFound(
-                    "No matching profile found for current context."
+                if explicit_build_requested:
+                    raise TemplateProfileNotFound(
+                        "No matching profile found for current context."
+                    )
+                self.log.debug(
+                    "No matching workfile template profile found for current "
+                    "context; skipping automatic template build."
                 )
+                return
 
             if template_path is None:
                 if not preset.has_valid_path():
@@ -1157,10 +1162,9 @@ class AbstractTemplateBuilder(ABC):
                     settings, while `path` contains the resolved filesystem
                     path.
 
-        Raises:
-            TemplateProfileNotFound: When profiles are not filled.
-            TemplateLoadFailed: Profile was found but path is not set.
-            TemplateNotFound: Path was set but file does not exist.
+                When no build profiles are configured or no profile matches
+                the current context, an empty ``TemplatePreset()`` is returned
+                (with ``path=None`` and ``profile=None``).
         """
         build_profiles = self._get_build_profiles()
         if not build_profiles:
