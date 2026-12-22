@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 
 DEFAULT_COLOR = "#f4f5f5"
 VERSION_COLOR = "#fb9c15"
+DISABLED_COLOR = "#85888b"
 VERSION_UP_SHORTCUT = "Ctrl+Up"
 VERSION_DOWN_SHORTCUT = "Ctrl+Down"
 VERSION_LATEST_SHORTCUT = "Ctrl+Shift+Up"
@@ -663,7 +664,11 @@ class SceneInventoryView(AYTableView):
             color=VERSION_COLOR, shortcut=None
         ):
             action = QtWidgets.QAction(
-                get_icon(icon_name, color=color), label, menu
+                get_icon(
+                    icon_name, color=color, color_disabled=DISABLED_COLOR
+                ),
+                label,
+                menu,
             )
             versions_by_item_id = {}
             for item_id, update_versions in (
@@ -713,7 +718,9 @@ class SceneInventoryView(AYTableView):
 
         # set version
         if active_repre_id is not None:
-            set_version_icon = get_icon("tag", color=VERSION_COLOR)
+            set_version_icon = get_icon(
+                "tag", color=VERSION_COLOR, color_disabled=DISABLED_COLOR
+            )
             set_version_action = QtWidgets.QAction(
                 set_version_icon,
                 "Set version",
