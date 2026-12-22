@@ -200,22 +200,27 @@ class PluginLoadReportWidget(QtWidgets.QWidget):
     def __init__(self, parent: QtWidgets.QWidget) -> None:
         super().__init__(parent)
 
-        view = QtWidgets.QTreeView(self)
+        frame = AYFrame(self, variant=AYFrame.Variants.Low)
+        view = QtWidgets.QTreeView(frame)
+        view.setObjectName("CrashedPluginsView")
         view.setIndentation(20)
         view.setItemDelegate(_DetailItemDelegate(view))
         view.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
         view.setTextElideMode(QtCore.Qt.ElideLeft)
         view.setHeaderHidden(True)
-        view.setAlternatingRowColors(True)
         view.setVerticalScrollMode(QtWidgets.QAbstractItemView.ScrollPerPixel)
 
         model = PluginLoadReportModel()
         view.setModel(model)
 
+        frame_layout = QtWidgets.QVBoxLayout(frame)
+        frame_layout.setContentsMargins(6, 6, 6, 6)
+        frame_layout.addWidget(view, 1)
+
         layout = QtWidgets.QHBoxLayout(self)
         layout.setSpacing(6)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(view, 1)
+        layout.addWidget(frame, 1)
 
         view.expanded.connect(self._on_expand)
 
@@ -1606,7 +1611,7 @@ class PluginDetailsWidget(QtWidgets.QWidget):
     ):
         super().__init__(parent)
 
-        content_widget = QtWidgets.QFrame(self)
+        content_widget = AYFrame(self, variant=AYFrame.Variants.Low)
         content_widget.setObjectName("PluginDetailsContent")
 
         plugin_label_widget = QtWidgets.QLabel(content_widget)
