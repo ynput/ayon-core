@@ -48,9 +48,9 @@ def _filter_versions(
     ]
 
 
-@pytest.fixture(params=["server-1.17", "server-1.18"])
-def server(request, monkeypatch):
-    """Server before 1.18.0 picks the latest version before 'active'."""
+@pytest.fixture(params=["ayon-api-1.2.29", "ayon-api-fixed"])
+def ayon_api_versions(request, monkeypatch):
+    """Without ayon-python-api#389 inactive latest version gives None."""
     def _get_last_versions(
         project_name, product_ids, active=True, fields=None
     ):
@@ -61,7 +61,7 @@ def server(request, monkeypatch):
                 for version in VERSIONS
                 if version["productId"] == product_id
             ]
-            if request.param == "server-1.18":
+            if request.param == "ayon-api-fixed":
                 versions = _filter_versions(versions, active)
             if not versions:
                 continue
@@ -116,7 +116,9 @@ def _container(number: int) -> dict[str, Any]:
     }
 
 
-def test_outdated_containers_with_inactive_newest_version(server):
+def test_outdated_containers_with_inactive_newest_version(
+    ayon_api_versions,
+):
     result = filter_containers(
         [_container(4), _container(5)], PROJECT_NAME
     )
@@ -125,7 +127,9 @@ def test_outdated_containers_with_inactive_newest_version(server):
     assert [c["objectName"] for c in result.latest] == ["container5"]
 
 
-def test_update_to_latest_with_inactive_newest_version(server, monkeypatch):
+def test_update_to_latest_with_inactive_newest_version(
+    ayon_api_versions, monkeypatch
+):
     updated = []
 
     class AbcLoader(LoaderPlugin):

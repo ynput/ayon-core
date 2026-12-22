@@ -1129,11 +1129,6 @@ def _get_last_versions(
 ) -> dict[str, Optional[dict[str, Any]]]:
     """Active non-hero versions with the highest version number.
 
-    Servers before 1.18.0 pick the latest version of a product before
-    inactive versions are filtered out, so a product whose latest version
-    is inactive has no last version. Active versions of those products
-    are queried to find it.
-
     Args:
         project_name (str): Project name.
         product_ids (Iterable[str]): Product ids.
@@ -1149,8 +1144,12 @@ def _get_last_versions(
     last_versions = ayon_api.get_last_versions(
         project_name, product_ids, fields=fields
     )
-    # TODO Remove this fallback and use 'ayon_api.get_last_versions'
-    #   directly once the required server version is 1.18.0 or newer
+    # 'ayon_api.get_last_versions' is not enough on its own: in ayon_api
+    #   shipped with AYON launcher 1.7.1 and older it returns 'None' for
+    #   a product whose newest version is inactive, even if the product
+    #   has older active versions. Fixed in ayon-python-api#389.
+    # TODO Use only 'ayon_api.get_last_versions' when core requires
+    #   AYON launcher newer than 1.7.1
     missing_ids = {
         product_id
         for product_id, version_entity in last_versions.items()
