@@ -6,7 +6,7 @@ import os
 import threading
 from typing import Any, Iterable
 import uuid
-from urllib.parse import urlencode, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 import webbrowser
 
 import ayon_api
@@ -960,21 +960,14 @@ class ActionsModel:
             )
 
         elif response_type == "launcher":
-            # Run AYON launcher process with uri in arguments
-            # NOTE This does pass environment variables of current process
-            #   to the subprocess.
-            # NOTE We could 'take action' directly and use the arguments here
             if payload is not None:
                 uri = payload["uri"]
             else:
                 uri = data["uri"]
 
-            # Remove bundles from environment variables
-            env = os.environ.copy()
-            env.pop("AYON_BUNDLE_NAME", None)
-            env.pop("AYON_STUDIO_BUNDLE_NAME", None)
-            env = clean_envs_for_ayon_process(env)
-            run_detached_ayon_launcher_process(uri, env=env)
+            threading.Thread(
+                target=self._run_launcher_action, args=(uri,), daemon=True
+            ).start()
 
         elif response_type in ("query", "navigate"):
             response.error_message = (
@@ -988,6 +981,79 @@ class ActionsModel:
             response.error_message = "Unknown webaction response type."
 
         return response
+
+    def _run_launcher_action(self, uri: str) -> None:
+        """Run webaction of 'launcher' response type.
+
+        AYON launcher started with the uri takes the action and starts
+            AYON launcher with the action arguments, which picks the bundle
+            and launcher version. To skip the first process, the action is
+            taken here and the second process is started with the environment
+            AYON launcher would prepare. That is possible only if
+            the launcher would run the action as the same user.
+
+        Args:
+            uri (str): 'ayon-launcher://action' uri with server url
+                and action token.
+
+        """
+        # Remove bundles from environment variables
+        env = os.environ.copy()
+        env.pop("AYON_BUNDLE_NAME", None)
+        env.pop("AYON_STUDIO_BUNDLE_NAME", None)
+        env = clean_envs_for_ayon_process(env)
+
+        query = parse_qs(urlparse(uri).query)
+        server_url = query["server_url"][0]
+        try:
+            if not self._uses_stored_token(server_url):
+                run_detached_ayon_launcher_process(uri, env=env)
+                return
+
+            response = ayon_api.get(f"actions/take/{query['token'][0]}")
+            response.raise_for_status()
+            action_data = response.data
+
+            for key in ("AYON_API_KEY", "AYON_USE_STAGING", "AYON_USE_DEV"):
+                env.pop(key, None)
+            variant = action_data["variant"]
+            if variant == "staging":
+                env["AYON_USE_STAGING"] = "1"
+            elif variant != "production":
+                env["AYON_USE_DEV"] = "1"
+                env["AYON_BUNDLE_NAME"] = variant
+            env["AYON_SERVER_URL"] = server_url
+            env["AYON_IN_LOGIN_MODE"] = "1"
+            env["AYON_WA_INTERNAL_EVENT_ID"] = action_data["eventId"]
+            run_detached_ayon_launcher_process(
+                *action_data["args"], env=env
+            )
+        except Exception:
+            self.log.warning("Failed to run launcher action.", exc_info=True)
+
+    def _uses_stored_token(self, server_url: str) -> bool:
+        """Connection of this process uses the token stored for server url.
+
+        AYON launcher started with the uri logs in with the stored token,
+            and asks to log in if the token belongs to other user than
+            the one who triggered the action.
+
+        Args:
+            server_url (str): Server url of the action uri.
+
+        Returns:
+            bool: Stored token is the token of current connection.
+
+        """
+        try:
+            from ayon_common.connection.credentials import load_token
+
+            token = load_token(server_url)
+        except Exception:
+            self.log.debug("Failed to load stored token.", exc_info=True)
+            return False
+        con = ayon_api.get_server_api_connection()
+        return token is not None and token == con.access_token
 
     def _get_discovered_action_classes(self):
         with self._lock:
