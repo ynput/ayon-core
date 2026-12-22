@@ -196,12 +196,20 @@ class _DetailItemDelegate(QtWidgets.QStyledItemDelegate):
         editor.setGeometry(rect)
 
 
+class _CrashedPluginsView(QtWidgets.QTreeView):
+    """Rows covered by a detail widget are not highlighted around it."""
+
+    def drawRow(self, painter, option, index):
+        if not index.data(IS_DETAIL_ITEM_ROLE):
+            super().drawRow(painter, option, index)
+
+
 class PluginLoadReportWidget(QtWidgets.QWidget):
     def __init__(self, parent: QtWidgets.QWidget) -> None:
         super().__init__(parent)
 
         frame = AYFrame(self, variant=AYFrame.Variants.Low)
-        view = QtWidgets.QTreeView(frame)
+        view = _CrashedPluginsView(frame)
         view.setObjectName("CrashedPluginsView")
         view.setIndentation(20)
         view.setItemDelegate(_DetailItemDelegate(view))
