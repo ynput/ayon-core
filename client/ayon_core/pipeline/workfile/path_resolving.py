@@ -189,8 +189,7 @@ def get_workdir(
         template_key (str): Key of work templates in anatomy templates. Default
             value is defined in `get_workdir_with_workdir_data`.
         project_settings(Dict[str, Any]): Prepared project settings for
-            project name. Optional to make processing faster. Ans id used only
-            if 'template_key' is not passed.
+            project name. Optional to make processing faster.
 
     Returns:
         AnatomyTemplateResult: Workdir path.
@@ -206,6 +205,7 @@ def get_workdir(
         folder_entity,
         task_entity,
         host_name,
+        project_settings,
     )
     # Output is AnatomyTemplateResult object which contain useful data
     return get_workdir_with_workdir_data(
@@ -697,7 +697,11 @@ def get_custom_workfile_template(
 
     # get project, folder, task anatomy context data
     anatomy_context_data = get_template_data(
-        project_entity, folder_entity, task_entity, host_name
+        project_entity,
+        folder_entity,
+        task_entity,
+        host_name,
+        project_settings=project_settings,
     )
     # add root dict
     anatomy_context_data["root"] = anatomy.roots

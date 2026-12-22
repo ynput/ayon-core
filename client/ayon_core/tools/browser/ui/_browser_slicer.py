@@ -272,7 +272,7 @@ class BrowserSlicer(AYContainer):
         super().__init__(
             *args,
             layout=AYContainer.Layout.VBox,
-            variant=AYContainer.Variants.High,
+            variant=AYContainer.Variants.Default,
             layout_margin=0,
             layout_spacing=4,
             **kwargs,

@@ -76,6 +76,8 @@ class BrowserColumnProvider:
     page-fetch worker. The passed dictionaries already contain all data
     fetched by the core query, so providers should batch any additional
     lookups using the row IDs and must not interact with Qt widgets.
+    Host or scene data is read in ``prepare``, which runs on the main
+    thread.
     """
 
     identifier = ""
@@ -102,6 +104,15 @@ class BrowserColumnProvider:
     ) -> set[str]:
         """Return core column keys that must be included in the base query."""
         return set()
+
+    def prepare(self, context: BrowserColumnContext) -> None:
+        """Read data that is only safe to read on the main thread.
+
+        Called on the main thread before the Browser fetches or
+        re-enriches rows, while the provider owns a visible column or an
+        active filter. ``enrich_rows`` runs on a worker thread, so read
+        host or scene state here and keep it for ``enrich_rows``.
+        """
 
     def enrich_rows(
         self,
@@ -346,6 +357,25 @@ class BrowserColumnManager:
                     provider.identifier,
                 )
         return output
+
+    def prepare(self, context: BrowserColumnContext) -> None:
+        """Run ``prepare`` of providers needed by columns or filters.
+
+        Must be called on the main thread.
+        """
+        if not context.project_name:
+            return
+        for provider in self._providers:
+            owned_keys = provider.column_keys | provider.filter_keys
+            if context.requested_keys.isdisjoint(owned_keys):
+                continue
+            try:
+                provider.prepare(context)
+            except Exception:
+                log.exception(
+                    "Browser column provider %r failed to prepare",
+                    provider.identifier,
+                )
 
     def enrich_rows(
         self,

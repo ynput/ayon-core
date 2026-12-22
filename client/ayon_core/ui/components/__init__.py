@@ -26,6 +26,7 @@ from .option_action import (
     AYOptionBox,
     AYOptionBoxItem,
 )
+from .tab_bar import AYTabBar
 from .text_edit import AYTextEdit
 from .tree_view import AYTreeView
 from .frame import AYFrame
@@ -60,6 +61,7 @@ __all__ = (
     "ProgressBarState",
     "AYLineEdit",
     "AYSpinBox",
+    "AYTabBar",
     "AYTextEdit",
     "AYTreeView",
     "AYFrame",

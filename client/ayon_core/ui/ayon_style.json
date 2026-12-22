@@ -93,6 +93,27 @@
                         "background-color": "--md-sys-color-primary-container-dark-hover"
                     }
                 },
+                "tab": {
+                    "background-color": "transparent",
+                    "color": "--md-sys-color-on-surface-dark",
+                    "text-padding": [5, 12],
+                    "hover": {
+                        "background-color": "--color-nav-hover"
+                    },
+                    "pressed": {
+                        "background-color": "--color-nav-active"
+                    },
+                    "disabled": {
+                        "background-color": "transparent",
+                        "opacity": 0.5
+                    },
+                    "checked": {
+                        "background-color": "transparent"
+                    },
+                    "checked-hover": {
+                        "background-color": "--color-nav-hover"
+                    }
+                },
                 "nav-small": {
                     "background-color": "transparent",
                     "color": "--md-sys-color-on-surface-dark",
@@ -1044,6 +1065,7 @@
                     "color": "--color-table-text",
                     "border-color": "--md-sys-color-outline-variant-dark",
                     "border-width": 1,
+                    "edge-color": "--color-table-header-edge",
                     "height": 34,
                     "padding": [
                         4,
@@ -1091,6 +1113,7 @@
                     "group-metrics-color": "--md-sys-color-outline-dark",
                     "header-border-color": "--md-sys-color-outline-variant-dark",
                     "header-border-width": 1,
+                    "header-edge-color": "--color-table-header-edge",
                     "header-height": 34,
                     "header-padding": [
                         4,
@@ -1193,6 +1216,26 @@
                 }
             }
         },
+        "AYTabBar": {
+            "default-variant": "default",
+            "variants": {
+                "default": {
+                    "tab-variant": "nav",
+                    "spacing": 4,
+                    "padding": [0, 0, 0, 0],
+                    "line-width": 0,
+                    "line-color": "--md-sys-color-outline-variant-dark",
+                    "current-line-width": 0,
+                    "current-line-color": "--md-sys-color-primary-dark"
+                },
+                "underline": {
+                    "tab-variant": "tab",
+                    "padding": [0, 2, 0, 4],
+                    "line-width": 1,
+                    "current-line-width": 2
+                }
+            }
+        },
         "AYPageButton": {
             "states": ["hover", "pressed", "disabled"],
             "default-variant": "default",
@@ -1260,6 +1303,8 @@
     "layouts": {},
     "palette": {
         "--ec-chip-background": "#14141e",
+        "--color-nav-hover": "#14f4f5f5",
+        "--color-nav-active": "#1ff4f5f5",
         "text-color-link": "--md-sys-color-primary-dark",
         "--md-sys-color-primary-dark": "#8fceff",
         "--md-sys-color-on-primary-dark": "#00344f",
@@ -1423,6 +1468,7 @@
         "--md-ref-palette-neutral-variant98": "#f6faff",
         "--md-ref-palette-neutral-variant99": "#fcfcff",
         "--md-ref-palette-neutral-variant100": "#ffffff",
+        "--color-table-header-edge": "#3b41474d",
         "--color-table-row": "#191c22",
         "--color-table-row-high": "#20242b",
         "--color-table-row-hover": "#272d35",

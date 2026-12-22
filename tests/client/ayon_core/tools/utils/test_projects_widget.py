@@ -1,12 +1,14 @@
-"""Tests for thumbnails in projects widgets."""
+"""Tests for projects widgets."""
 
 from __future__ import annotations
+
+import time
 
 import pytest
 from qtpy import QtCore, QtGui, QtWidgets
 
 from ayon_core.lib.icon_definitions import MaterialSymbolsIcon
-from ayon_core.tools.common_models import ProjectItem
+from ayon_core.tools.common_models import ProjectItem, ProjectsModel
 from ayon_core.tools.utils import projects_widget
 from ayon_core.tools.utils.projects_widget import (
     PROJECT_NAME_ROLE,
@@ -238,3 +240,75 @@ def test_controller_without_thumbnails_uses_own_model(
 
     widget.set_thumbnails_visible(False)
     assert not widget._thumbnails_painter.is_enabled()
+
+
+class _FailingController(_ControllerWithoutThumbnails):
+    def __init__(self, project_items):
+        super().__init__(project_items)
+        self.calls = 0
+        self.fail = True
+
+    def get_project_items(self, sender=None):
+        self.calls += 1
+        if self.fail:
+            raise ConnectionError("Server is not reachable")
+        return self.project_items
+
+
+class _ProjectsModelController(_ControllerWithoutThumbnails):
+    """Controller using 'ProjectsModel' like the tools do."""
+    def __init__(self):
+        super().__init__([])
+        self.projects_model = ProjectsModel(self)
+        self.calls = 0
+
+    def emit_event(self, topic, data=None, source=None):
+        pass
+
+    def get_project_items(self, sender=None):
+        self.calls += 1
+        return self.projects_model.get_project_items(sender)
+
+
+def test_failed_refresh_is_retried_with_delay(qtbot, monkeypatch):
+    monkeypatch.setattr(projects_widget, "_REFRESH_RETRY_DELAYS", (50, 100))
+    controller = _FailingController(_project_items())
+    widget = ProjectsWidget(controller)
+    qtbot.addWidget(widget)
+
+    widget.refresh()
+    # Requests at 0, 50, 150 and 250 ms
+    qtbot.wait(300)
+    assert 2 <= controller.calls <= 5
+    assert widget._projects_model.is_refreshing
+    assert not widget.has_content()
+
+    controller.fail = False
+    with qtbot.waitSignal(widget.refreshed, timeout=1000):
+        pass
+    assert widget.has_content()
+    assert not widget._projects_model.is_refreshing
+
+
+def test_widgets_wait_for_running_projects_query(qtbot, monkeypatch):
+    """Second widget does not spin while the first one queries projects."""
+    monkeypatch.setattr(projects_widget, "_REFRESH_RETRY_DELAYS", (50, 100))
+
+    def query_projects(self):
+        time.sleep(0.2)
+        return _project_items()
+
+    monkeypatch.setattr(ProjectsModel, "_query_projects", query_projects)
+    controller = _ProjectsModelController()
+    widget = ProjectsWidget(controller)
+    combobox = ProjectsCombobox(controller, None)
+    qtbot.addWidget(widget)
+    qtbot.addWidget(combobox)
+
+    with qtbot.waitSignals([widget.refreshed, combobox.refreshed]):
+        widget.refresh()
+        combobox.refresh()
+    # One query, the other widget asks again at 50, 150 and 250 ms
+    assert controller.calls <= 5
+    assert widget.has_content()
+    assert combobox._projects_model.has_content()

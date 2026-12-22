@@ -15,7 +15,6 @@ from .widgets import (
 )
 from .help_widget import HelpDialog
 from .publish_frame import PublishFrame
-from .tabs_widget import PublisherTabsWidget
 from .overview_widget import OverviewWidget
 from .report_page import ReportPageWidget
 
@@ -38,7 +37,6 @@ __all__ = (
 
     "PublishFrame",
 
-    "PublisherTabsWidget",
     "OverviewWidget",
     "ReportPageWidget",
 )
