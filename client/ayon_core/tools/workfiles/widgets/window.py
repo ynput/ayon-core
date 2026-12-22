@@ -87,8 +87,8 @@ class WorkfilesToolWindow(AYContainer):
             parent,
             layout=AYContainer.Layout.HBox,
             variant=AYContainer.Variants.Default,
-            layout_margin=16,
-            layout_spacing=16,
+            layout_margin=8,
+            layout_spacing=8,
         )
         self.setWindowTitle(title)
         icon = QtGui.QIcon(resources.get_ayon_icon_filepath())
