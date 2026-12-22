@@ -16,6 +16,8 @@ def get_last_versions_for_instances(
 ) -> dict[str, int | None]:
     """Get last versions for instances by their folder path and product name.
 
+    Inactive versions are included, their version numbers are taken.
+
     Args:
         project_name (str): Project name.
         instances (list[CreatedInstance]): Instances to get last versions for.
@@ -88,13 +90,15 @@ def get_last_versions_for_instances(
     if not product_entities_by_id:
         return output
 
+    # Inactive versions count, their version numbers are taken
     last_versions_by_product_id = ayon_api.get_last_versions(
         project_name,
         product_entities_by_id.keys(),
+        active=None,
         fields={"version", "productId"}
     )
     for product_id, version_entity in last_versions_by_product_id.items():
-        # Product without active version
+        # Product without versions
         if version_entity is None:
             continue
         product_entity = product_entities_by_id[product_id]
