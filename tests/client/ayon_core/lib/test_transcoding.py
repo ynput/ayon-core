@@ -119,6 +119,90 @@ class GetFfmpegCodecArgsAv1(unittest.TestCase):
         self.assertEqual(args[:2], ["-codec:v", "av1"])
 
 
+def _h264_ffprobe_data(encoder="Lavc61.19.100 libx264", profile="High"):
+    """Minimal ffprobe payload with a single h264 video stream."""
+    stream = {
+        "codec_type": "video",
+        "codec_name": "h264",
+        "profile": profile,
+        "pix_fmt": "yuv420p",
+    }
+    if encoder:
+        stream["tags"] = {"encoder": encoder}
+    return {"streams": [stream]}
+
+
+class GetFfmpegCodecArgsH264(unittest.TestCase):
+    """h264 branch of `get_ffmpeg_codec_args`."""
+
+    def test_libx264_options_copied(self):
+        source = (
+            "ffmpeg -i in.mov -codec:v h264 -crf 18 -preset slow"
+            " -tune animation -profile:v main -level 4.1 out.mp4"
+        )
+        args = get_ffmpeg_codec_args(
+            _h264_ffprobe_data(), source_ffmpeg_cmd=source
+        )
+        self.assertEqual(args, [
+            "-codec:v", "h264",
+            "-crf", "18",
+            "-preset", "slow",
+            "-tune", "animation",
+            "-profile:v", "main",
+            "-level", "4.1",
+            "-pix_fmt", "yuv420p",
+            "-g", "1",
+        ])
+
+    def test_profile_from_input_without_source_command(self):
+        args = get_ffmpeg_codec_args(
+            _h264_ffprobe_data(profile="Constrained Baseline")
+        )
+        self.assertEqual(args, [
+            "-codec:v", "h264",
+            "-profile:v", "baseline",
+            "-pix_fmt", "yuv420p",
+            "-g", "1",
+        ])
+
+    def test_unknown_profile_is_skipped(self):
+        args = get_ffmpeg_codec_args(
+            _h264_ffprobe_data(profile="High 4:4:4 Intra")
+        )
+        self.assertNotIn("-profile:v", args)
+
+    def test_other_encoder_options_not_copied(self):
+        # 'p7' and 'hq' are h264_nvenc values that libx264 rejects
+        source = (
+            "ffmpeg -i in.mov -codec:v h264_nvenc -preset p7 -tune hq"
+            " -b:v 10M out.mp4"
+        )
+        args = get_ffmpeg_codec_args(
+            _h264_ffprobe_data(encoder="Lavc61.19.100 h264_nvenc"),
+            source_ffmpeg_cmd=source
+        )
+        self.assertEqual(args, [
+            "-codec:v", "h264",
+            "-b:v", "10M",
+            "-pix_fmt", "yuv420p",
+            "-g", "1",
+        ])
+
+    def test_source_encoder_used_without_encoder_tag(self):
+        source = "ffmpeg -i in.mov -c:v h264_nvenc -preset p7 out.mp4"
+        args = get_ffmpeg_codec_args(
+            _h264_ffprobe_data(encoder=None), source_ffmpeg_cmd=source
+        )
+        self.assertNotIn("-preset", args)
+        self.assertNotIn("-profile:v", args)
+
+        source = "ffmpeg -i in.mov -preset slow out.mp4"
+        args = get_ffmpeg_codec_args(
+            _h264_ffprobe_data(encoder=None), source_ffmpeg_cmd=source
+        )
+        self.assertIn("-preset", args)
+
+
 class GetReviewInfoByLayerName(unittest.TestCase):
     """Test responses from `get_review_info_by_layer_name`"""
     def test_rgba_channels(self):
