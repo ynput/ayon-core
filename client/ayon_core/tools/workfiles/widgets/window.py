@@ -86,7 +86,7 @@ class WorkfilesToolWindow(AYContainer):
         super().__init__(
             parent,
             layout=AYContainer.Layout.HBox,
-            variant=AYContainer.Variants.High,
+            variant=AYContainer.Variants.Default,
             layout_margin=16,
             layout_spacing=16,
         )
