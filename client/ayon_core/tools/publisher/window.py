@@ -27,6 +27,7 @@ from ayon_core.ui.components import (
     AYButton,
     AYContainer,
     AYHBoxLayout,
+    AYTabBar,
 )
 from ayon_core.ui.style_types import get_ayon_style
 
@@ -38,8 +39,6 @@ from .widgets import (
     OverviewWidget,
     ReportPageWidget,
     PublishFrame,
-
-    PublisherTabsWidget,
 
     SaveBtn,
     ResetBtn,
@@ -165,35 +164,33 @@ class PublisherWindow(QtWidgets.QDialog):
         )
 
         # Header
-        header_widget = QtWidgets.QWidget(root_widget)
-
-        icon_pixmap = QtGui.QPixmap(resources.get_ayon_icon_filepath())
-        icon_label = PixmapLabel(icon_pixmap, header_widget)
-        icon_label.setFixedSize(22, 22)
-
-        context_label = ContextBreadcrumb(header_widget)
-
-        tabs_widget = PublisherTabsWidget(header_widget)
+        tabs_widget = AYTabBar(
+            root_widget, variant=AYTabBar.Variants.Underline
+        )
         create_tab = tabs_widget.add_tab("Create", "create")
         tabs_widget.add_tab("Publish", "publish")
         tabs_widget.add_tab("Report", "report")
         tabs_widget.add_tab("Details", "details")
 
-        header_extra_widget = QtWidgets.QWidget(header_widget)
+        icon_pixmap = QtGui.QPixmap(resources.get_ayon_icon_filepath())
+        icon_label = PixmapLabel(icon_pixmap, tabs_widget)
+        icon_label.setFixedSize(22, 22)
 
-        header_layout = AYHBoxLayout(header_widget, margin=0, spacing=8)
+        context_label = ContextBreadcrumb(tabs_widget)
+        header_extra_widget = QtWidgets.QWidget(tabs_widget)
+
+        # Everything is inside the tab bar so its line is as wide as the window
+        header_layout = tabs_widget.layout()
         header_layout.setContentsMargins(
             self.footer_border + 4,
             self.footer_border,
             self.footer_border,
-            self.footer_border,
+            4,
         )
-        header_layout.addWidget(icon_label, 0)
-        header_layout.addSpacing(8)
-        header_layout.addWidget(tabs_widget, 0)
-        header_layout.addStretch(1)
-        header_layout.addWidget(header_extra_widget, 0)
-        header_layout.addWidget(context_label, 0)
+        header_layout.insertWidget(0, icon_label, 0)
+        header_layout.insertSpacing(1, 8)
+        tabs_widget.add_corner_widget(header_extra_widget)
+        tabs_widget.add_corner_widget(context_label)
 
         # Widget where is stacked publish overlay and widgets that should be
         #   covered by it
@@ -243,7 +240,7 @@ class PublisherWindow(QtWidgets.QDialog):
         content_layout.setSpacing(0)
         content_layout.setContentsMargins(
             self.footer_border,
-            0,
+            self.footer_border,
             self.footer_border,
             self.footer_border,
         )
@@ -292,7 +289,7 @@ class PublisherWindow(QtWidgets.QDialog):
         under_publish_stack_layout.setCurrentWidget(under_publish_widget)
         publish_overlay.setVisible(False)
 
-        root_widget.add_widget(header_widget, 0)
+        root_widget.add_widget(tabs_widget, 0)
         root_widget.add_widget(under_publish_stack, 1)
 
         # Add main frame to this window
@@ -1044,7 +1041,7 @@ class PublisherWindow(QtWidgets.QDialog):
             ).y()
             extra = max(0, footer_top - border - self._publish_frame.y())
         self._content_layout.setContentsMargins(
-            border, 0, border, border + extra
+            border, border, border, border + extra
         )
 
     def _on_publish_progress(self) -> None:
@@ -1495,7 +1492,7 @@ class ErrorsMessageBox(ErrorMessageBox):
         return output
 
     def _create_content(self, content_layout):
-        tabs_widget = PublisherTabsWidget(self)
+        tabs_widget = AYTabBar(self)
 
         stack_widget = QtWidgets.QFrame(self._content_widget)
         stack_layout = QtWidgets.QStackedLayout(stack_widget)
