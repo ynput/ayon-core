@@ -6,6 +6,7 @@ from unittest import mock
 import pytest
 
 from ayon_core.host import IWorkfileHost
+from ayon_core.lib.events import emit_event
 from ayon_core.tools.common_models import hierarchy
 from ayon_core.tools.workfiles.control import BaseWorkfileController
 
@@ -82,9 +83,21 @@ def test_current_context_follows_host_context(controller, monkeypatch):
 
     assert controller.get_current_context() == {
         "folder_id": "folder-2",
+        "folder_path": "/shots/sh020",
         "task_name": "lighting",
     }
-    # Host context is read once for both values
+    # Host context is read once for all values
     host.get_current_context.assert_called_once()
     assert controller.get_current_folder_id() == "folder-2"
     assert controller.get_current_task_name() == "lighting"
+
+
+def test_host_context_change_is_announced(controller):
+    calls = []
+
+    def _callback():
+        calls.append(True)
+
+    controller.register_event_callback("current_context.changed", _callback)
+    emit_event("taskChanged")
+    assert len(calls) == 1

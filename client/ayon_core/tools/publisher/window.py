@@ -27,6 +27,7 @@ from ayon_core.ui.components import (
     AYButton,
     AYContainer,
     AYHBoxLayout,
+    ContextBreadcrumb,
 )
 from ayon_core.ui.style_types import get_ayon_style
 
@@ -50,7 +51,6 @@ from .widgets import (
 
     CreateNextPageOverlay,
     CommentInput,
-    ContextBreadcrumb,
 )
 
 if typing.TYPE_CHECKING:

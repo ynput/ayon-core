@@ -1148,6 +1148,11 @@ class FoldersWidget(QtWidgets.QWidget):
         )
         return True
 
+    def scroll_to_selected_folder(self) -> None:
+        """Scroll to the selected folder, expand its parents if needed."""
+        for index in self._folders_view.selectionModel().selectedRows():
+            self._folders_view.scrollTo(index)
+
     def set_selected_folder_path(self, folder_path):
         """Set selected folder by path.
 

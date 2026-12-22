@@ -298,13 +298,15 @@ class AbstractWorkfilesBackend(AbstractWorkfilesCommon):
 
     @abstractmethod
     def get_current_context(self) -> dict[str, str | None]:
-        """Folder id and task name from current context of host.
+        """Folder and task from current context of host.
 
-        Use it when both are needed, to get the host context only once.
+        Use it when more of them are needed, to get the host context only
+            once. Event 'current_context.changed' is triggered when
+            the host changed its context.
 
         Returns:
-            dict[str, str | None]: Current context with 'folder_id'
-                and 'task_name'.
+            dict[str, str | None]: Current context with 'folder_id',
+                'folder_path' and 'task_name'.
 
         """
         pass
@@ -932,6 +934,30 @@ class AbstractWorkfilesFrontend(AbstractWorkfilesCommon):
         Returns:
             list[TaskItem]: Minimum possible information needed
                 for visualisation of tasks.
+
+        """
+        pass
+
+    @abstractmethod
+    def get_task_item_by_name(
+        self,
+        project_name: str,
+        folder_id: str,
+        task_name: str,
+        sender: str | None = None,
+    ) -> TaskItem | None:
+        """Task item by its name.
+
+        This function may trigger the same events as 'get_task_items'.
+
+        Args:
+            project_name (str): Project name.
+            folder_id (str): Folder id.
+            task_name (str): Task name.
+            sender (str | None): Who requested the task item.
+
+        Returns:
+            TaskItem | None: Task item, None if the task does not exist.
 
         """
         pass

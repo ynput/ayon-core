@@ -9,8 +9,10 @@ from ayon_core.pipeline.actions.workfile import (
     SAVE_CHANGES_FORM_KEY,
     TASK_IN_USE_FORM_KEY,
 )
+from ayon_core.style import get_default_entity_icon_color
 from ayon_core.tools.attribute_defs import AttributeDefinitionsDialog
 from ayon_core.tools.utils import (
+    TASKS_MODEL_SENDER_NAME,
     FoldersWidget,
     MessageOverlayObject,
     TasksWidget,
@@ -18,17 +20,20 @@ from ayon_core.tools.utils import (
     get_qt_icon,
     ConnectionOverlay,
 )
+from ayon_core.tools.utils.entity_thumbnails import EntityThumbnailsLoader
 from ayon_core.tools.workfiles.abstract import ActionSelectionData
 from ayon_core.tools.workfiles.control import BaseWorkfileController
 from ayon_core.ui.components import (
     AYButton,
-    AYCheckBox,
     AYLabel,
     AYContainer,
     AYHBoxLayout,
     AYVBoxLayout,
-    AYLineEdit
+    AYLineEdit,
+    AYSegmentedControl,
+    ContextBreadcrumb,
 )
+from ayon_core.ui.components.task_queue import AsyncTask, get_task_queue
 
 from .files_widget import FilesWidget
 from .save_as_dialog import SaveAsDialog
@@ -114,27 +119,36 @@ class WorkfilesToolWindow(AYContainer):
         pages_widget = QtWidgets.QStackedWidget(self)
 
         home_page_widget = QtWidgets.QWidget(pages_widget)
+
+        # Current context of the host
+        context_path = ContextBreadcrumb(home_page_widget, clickable=True)
+        project_thumbnail_loader = EntityThumbnailsLoader(
+            controller,
+            "project",
+            QtCore.QSize(28, 16),
+            radius=2,
+            parent=self,
+        )
+
         home_body_widget = QtWidgets.QWidget(home_page_widget)
 
         col_1_widget = self._create_col_1_widget(controller, parent)
-        tasks_widget = TasksWidget(
-            controller, home_body_widget, handle_expected_selection=True
-        )
-        tasks_widget.set_status_column_visible(True)
+        col_2_widget = self._create_col_2_widget(controller, home_body_widget)
         col_3_widget = self._create_col_3_widget(controller, home_body_widget)
         side_panel = SidePanelWidget(controller, home_body_widget)
 
         pages_widget.addWidget(home_page_widget)
 
         # Build home
-        home_page_layout = AYVBoxLayout(home_page_widget, margin=0, spacing=4)
-        home_page_layout.addWidget(home_body_widget)
+        home_page_layout = AYVBoxLayout(home_page_widget, margin=0, spacing=8)
+        home_page_layout.addWidget(context_path, 0, QtCore.Qt.AlignLeft)
+        home_page_layout.addWidget(home_body_widget, 1)
 
         # Build home - body
         body_layout = AYVBoxLayout(home_body_widget, margin=0, spacing=4)
         split_widget = QtWidgets.QSplitter(home_body_widget)
         split_widget.addWidget(col_1_widget)
-        split_widget.addWidget(tasks_widget)
+        split_widget.addWidget(col_2_widget)
         split_widget.addWidget(col_3_widget)
         split_widget.addWidget(side_panel)
         split_widget.setSizes([350, 175, 550, 190])
@@ -153,6 +167,11 @@ class WorkfilesToolWindow(AYContainer):
         show_timer.setInterval(50)
 
         show_timer.timeout.connect(self._on_show)
+        context_path.folder_clicked.connect(self._on_context_folder_clicked)
+        context_path.task_clicked.connect(self._on_go_to_current_clicked)
+        project_thumbnail_loader.thumbnails_changed.connect(
+            self._update_project_thumbnail
+        )
 
         controller.register_event_callback(
             "save_as.finished",
@@ -179,6 +198,10 @@ class WorkfilesToolWindow(AYContainer):
             self._on_controller_refresh_finished,
         )
         controller.register_event_callback(
+            "current_context.changed",
+            self._on_current_context_changed,
+        )
+        controller.register_event_callback(
             "ayon.connection.opened",
             self._on_server_connection_opened,
         )
@@ -195,7 +218,9 @@ class WorkfilesToolWindow(AYContainer):
 
         self._project_name = self._controller.get_current_project_name()
 
-        self._tasks_widget = tasks_widget
+        self._context_path = context_path
+        self._project_thumbnail_loader = project_thumbnail_loader
+        self._task_icon_context_id = f"workfiles_task_icon_{id(self)}"
         self._side_panel = side_panel
 
         self._show_timer = show_timer
@@ -203,7 +228,19 @@ class WorkfilesToolWindow(AYContainer):
         self._post_init()
 
     def _post_init(self):
-        self._on_published_checkbox_changed()
+        self._on_files_view_changed()
+
+        # Keep column headers of all views on one line
+        header_widgets = (
+            self._folders_header_widget,
+            self._tasks_header_widget,
+            self._files_header_widget,
+        )
+        header_height = max(
+            widget.sizeHint().height() for widget in header_widgets
+        )
+        for widget in header_widgets:
+            widget.setFixedHeight(header_height)
 
         # Force focus on the open button by default, required for Houdini.
         self._files_widget.setFocus()
@@ -251,8 +288,29 @@ class WorkfilesToolWindow(AYContainer):
         refresh_btn.clicked.connect(self._on_refresh_clicked)
 
         self._folders_widget = folder_widget
+        self._folders_header_widget = header_widget
 
         self._filters_widget = filters_widget
+
+        return col_widget
+
+    def _create_col_2_widget(self, controller, parent):
+        col_widget = QtWidgets.QWidget(parent)
+
+        # Empty space next to headers of the other columns
+        header_widget = QtWidgets.QWidget(col_widget)
+
+        tasks_widget = TasksWidget(
+            controller, col_widget, handle_expected_selection=True
+        )
+        tasks_widget.set_status_column_visible(True)
+
+        col_layout = AYVBoxLayout(col_widget, margin=0, spacing=4)
+        col_layout.addWidget(header_widget, 0)
+        col_layout.addWidget(tasks_widget, 1)
+
+        self._tasks_widget = tasks_widget
+        self._tasks_header_widget = header_widget
 
         return col_widget
 
@@ -267,12 +325,17 @@ class WorkfilesToolWindow(AYContainer):
             parent=header_widget,
         )
 
-        published_checkbox = AYCheckBox("Published", parent=header_widget)
-        published_checkbox.setToolTip("Show published workfiles")
+        files_view_switch = AYSegmentedControl(
+            [
+                (WorkfileAreaType.workarea, "Work area"),
+                (WorkfileAreaType.published, "Published"),
+            ],
+            parent=header_widget,
+        )
 
         header_layout = AYHBoxLayout(header_widget, margin=0, spacing=4)
         header_layout.addWidget(files_filter_input, 1)
-        header_layout.addWidget(published_checkbox, 0)
+        header_layout.addWidget(files_view_switch, 0)
 
         files_widget = FilesWidget(controller, col_widget)
 
@@ -282,14 +345,13 @@ class WorkfilesToolWindow(AYContainer):
 
         files_filter_input.textChanged.connect(
             self._on_file_text_filter_change)
-        published_checkbox.stateChanged.connect(
-            self._on_published_checkbox_changed
-        )
+        files_view_switch.value_changed.connect(self._on_files_view_changed)
 
         self._files_filter_input = files_filter_input
-        self._published_checkbox = published_checkbox
+        self._files_view_switch = files_view_switch
 
         self._files_widget = files_widget
+        self._files_header_widget = header_widget
 
         return col_widget
 
@@ -374,13 +436,15 @@ class WorkfilesToolWindow(AYContainer):
     def _on_file_text_filter_change(self, text):
         self._files_widget.set_text_filter(text)
 
-    def _on_published_checkbox_changed(self):
-        """Publish mode changed.
+    def _on_files_view_changed(self):
+        """Work area or published view was selected.
 
         Tell children widgets about it so they can handle the mode.
         """
 
-        published_mode = self._published_checkbox.isChecked()
+        published_mode = (
+            self._files_view_switch.value() == WorkfileAreaType.published
+        )
         self._files_widget.set_published_mode(published_mode)
         self._side_panel.set_published_mode(published_mode)
 
@@ -389,6 +453,95 @@ class WorkfilesToolWindow(AYContainer):
 
     def _on_go_to_current_clicked(self):
         self._controller.go_to_current_context()
+        self._folders_widget.scroll_to_selected_folder()
+
+    def _on_context_folder_clicked(self, folder_path: str) -> None:
+        self._folders_widget.set_selected_folder_path(folder_path)
+        self._folders_widget.scroll_to_selected_folder()
+
+    def _on_current_context_changed(self) -> None:
+        # Window is refreshed when it is shown
+        if self.isVisible():
+            self._update_context_path()
+
+    def _update_context_path(self) -> None:
+        """Show current context of the host."""
+        project_name = self._controller.get_current_project_name()
+        if not project_name:
+            return
+
+        context = self._controller.get_current_context()
+        task_name = context["task_name"]
+        parts = [project_name]
+        if context["folder_path"]:
+            parts.append(context["folder_path"].strip("/"))
+            if task_name:
+                parts.append(task_name)
+        path = "/".join(parts)
+
+        # Keep the task icon if the context is the same
+        if path != self._context_path.text():
+            self._context_path.setText(path, task_name)
+        self._load_task_icon(
+            path, project_name, context["folder_id"], task_name
+        )
+
+        self._project_thumbnail_loader.load(
+            [project_name], self.devicePixelRatioF()
+        )
+        self._update_project_thumbnail()
+
+    def _load_task_icon(self, path, project_name, folder_id, task_name):
+        """Show icon of the current task once its type is fetched."""
+        task_queue = get_task_queue()
+        # Drop pending fetch of previous context
+        task_queue.clear_context_tasks(self._task_icon_context_id)
+        if not folder_id or not task_name:
+            return
+
+        controller = self._controller
+
+        def _fetch_task_type_item():
+            # Tasks widget would refresh in this thread with other sender
+            sender = TASKS_MODEL_SENDER_NAME
+            task_item = controller.get_task_item_by_name(
+                project_name, folder_id, task_name, sender
+            )
+            if task_item is None:
+                return None
+            for task_type_item in controller.get_task_type_items(
+                project_name, sender
+            ):
+                if task_type_item.name == task_item.task_type:
+                    return task_type_item
+            return None
+
+        task_queue.enqueue(AsyncTask(
+            name="fetch_current_task_type",
+            function=_fetch_task_type_item,
+            callback=lambda item: self._on_task_type_fetched(
+                path, task_name, item
+            ),
+            context_id=self._task_icon_context_id,
+        ))
+
+    def _on_task_type_fetched(self, path, task_name, task_type_item):
+        # Context changed meanwhile, or fetching failed
+        if task_type_item is None or path != self._context_path.text():
+            return
+        self._context_path.setText(
+            path,
+            task_name,
+            task_type_item.icon or "task_alt",
+            task_type_item.color or get_default_entity_icon_color(),
+        )
+
+    def _update_project_thumbnail(self) -> None:
+        self._context_path.set_thumbnail(
+            self._project_thumbnail_loader.get_pixmap(
+                self._controller.get_current_project_name()
+            )
+        )
 
     def _on_refresh_clicked(self):
         self.refresh(force=True)
@@ -405,6 +558,7 @@ class WorkfilesToolWindow(AYContainer):
             return
 
         self._project_name = self._controller.get_current_project_name()
+        self._update_context_path()
         self._folders_widget.set_project_name(self._project_name)
         self._tasks_widget.refresh()
 
@@ -561,9 +715,7 @@ class WorkfilesToolWindow(AYContainer):
 
     def _redirect(self, redirect):
         if redirect.area is not None:
-            self._published_checkbox.setChecked(
-                redirect.area == WorkfileAreaType.published
-            )
+            self._files_view_switch.set_value(redirect.area)
 
         # Use current selection if the context is not defined
         folder_id = redirect.folder_id

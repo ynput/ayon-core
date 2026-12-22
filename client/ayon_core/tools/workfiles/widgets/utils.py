@@ -7,6 +7,7 @@ import typing
 from qtpy import QtWidgets, QtCore
 
 from ayon_core.lib import MaterialSymbolsIcon
+from ayon_core.ui.components import AYEmptyPlaceholder
 from ayon_core.ui.components.tree_view import TreeViewItemDelegate
 from ayon_core.ui.components.user_avatars import (
     ITEM_AVATAR_SIZE,
@@ -328,6 +329,66 @@ def create_avatar_cache(view):
         lambda _username: view.viewport().update()
     )
     return avatar_cache
+
+
+class FilesView(QtWidgets.QWidget):
+    """Files view with a message shown in place of missing workfiles.
+
+    Args:
+        view (QtWidgets.QAbstractItemView): View of the workfiles with
+            its proxy model set.
+        missing_context_text (str): Message when context is not selected.
+        empty_text (str): Message when there are no workfiles.
+        parent (QtWidgets.QWidget): Parent widget.
+
+    """
+    def __init__(
+        self,
+        view: QtWidgets.QAbstractItemView,
+        missing_context_text: str,
+        empty_text: str,
+        parent: QtWidgets.QWidget,
+    ) -> None:
+        super().__init__(parent)
+
+        layout = QtWidgets.QGridLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(view, 0, 0)
+
+        # Must be created after the view is added to be on top of it
+        placeholder = AYEmptyPlaceholder(parent=self)
+        # Mouse events are for the view, e.g. to show its context menu
+        placeholder.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents)
+        layout.addWidget(placeholder, 0, 0)
+
+        self._view = view
+        self._placeholder = placeholder
+        self._missing_context_text = missing_context_text
+        self._empty_text = empty_text
+
+    def update_empty_state(self, has_context: bool) -> None:
+        """Show or hide the message based on rows in the view.
+
+        Args:
+            has_context (bool): Context of the workfiles is selected.
+
+        """
+        proxy_model = self._view.model()
+        is_empty = proxy_model.rowCount() == 0
+        self._placeholder.setVisible(is_empty)
+        if not is_empty:
+            return
+
+        variant = AYEmptyPlaceholder.Variants.Default
+        if not has_context:
+            variant = AYEmptyPlaceholder.Variants.Muted
+            text = self._missing_context_text
+        elif proxy_model.sourceModel().rowCount():
+            text = "No workfiles match the filter"
+        else:
+            text = self._empty_text
+        self._placeholder.set_variant(variant)
+        self._placeholder.set_text(text)
 
 
 class BaseOverlayFrame(QtWidgets.QFrame):
