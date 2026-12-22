@@ -1,11 +1,14 @@
+"""Folder and task context shown as a path."""
+
 from __future__ import annotations
 
 import functools
 
-from qtpy import QtWidgets, QtCore, QtGui
+from qtpy import QtCore, QtGui, QtWidgets
 
-from ayon_core.ui.components import AYHBoxLayout, AYLabel
-from ayon_core.ui.style_types import get_ayon_style
+from ..style_types import get_ayon_style
+from .label import AYLabel
+from .layouts import AYHBoxLayout
 
 
 class _ClickablePart(AYLabel):

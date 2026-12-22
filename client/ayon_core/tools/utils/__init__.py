@@ -56,7 +56,6 @@ from .connection_overlay import (
     AYONLogoAnimation,
     ConnectionOverlay,
 )
-from .context_breadcrumb import ContextBreadcrumb
 from .multiselection_combobox import MultiSelectionComboBox
 from .thumbnail_paint_widget import ThumbnailPainterWidget
 from .sliders import NiceSlider
@@ -146,8 +145,6 @@ __all__ = (
 
     "AYONLogoAnimation",
     "ConnectionOverlay",
-
-    "ContextBreadcrumb",
 
     "MultiSelectionComboBox",
 

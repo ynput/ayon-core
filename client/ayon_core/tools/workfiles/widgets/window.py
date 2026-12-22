@@ -18,7 +18,6 @@ from ayon_core.tools.utils import (
     FoldersFiltersWidget,
     get_qt_icon,
     ConnectionOverlay,
-    ContextBreadcrumb,
 )
 from ayon_core.tools.utils.entity_thumbnails import EntityThumbnailsLoader
 from ayon_core.tools.workfiles.abstract import ActionSelectionData
@@ -31,6 +30,7 @@ from ayon_core.ui.components import (
     AYVBoxLayout,
     AYLineEdit,
     AYSegmentedControl,
+    ContextBreadcrumb,
 )
 from ayon_core.ui.components.task_queue import AsyncTask, get_task_queue
 

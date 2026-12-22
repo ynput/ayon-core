@@ -21,13 +21,13 @@ from ayon_core.tools.utils import (
     MessageOverlayObject,
     PixmapLabel,
     ConnectionOverlay,
-    ContextBreadcrumb,
 )
 from ayon_core.tools.utils.lib import center_window
 from ayon_core.ui.components import (
     AYButton,
     AYContainer,
     AYHBoxLayout,
+    ContextBreadcrumb,
 )
 from ayon_core.ui.style_types import get_ayon_style
 

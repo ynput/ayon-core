@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from qtpy import QtCore, QtGui, QtTest
 
-from ayon_core.tools.utils import ContextBreadcrumb
+from ayon_core.ui.components import ContextBreadcrumb
 
 
 def _create_breadcrumb(qtbot, clickable):
