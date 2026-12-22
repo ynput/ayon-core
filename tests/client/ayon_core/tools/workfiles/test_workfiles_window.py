@@ -14,8 +14,6 @@ from ayon_core.tools.common_models import TaskTypeItem, hierarchy
 from ayon_core.tools.workfiles.abstract import PublishedWorkfileWrap
 from ayon_core.tools.workfiles.control import BaseWorkfileController
 from ayon_core.tools.workfiles.widgets.window import (
-    PUBLISHED_VIEW,
-    WORKAREA_VIEW,
     WorkfileAreaType,
     WorkfilesToolWindow,
 )
@@ -379,14 +377,14 @@ def test_files_view_switch(window):
     switch = window._files_view_switch
     assert files_widget._workarea_widget.isVisible()
 
-    _click(switch._buttons[PUBLISHED_VIEW])
+    _click(switch._buttons[WorkfileAreaType.published])
     assert files_widget._published_widget.isVisible()
     assert not files_widget._workarea_widget.isVisible()
     # Click on the selected view does not deselect it
-    _click(switch._buttons[PUBLISHED_VIEW])
+    _click(switch._buttons[WorkfileAreaType.published])
     assert files_widget._published_widget.isVisible()
 
-    _click(switch._buttons[WORKAREA_VIEW])
+    _click(switch._buttons[WorkfileAreaType.workarea])
     assert files_widget._workarea_widget.isVisible()
 
 
@@ -413,7 +411,7 @@ def test_column_headers_are_aligned(window):
         _header_top(window, window._tasks_widget._tasks_view),
         _header_top(window, files_widget._workarea_widget._view),
     }
-    window._files_view_switch.set_value(PUBLISHED_VIEW)
+    window._files_view_switch.set_value(WorkfileAreaType.published)
     tops.add(_header_top(window, files_widget._published_widget._view))
     assert len(tops) == 1
 
@@ -457,7 +455,7 @@ def test_workarea_empty_state(qtbot, window):
 
 
 def test_published_empty_state(qtbot, window):
-    window._files_view_switch.set_value(PUBLISHED_VIEW)
+    window._files_view_switch.set_value(WorkfileAreaType.published)
     widget = window._files_widget._published_widget
     assert widget._proxy_model.rowCount() == 1
     assert _message(widget) is None

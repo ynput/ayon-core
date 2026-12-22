@@ -45,10 +45,6 @@ from .utils import (
 
 WORKFILE_CSS_PATH = Path(__file__).parent / "workfiles_style.css"
 
-# Values of the files view switch
-WORKAREA_VIEW = "workarea"
-PUBLISHED_VIEW = "published"
-
 
 class InvalidHostOverlay(BaseOverlayFrame):
     def __init__(self, parent):
@@ -334,7 +330,10 @@ class WorkfilesToolWindow(AYContainer):
         )
 
         files_view_switch = AYSegmentedControl(
-            [(WORKAREA_VIEW, "Work area"), (PUBLISHED_VIEW, "Published")],
+            [
+                (WorkfileAreaType.workarea, "Work area"),
+                (WorkfileAreaType.published, "Published"),
+            ],
             parent=header_widget,
         )
 
@@ -447,7 +446,9 @@ class WorkfilesToolWindow(AYContainer):
         Tell children widgets about it so they can handle the mode.
         """
 
-        published_mode = self._files_view_switch.value() == PUBLISHED_VIEW
+        published_mode = (
+            self._files_view_switch.value() == WorkfileAreaType.published
+        )
         self._files_widget.set_published_mode(published_mode)
         self._side_panel.set_published_mode(published_mode)
 
@@ -704,11 +705,7 @@ class WorkfilesToolWindow(AYContainer):
 
     def _redirect(self, redirect):
         if redirect.area is not None:
-            self._files_view_switch.set_value(
-                PUBLISHED_VIEW
-                if redirect.area == WorkfileAreaType.published
-                else WORKAREA_VIEW
-            )
+            self._files_view_switch.set_value(redirect.area)
 
         # Use current selection if the context is not defined
         folder_id = redirect.folder_id
