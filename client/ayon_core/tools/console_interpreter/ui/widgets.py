@@ -48,12 +48,14 @@ class PythonTabWidget(QtWidgets.QWidget):
         execute_btn.setToolTip("Execute command (Ctrl + Enter)")
 
         btns_layout = QtWidgets.QHBoxLayout()
+        btns_layout.setSpacing(6)
         btns_layout.setContentsMargins(0, 0, 0, 0)
         btns_layout.addWidget(add_tab_btn)
         btns_layout.addStretch(1)
         btns_layout.addWidget(execute_btn)
 
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(code_input, 1)
         layout.addLayout(btns_layout, 0)
@@ -96,17 +98,23 @@ class TabNameDialog(QtWidgets.QDialog):
         name_input = QtWidgets.QLineEdit(self)
 
         inputs_layout = QtWidgets.QHBoxLayout()
+        inputs_layout.setContentsMargins(0, 0, 0, 0)
+        inputs_layout.setSpacing(6)
         inputs_layout.addWidget(name_label)
         inputs_layout.addWidget(name_input)
 
         ok_btn = QtWidgets.QPushButton("Ok", self)
         cancel_btn = QtWidgets.QPushButton("Cancel", self)
         btns_layout = QtWidgets.QHBoxLayout()
+        btns_layout.setContentsMargins(0, 0, 0, 0)
+        btns_layout.setSpacing(6)
         btns_layout.addStretch(1)
         btns_layout.addWidget(ok_btn)
         btns_layout.addWidget(cancel_btn)
 
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(11, 11, 11, 11)
+        layout.setSpacing(6)
         layout.addLayout(inputs_layout)
         layout.addStretch(1)
         layout.addLayout(btns_layout)
@@ -165,7 +173,19 @@ class OutputTextWidget(QtWidgets.QTextEdit):
             get_qt_icon(MaterialSymbolsIcon("clear_all")), "Clear log"
         )
         clear_action.triggered.connect(self.clear)
+        wrap_action = menu.addAction("Wrap lines")
+        wrap_action.setCheckable(True)
+        wrap_action.setChecked(
+            self.lineWrapMode() != QtWidgets.QTextEdit.NoWrap
+        )
+        wrap_action.toggled.connect(self._on_wrap_lines_toggled)
         menu.exec_(event.globalPos())
+
+    def _on_wrap_lines_toggled(self, checked):
+        if checked:
+            self.setLineWrapMode(QtWidgets.QTextEdit.WidgetWidth)
+        else:
+            self.setLineWrapMode(QtWidgets.QTextEdit.NoWrap)
 
 
 class EnhancedTabBar(QtWidgets.QTabBar):

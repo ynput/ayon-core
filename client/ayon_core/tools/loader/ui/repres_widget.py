@@ -297,6 +297,7 @@ class RepresentationsWidget(QtWidgets.QWidget):
             repre_view.setColumnWidth(idx, width)
 
         main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.setSpacing(6)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.addWidget(repre_view, 1)
 

@@ -25,24 +25,31 @@ from collections import defaultdict, deque
 import re
 import typing
 
-from qtpy import QtWidgets, QtCore
+from qtpy import QtWidgets, QtCore, QtGui
 
 from ayon_core.pipeline.create import ParentFlags
 from ayon_core.pipeline.publish.report import CONTEXT_ID
+from ayon_core.style import get_objected_colors
 
-from ayon_core.tools.utils import BaseClickableFrame, NiceCheckbox
 from ayon_core.tools.utils.lib import html_escape
+from ayon_core.ui.components import AYCheckBox, AYFrame, AYLabel
+from ayon_core.ui.style_types import get_ayon_style
 from ayon_core.tools.publisher.constants import (
     CONTEXT_LABEL,
     CONTEXT_GROUP,
     CONVERTOR_ITEM_GROUP,
 )
 from .widgets import (
+    CardFrame,
     AbstractInstanceView,
     ContextWarningLabel,
     IconValuePixmapLabel,
-    PublishPixmapLabel,
     InstancesSelection,
+    get_creator_qt_icon,
+    get_instance_context_label,
+    get_instance_group_name,
+    instance_matches_filter_text,
+    matches_filter_text,
 )
 
 if typing.TYPE_CHECKING:
@@ -69,21 +76,27 @@ class BaseGroupWidget(QtWidgets.QWidget):
     ) -> None:
         super().__init__(parent)
 
-        label_widget = QtWidgets.QLabel(group_name, self)
-
-        line_widget = QtWidgets.QWidget(self)
-        line_widget.setObjectName("Separator")
-        line_widget.setMinimumHeight(2)
-        line_widget.setMaximumHeight(2)
+        label_widget = AYLabel(
+            group_name, parent=self, dim=True, rel_text_size=-1
+        )
+        count_widget = AYLabel(
+            parent=self,
+            rel_text_size=-1,
+            text_color=get_ayon_style().model.palette()[
+                "--md-ref-palette-neutral-variant50"
+            ],
+        )
 
         label_layout = QtWidgets.QHBoxLayout()
         label_layout.setAlignment(QtCore.Qt.AlignVCenter)
-        label_layout.setSpacing(10)
-        label_layout.setContentsMargins(0, 0, 0, 0)
+        label_layout.setSpacing(6)
+        label_layout.setContentsMargins(2, 6, 0, 0)
         label_layout.addWidget(label_widget, 0)
-        label_layout.addWidget(line_widget, 1)
+        label_layout.addWidget(count_widget, 0)
+        label_layout.addStretch(1)
 
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setSpacing(4)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(label_layout, 0)
 
@@ -92,6 +105,7 @@ class BaseGroupWidget(QtWidgets.QWidget):
         self._widgets_by_id = {}
 
         self._label_widget = label_widget
+        self._count_widget = count_widget
         self._content_layout = layout
 
     @property
@@ -116,6 +130,7 @@ class BaseGroupWidget(QtWidgets.QWidget):
             self._content_layout.insertWidget(idx, widget)
             self._widgets_by_id[item_id] = widget
             idx += 1
+        self._update_count()
 
     def take_widgets(self, widget_ids: set[str]) -> None:
         for widget_id in widget_ids:
@@ -123,6 +138,13 @@ class BaseGroupWidget(QtWidgets.QWidget):
             index = self._content_layout.indexOf(widget)
             if index >= 0:
                 self._content_layout.takeAt(index)
+        self._update_count()
+
+    def set_count(self, count: int) -> None:
+        self._count_widget.setText(str(count))
+
+    def _update_count(self) -> None:
+        self.set_count(len(self._widgets_by_id))
 
     def _remove_all_except(self, item_ids: set[str]) -> None:
         # Remove instance widgets that are not in passed instances
@@ -139,7 +161,7 @@ class BaseGroupWidget(QtWidgets.QWidget):
             widget.deleteLater()
 
 
-class CardWidget(BaseClickableFrame):
+class CardWidget(CardFrame):
     """Clickable card used as bigger button."""
 
     selected = QtCore.Signal(str, str, str)
@@ -149,8 +171,7 @@ class CardWidget(BaseClickableFrame):
     double_clicked = QtCore.Signal()
 
     def __init__(self, parent: QtWidgets.QWidget) -> None:
-        super().__init__(parent)
-        self.setObjectName("CardViewWidget")
+        super().__init__(parent, variant=AYFrame.Variants.Popover)
 
         self._selected: bool = False
         self._id: str = None
@@ -176,9 +197,7 @@ class CardWidget(BaseClickableFrame):
             return
 
         self._selected = selected
-        state = "selected" if selected else ""
-        self.setProperty("state", state)
-        self.style().polish(self)
+        super().set_selected(selected)
 
     def _mouse_release_callback(self) -> None:
         """Trigger selected signal."""
@@ -209,26 +228,22 @@ class ContextCardWidget(CardWidget):
         self._id = CONTEXT_ID
         self._group_identifier = CONTEXT_GROUP
 
-        icon_widget = PublishPixmapLabel(None, self)
-        icon_widget.setObjectName("ProductTypeIconLabel")
-
-        label_widget = QtWidgets.QLabel(f"<span>{CONTEXT_LABEL}</span>", self)
-        # HTML text will cause that label start catch mouse clicks
-        # - disabling with changing interaction flag
-        label_widget.setTextInteractionFlags(
-            QtCore.Qt.NoTextInteraction
+        label_widget = AYLabel(
+            CONTEXT_LABEL,
+            parent=self,
+            icon="description",
+            icon_size=18,
+            icon_color=get_ayon_style().model.palette()[
+                "--md-sys-color-on-surface-variant-dark"
+            ],
+            icon_text_spacing=8,
         )
 
-        icon_layout = QtWidgets.QHBoxLayout()
-        icon_layout.setContentsMargins(5, 5, 5, 5)
-        icon_layout.addWidget(icon_widget)
-
         layout = QtWidgets.QHBoxLayout(self)
-        layout.setContentsMargins(0, 2, 10, 2)
-        layout.addLayout(icon_layout, 0)
+        layout.setSpacing(6)
+        layout.setContentsMargins(10, 7, 10, 7)
         layout.addWidget(label_widget, 1)
 
-        self._icon_widget = icon_widget
         self._label_widget = label_widget
 
 
@@ -253,10 +268,12 @@ class ConvertorItemCardWidget(CardWidget):
         label_widget = QtWidgets.QLabel(item.label, self)
 
         icon_layout = QtWidgets.QHBoxLayout()
+        icon_layout.setSpacing(6)
         icon_layout.setContentsMargins(10, 5, 5, 5)
         icon_layout.addWidget(icon_widget)
 
         layout = QtWidgets.QHBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 2, 10, 2)
         layout.addLayout(icon_layout, 0)
         layout.addWidget(label_widget, 1)
@@ -289,7 +306,6 @@ class InstanceCardWidget(CardWidget):
         self._is_active = instance.is_active
 
         self._id = instance.id
-        self._group_identifier = instance.group_label
         self._group_icon = group_icon
         self._is_parent_active = is_parent_active
         self._toggle_is_enabled = True
@@ -299,18 +315,21 @@ class InstanceCardWidget(CardWidget):
         self._last_label = None
         self._last_folder_path = None
         self._last_task_name = None
+        self._content_enabled = True
+        self._last_content_enabled = None
 
         icon_widget = IconValuePixmapLabel(group_icon, self)
         icon_widget.setObjectName("ProductTypeIconLabel")
         context_warning = ContextWarningLabel(self)
 
         icon_layout = QtWidgets.QHBoxLayout()
+        icon_layout.setSpacing(6)
         icon_layout.setContentsMargins(10, 5, 5, 5)
         icon_layout.addWidget(icon_widget)
         icon_layout.addWidget(context_warning)
 
         label_widget = QtWidgets.QLabel(self)
-        active_checkbox = NiceCheckbox(parent=self)
+        active_checkbox = AYCheckBox(self)
 
         expand_btn = QtWidgets.QToolButton(self)
         # Not yet implemented
@@ -321,6 +340,8 @@ class InstanceCardWidget(CardWidget):
         expand_btn.setEnabled(False)
 
         top_layout = QtWidgets.QHBoxLayout()
+        top_layout.setContentsMargins(0, 0, 0, 0)
+        top_layout.setSpacing(6)
         top_layout.addLayout(icon_layout, 0)
         top_layout.addWidget(label_widget, 1)
         top_layout.addWidget(context_warning, 0)
@@ -331,6 +352,7 @@ class InstanceCardWidget(CardWidget):
         detail_widget.setVisible(False)
 
         layout = QtWidgets.QHBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 2, 10, 2)
         layout.addLayout(top_layout)
         layout.addWidget(detail_widget)
@@ -402,18 +424,8 @@ class InstanceCardWidget(CardWidget):
         self._icon_widget.setVisible(valid)
         self._context_warning.setVisible(not valid)
 
-    @staticmethod
-    def _get_card_widget_sub_label(
-        folder_path: str | None,
-        task_name: str | None,
-    ) -> str:
-        sublabel = ""
-        if folder_path:
-            folder_name = folder_path.rsplit("/", 1)[-1]
-            sublabel = f"<b>{folder_name}</b>"
-            if task_name:
-                sublabel += f" - <i>{task_name}</i>"
-        return sublabel
+    def set_group_identifier(self, group_name: str) -> None:
+        self._group_identifier = group_name
 
     def _update_product_name(self) -> None:
         variant = self.instance.variant
@@ -428,6 +440,7 @@ class InstanceCardWidget(CardWidget):
             and label == self._last_label
             and folder_path == self._last_folder_path
             and task_name == self._last_task_name
+            and self._content_enabled is self._last_content_enabled
         ):
             return
 
@@ -436,6 +449,7 @@ class InstanceCardWidget(CardWidget):
         self._last_label = label
         self._last_folder_path = folder_path
         self._last_task_name = task_name
+        self._last_content_enabled = self._content_enabled
 
         # Make `variant` bold
         label = html_escape(self.instance.label)
@@ -446,9 +460,20 @@ class InstanceCardWidget(CardWidget):
                 label = label.replace(part, replacement)
 
         label = f"<span>{label}</span>"
-        sublabel = self._get_card_widget_sub_label(folder_path, task_name)
+        sublabel = html_escape(get_instance_context_label(self.instance))
         if sublabel:
-            label += f"<br/><span style=\"font-size: 8pt;\">{sublabel}</span>"
+            if self._content_enabled:
+                color = get_ayon_style().model.palette()[
+                    "--md-sys-color-on-surface-variant-dark"
+                ]
+            else:
+                # Same as disabled label text
+                color = get_objected_colors("font-disabled").get_qcolor()
+                color = color.name()
+            label += (
+                f"<br/><span style=\"font-size: 8pt; color: {color};\">"
+                f"{sublabel}</span>"
+            )
 
         self._label_widget.setText(label)
         # HTML text will cause that label start catch mouse clicks
@@ -470,7 +495,6 @@ class InstanceCardWidget(CardWidget):
 
     def _update_checkbox_state(self) -> None:
         parent_is_enabled = self._used_parent_active()
-        self._label_widget.setEnabled(parent_is_enabled)
         self._active_checkbox.setEnabled(
             self._toggle_is_enabled
             and not self.instance.is_mandatory
@@ -484,6 +508,7 @@ class InstanceCardWidget(CardWidget):
         self._set_checked(checked)
 
     def _set_checked(self, checked: bool) -> None:
+        self._set_content_enabled(checked)
         if checked is not self._active_checkbox.isChecked():
             self._active_checkbox.blockSignals(True)
             self._active_checkbox.setChecked(checked)
@@ -508,7 +533,14 @@ class InstanceCardWidget(CardWidget):
         if new_value is old_value:
             return
         self._is_active = new_value
+        self._set_content_enabled(new_value)
         self.active_changed.emit(self._id, new_value)
+
+    def _set_content_enabled(self, enabled: bool) -> None:
+        self._content_enabled = enabled
+        self._label_widget.setEnabled(enabled)
+        self._icon_widget.setEnabled(enabled)
+        self._update_product_name()
 
     def _on_expend_clicked(self) -> None:
         self._set_expanded()
@@ -554,10 +586,12 @@ class InstanceCardView(AbstractInstanceView):
         scroll_area.setWidget(content_widget)
 
         content_layout = QtWidgets.QVBoxLayout(content_widget)
+        content_layout.setSpacing(6)
         content_layout.setContentsMargins(0, 0, 0, 0)
         content_layout.addStretch(1)
 
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(scroll_area)
 
@@ -586,6 +620,9 @@ class InstanceCardView(AbstractInstanceView):
 
         self._explicitly_selected_instance_ids: list[str] = []
         self._explicitly_selected_groups: list[str] = []
+
+        self._filter_text: str = ""
+        self._filtered_out_ids: set[str] = set()
 
         self.setSizePolicy(
             QtWidgets.QSizePolicy.Minimum,
@@ -761,7 +798,7 @@ class InstanceCardView(AbstractInstanceView):
 
         output.extend(
             conv_id
-            for conv_id, widget in self._widgets_by_id.items()
+            for conv_id, widget in self._convertor_widgets_by_id.items()
             if widget.is_selected
         )
 
@@ -788,7 +825,7 @@ class InstanceCardView(AbstractInstanceView):
         instance_ids_by_parent_id = defaultdict(set)
         instance_items = self._controller.get_instance_items()
         for instance in instance_items:
-            group_name = instance.group_label
+            group_name = get_instance_group_name(instance, self.group_by)
             instances_by_group[group_name].append(instance)
             identifiers_by_group[group_name].add(
                 instance.creator_identifier
@@ -846,7 +883,9 @@ class InstanceCardView(AbstractInstanceView):
         group_by_instance_id = {}
         instance_ids_by_group_name = defaultdict(list)
         group_icons = {
-            identifier: self._controller.get_creator_icon(identifier)
+            identifier: get_creator_qt_icon(
+                self._controller.get_creator_icon(identifier)
+            )
             for identifier in identifiers
         }
         for group_name in sorted_group_names:
@@ -893,6 +932,7 @@ class InstanceCardView(AbstractInstanceView):
         self._group_name_by_instance_id = group_by_instance_id
         self._instance_ids_by_group_name = instance_ids_by_group_name
         self._ordered_groups = sorted_group_names
+        self._apply_filter()
 
     def has_items(self) -> bool:
         if self._convertors_group is not None:
@@ -907,7 +947,7 @@ class InstanceCardView(AbstractInstanceView):
         instances: list[InstanceItem],
         context_info_by_id: dict[str, InstanceContextInfo],
         parent_active_by_id: dict[str, bool],
-        group_icons: dict[str, str],
+        group_icons: dict[str, QtGui.QIcon],
     ) -> list[str]:
         """Update instances for the group.
 
@@ -963,6 +1003,7 @@ class InstanceCardView(AbstractInstanceView):
                 widget.active_changed.connect(self._on_active_changed)
                 widget.double_clicked.connect(self.double_clicked)
                 self._widgets_by_id[instance.id] = widget
+            widget.set_group_identifier(group_name)
 
             ordered_ids.append(instance.id)
             widgets_by_id[instance.id] = widget
@@ -1091,6 +1132,72 @@ class InstanceCardView(AbstractInstanceView):
                 if children:
                     instance_ids |= children
                     _queue.append((children, widget.is_active()))
+
+        self._apply_filter()
+
+    def set_filter_text(self, text: str) -> None:
+        if text == self._filter_text:
+            return
+        self._filter_text = text
+        self._apply_filter()
+
+    def _apply_filter(self) -> None:
+        filter_text = self._filter_text
+        filtered_out_ids = set()
+        if filter_text:
+            if not matches_filter_text(filter_text, CONTEXT_LABEL):
+                filtered_out_ids.add(CONTEXT_ID)
+            filtered_out_ids.update(
+                instance_id
+                for instance_id, widget in self._widgets_by_id.items()
+                if not instance_matches_filter_text(
+                    filter_text, widget.instance
+                )
+            )
+        self._filtered_out_ids = filtered_out_ids
+
+        selection_changed = False
+        context_widget = self._context_widget
+        if context_widget is not None:
+            context_widget.setVisible(CONTEXT_ID not in filtered_out_ids)
+            if context_widget.isHidden() and context_widget.is_selected:
+                context_widget.set_selected(False)
+                selection_changed = True
+
+        for group_name, instance_ids in (
+            self._instance_ids_by_group_name.items()
+        ):
+            group_widget = self._widgets_by_group[group_name]
+            changes = []
+            for instance_id in instance_ids:
+                widget = self._widgets_by_id[instance_id]
+                visible = instance_id not in filtered_out_ids
+                if widget.isHidden() is visible:
+                    changes.append((widget, visible))
+                if not visible and widget.is_selected:
+                    widget.set_selected(False)
+                    selection_changed = True
+
+            if changes:
+                # Each card shown in a visible group would relayout the group
+                group_widget.setVisible(False)
+                for widget, visible in changes:
+                    widget.setVisible(visible)
+            count = len(instance_ids) - len(
+                filtered_out_ids.intersection(instance_ids)
+            )
+            group_widget.set_count(count)
+            group_widget.setVisible(count > 0)
+
+        if selection_changed:
+            selected_widgets = self._get_selected_widgets()
+            self._explicitly_selected_instance_ids = [
+                widget.id for widget in selected_widgets
+            ]
+            self._explicitly_selected_groups = list(dict.fromkeys(
+                widget._group_identifier for widget in selected_widgets
+            ))
+            self.selection_changed.emit()
 
     def _on_active_changed(self, instance_id: str, value: bool) -> None:
         self._toggle_instances(value, instance_id)
@@ -1305,6 +1412,11 @@ class InstanceCardView(AbstractInstanceView):
                         self._widgets_by_id[instance_id]
                         for instance_id in instance_ids
                     ]
+            sorted_widgets = [
+                widget
+                for widget in sorted_widgets
+                if widget.id not in self._filtered_out_ids
+            ]
 
             # Change selection based on explicit selection if start group
             #   was not passed yet

@@ -31,5 +31,10 @@ class CreateWorkdirExtraFolders(PreLaunchHook):
         project_name = self.data["project_name"]
 
         create_workdir_extra_folders(
-            workdir, host_name, task_type, task_name, project_name,
+            workdir,
+            host_name,
+            task_type,
+            task_name,
+            project_name,
+            project_settings=self.data.get("project_settings"),
         )

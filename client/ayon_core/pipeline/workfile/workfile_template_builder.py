@@ -746,11 +746,12 @@ class AbstractTemplateBuilder(ABC):
                     "No matching profile found for current context."
                 )
 
-            if not preset.has_valid_path():
-                raise TemplateLoadFailed(
-                    f"Template path '{preset.path}' does not exist."
-                )
-            template_path: str = preset.path
+            if template_path is None:
+                if not preset.has_valid_path():
+                    raise TemplateLoadFailed(
+                        f"Template path '{preset.path}' does not exist."
+                    )
+                template_path: str = preset.path
             if keep_placeholders is None:
                 keep_placeholders: bool = preset.keep_placeholder
             if create_first_version is None:
@@ -2432,7 +2433,14 @@ class PlaceholderCreateMixin(object):
                 active=active
             )
 
+        # Bare except: some hosts (e.g. Houdini) raise custom exceptions
+        # that do not inherit from `Exception`.
         except:  # noqa: E722
+            self.log.warning(
+                f"Placeholder {placeholder.scene_identifier}: Failed to"
+                f" create '{product_name}' with {creator_name}",
+                exc_info=True
+            )
             failed = True
             self.create_failed(placeholder, creator_data)
 

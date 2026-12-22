@@ -6,10 +6,11 @@ import copy
 import logging
 import traceback
 import collections
+import enum
 import inspect
 from contextlib import contextmanager
 import typing
-from typing import Iterable, Any, Callable, Generator, Type
+from typing import Iterable, Any, Callable, Generator
 from warnings import warn
 
 import pyblish.logic
@@ -82,7 +83,14 @@ from .structures import (
 
 # Changes of instances and context are send as tuple of 2 information
 UpdateData = collections.namedtuple("UpdateData", ["instance", "changes"])
-_NOT_SET = object()
+
+
+class _NotSet(enum.Enum):
+    """Sentinel for values that were not resolved yet."""
+    NOT_SET = enum.auto()
+
+
+_NOT_SET = _NotSet.NOT_SET
 
 INSTANCE_ADDED_TOPIC = "instances.added"
 INSTANCE_REMOVED_TOPIC = "instances.removed"
@@ -186,7 +194,7 @@ class CreateContext:
         headless: bool = False,
         reset: bool = True,
         discover_publish_plugins: bool = True,
-    ):
+    ) -> None:
         self.host = host
 
         # Prepare attribute for logger (Created on demand in `log` property)
@@ -217,10 +225,10 @@ class CreateContext:
         self._current_workfile_path: str | None = None
         self._current_project_settings: dict[str, Any] | None = None
 
-        self._current_project_entity: EntityType | Type[_NOT_SET] = _NOT_SET
-        self._current_folder_entity: EntityType | Type[_NOT_SET] = _NOT_SET
-        self._current_task_entity: EntityType | Type[_NOT_SET] = _NOT_SET
-        self._current_task_type: str | None | Type[_NOT_SET] = _NOT_SET
+        self._current_project_entity: EntityType | _NotSet = _NOT_SET
+        self._current_folder_entity: EntityType | _NotSet = _NOT_SET
+        self._current_task_entity: EntityType | _NotSet = _NOT_SET
+        self._current_task_type: str | None | _NotSet = _NOT_SET
 
         self._current_project_anatomy: Anatomy | None = None
 
@@ -382,7 +390,7 @@ class CreateContext:
         return missing
 
     @property
-    def host_is_valid(self):
+    def host_is_valid(self) -> bool:
         """Is host valid for creation."""
         return self._host_is_valid
 
@@ -869,7 +877,7 @@ class CreateContext:
             elif not plugin.__instanceEnabled__:
                 output = plugin.convert_attribute_values(publish_attributes)
                 if output:
-                    publish_attributes.update(output)
+                    self._publish_attributes.update(output)
 
         for plugin in self.plugins_with_defs:
             try:
@@ -1478,7 +1486,7 @@ class CreateContext:
             )
 
     def create_with_unified_error(
-        self, identifier: str, *args, **kwargs
+        self, identifier: str, *args: Any, **kwargs: Any
     ) -> Any:
         """Trigger create but raise only one error if anything fails.
 
@@ -1694,7 +1702,7 @@ class CreateContext:
 
     # --- context change callbacks ---
     def publish_attribute_value_changed(
-        self, plugin_name: str, value: dict[str, Any]
+        self, plugin_name: str, value: dict[str, Any] | None
     ) -> None:
         """Context publish attribute values changed.
 
@@ -1702,7 +1710,7 @@ class CreateContext:
 
         Args:
             plugin_name (str): Plugin name which changed value.
-            value (dict[str, Any]): Changed values.
+            value (dict[str, Any] | None): Changed values.
 
         """
         self.instance_values_changed(
@@ -2500,8 +2508,8 @@ class CreateContext:
         self,
         identifier: str,
         creator: BaseCreator | None,
-        *args,
-        **kwargs
+        *args: Any,
+        **kwargs: Any
     ) -> tuple[Any | None, dict[str, Any] | None]:
         error_message = "Failed to run Creator with identifier \"{}\". {}"
 

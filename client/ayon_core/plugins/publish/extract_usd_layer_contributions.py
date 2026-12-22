@@ -25,8 +25,6 @@ from ayon_core.lib import (
     TextDef,
     BoolDef,
     NumberDef,
-    UISeparatorDef,
-    UILabelDef,
     EnumDef,
     filter_profiles,
 )
@@ -296,6 +294,7 @@ class CollectUSDLayerContributions(pyblish.api.InstancePlugin,
 
     order = pyblish.api.CollectorOrder + 0.35
     label = "Collect USD Layer Contributions (Asset/Shot)"
+    section_label = "USD Contribution"
     families = ["usd"]
     enabled = True
     settings_category = "core"
@@ -537,8 +536,8 @@ class CollectUSDLayerContributions(pyblish.api.InstancePlugin,
                     self.log.debug(
                         "Instance has different task name"
                         f" '{existing_instance_task_name}' than source"
-                        f" instance '{task_name}' because it already "
-                        " inherited the task name from another source "
+                        f" instance '{task_name}' because it already"
+                        " inherited the task name from another source"
                         " instance."
                     )
                 else:
@@ -648,8 +647,6 @@ class CollectUSDLayerContributions(pyblish.api.InstancePlugin,
         )
 
         return [
-            UISeparatorDef("usd_container_settings1"),
-            UILabelDef(label="<b>USD Contribution</b>"),
             BoolDef("contribution_enabled",
                     label="Enable",
                     tooltip=(
@@ -718,7 +715,7 @@ class CollectUSDLayerContributions(pyblish.api.InstancePlugin,
                         "layer will be added as a variant where the variant "
                         "on the default root prim will be added as a "
                         "reference.\nWhen disabled the contribution will be "
-                        "appended to as a sublayer to the department layer "
+                        "appended as a sublayer to the department layer "
                         "instead."
                     ),
                     default=profile["contribution_apply_as_variant"],
@@ -756,7 +753,6 @@ class CollectUSDLayerContributions(pyblish.api.InstancePlugin,
                 ),
                 visible=variant_visible,
             ),
-            UISeparatorDef("usd_container_settings3"),
         ]
 
     @classmethod

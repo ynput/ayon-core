@@ -14,6 +14,8 @@ from ayon_core.host.interfaces import (
     SaveWorkfileOptionalData,
     ListWorkfilesOptionalData,
     CopyWorkfileOptionalData,
+    NewWorkfileOptionalData,
+    get_new_workfile_context,
 )
 from ayon_core.pipeline.version_start import get_versioning_start
 from ayon_core.pipeline.template_data import get_template_data
@@ -25,7 +27,10 @@ from .path_resolving import (
 
 if typing.TYPE_CHECKING:
     from ayon_core.pipeline import Anatomy
-    from ayon_core.host.interfaces import SaveWorkfileContext
+    from ayon_core.host.interfaces import (
+        SaveWorkfileContext,
+        NewWorkfileContext,
+    )
 
 
 class MissingWorkdirError(Exception):
@@ -57,6 +62,8 @@ def get_workfiles_info(
 
     """
     if anatomy is None:
+        from ayon_core.pipeline import Anatomy
+
         anatomy = Anatomy(project_name)
 
     if workfile_entities is None:
@@ -225,7 +232,8 @@ def save_workfile_info(
             If not provided, current user is used.
         data (Optional[dict[str, Any]]): Additional workfile entity data.
         workfile_entities (Optional[list[dict[str, Any]]]): Pre-fetched
-            workfile entities related to task.
+            workfile entities related to task. A created workfile entity
+            is added to the list.
 
     Returns:
         dict[str, Any]: Workfile info entity.
@@ -262,7 +270,7 @@ def save_workfile_info(
         data = {}
 
     if not workfile_entity:
-        return _create_workfile_info_entity(
+        workfile_entity = _create_workfile_info_entity(
             project_name,
             task_id,
             host_name,
@@ -273,6 +281,8 @@ def save_workfile_info(
             attrib,
             data,
         )
+        workfile_entities.append(workfile_entity)
+        return workfile_entity
 
     for key, value in (
         ("host_name", host_name),
@@ -495,6 +505,9 @@ def save_next_version(
     task_entity = ayon_api.get_task_by_name(
         project_name, folder_entity["id"], task_name
     )
+    prepared_data.workfile_entities = prepared_data.get_workfile_entities(
+        project_name, task_entity["id"]
+    )
 
     template_key = get_workfile_template_key(
         project_name,
@@ -530,6 +543,7 @@ def save_next_version(
                 anatomy=anatomy,
                 project_settings=project_settings,
                 template_key=template_key,
+                workfile_entities=prepared_data.workfile_entities,
             )
         )
         for workfile in workfiles:
@@ -555,6 +569,7 @@ def save_next_version(
             task_name=task_entity["name"],
             task_type=task_entity["taskType"],
             product_base_type="workfile",
+            project_settings=project_settings,
         )
 
     # Re-use comment from the current workfile if is not passed in
@@ -604,6 +619,49 @@ def save_next_version(
     )
 
 
+def create_new_workfile(
+    new_workfile_context: NewWorkfileContext | None = None,
+) -> None:
+    """Start a new empty workfile in the host.
+
+    Helper function to start a new workfile. The current context is used
+        if 'new_workfile_context' is not passed in. Unsaved changes of
+        the current workfile are discarded. The new workfile is not saved,
+        unless the DCC needs a file on disk.
+
+    Args:
+        new_workfile_context (Optional[NewWorkfileContext]): Context of
+            the new workfile. The current context is used if not passed.
+
+    """
+    from ayon_core.pipeline.context_tools import registered_host
+
+    host = registered_host()
+    if new_workfile_context is None:
+        context = host.get_current_context()
+        project_name = context["project_name"]
+        folder_entity = ayon_api.get_folder_by_path(
+            project_name, context["folder_path"]
+        )
+        task_entity = ayon_api.get_task_by_name(
+            project_name, folder_entity["id"], context["task_name"]
+        )
+        new_workfile_context = get_new_workfile_context(
+            project_name, folder_entity, task_entity, host.name, None
+        )
+
+    host.create_new_workfile_with_context(
+        new_workfile_context.folder_entity,
+        new_workfile_context.task_entity,
+        prepared_data=NewWorkfileOptionalData(
+            project_entity=new_workfile_context.project_entity,
+            anatomy=new_workfile_context.anatomy,
+            project_settings=new_workfile_context.project_settings,
+            workdir=new_workfile_context.workdir,
+        ),
+    )
+
+
 def copy_workfile_to_context(
     src_workfile_path: str,
     folder_entity: dict[str, Any],
@@ -645,6 +703,10 @@ def copy_workfile_to_context(
 
     if prepared_data is None:
         prepared_data = CopyWorkfileOptionalData()
+
+    prepared_data.workfile_entities = prepared_data.get_workfile_entities(
+        project_name, task_entity["id"]
+    )
 
     if prepared_data.project_entity is None:
         prepared_data.project_entity = ayon_api.get_project(project_name)
@@ -689,6 +751,7 @@ def copy_workfile_to_context(
                 task_name=task_entity["name"],
                 task_type=task_entity["taskType"],
                 product_base_type="workfile",
+                project_settings=project_settings,
             )
 
     task_type = task_entity["taskType"]
@@ -772,8 +835,9 @@ def find_workfile_rootless_path(
         root_key, root_value = next(iter(used_root.items()))
         if platform.system().lower() == "windows":
             root_value = root_value.replace("\\", "/")
+        root_value = root_value.rstrip("/")
 
-    if root_value and rootless_path.startswith(root_value):
+    if root_value and rootless_path.startswith(f"{root_value}/"):
         rootless_path = rootless_path[len(root_value):].lstrip("/")
         rootless_path = f"{{root[{root_key}]}}/{rootless_path}"
     else:

@@ -18,8 +18,16 @@ from ayon_core.tools.utils.delegates import (
     pretty_timestamp,
     file_size_to_string,
 )
+from ayon_core.tools.utils.published_versions_popup import (
+    PublishedVersionsPopup,
+)
 from ayon_core.tools.launcher.abstract import AbstractLauncherFrontEnd
-from ayon_core.ui.components import AYContainer, AYMenu, AYTreeView
+from ayon_core.ui.components import (
+    AYContainer,
+    AYLabel,
+    AYMenu,
+    AYTreeView,
+)
 from ayon_core.ui.components.task_queue import AsyncTask, get_task_queue
 from ayon_core.ui.components.tree_view import TreeViewItemDelegate
 from ayon_core.ui.components.user_avatars import (
@@ -38,8 +46,12 @@ FILE_SIZE_ROLE = QtCore.Qt.UserRole + 5
 UPDATED_BY_ROLE = QtCore.Qt.UserRole + 6
 UPDATED_BY_LABEL_ROLE = QtCore.Qt.UserRole + 7
 DESCRIPTION_ROLE = QtCore.Qt.UserRole + 8
+ROOTLESS_PATH_ROLE = QtCore.Qt.UserRole + 9
+# Versions published from the workfile, list of 'PublishedVersionItem'
+PUBLISHED_VERSIONS_ROLE = QtCore.Qt.UserRole + 10
 
 DESCRIPTION_ICON_SIZE = 16
+PUBLISHED_ICON_SIZE = 16
 
 
 class WorkfilesModel(QtGui.QStandardItemModel):
@@ -78,6 +90,9 @@ class WorkfilesModel(QtGui.QStandardItemModel):
         self._selected_project_name = None
         self._selected_folder_id = None
         self._selected_task_id = None
+        # 'None' while tasks of the selected folder are loading
+        self._folder_has_tasks: Optional[bool] = None
+        self._empty_message: Optional[str] = None
 
         # Cache
         self._transparent_icon = None
@@ -96,6 +111,28 @@ class WorkfilesModel(QtGui.QStandardItemModel):
             bool: True if workfiles are being fetched.
         """
         return self._is_loading
+
+    def get_empty_message(self) -> Optional[str]:
+        """Message to show when there are no workfiles to list.
+
+        Returns:
+            Optional[str]: What to select, or why there is nothing to list.
+                'None' when workfiles are listed.
+        """
+        return self._empty_message
+
+    def set_folder_has_tasks(self, has_tasks: bool) -> None:
+        """Tasks of the selected folder were loaded.
+
+        Without a selected task the model asks to select one, or tells
+            that the folder has none.
+
+        Args:
+            has_tasks (bool): Selected folder has at least one task.
+        """
+        self._folder_has_tasks = has_tasks
+        if not self._selected_task_id:
+            self.refresh()
 
     def refresh(self, clear: bool = False) -> None:
         """Refresh workfiles of current selection.
@@ -166,9 +203,46 @@ class WorkfilesModel(QtGui.QStandardItemModel):
         if refresh_id != self._refresh_id:
             return
         # 'None' means fetching failed
-        workfile_items, user_items_by_name = result or ([], {})
-        self._fill(workfile_items, user_items_by_name)
+        workfile_items = []
+        if result is None:
+            self._fill([], {}, "Failed to load workfiles")
+        else:
+            workfile_items, user_items_by_name = result
+            self._fill(workfile_items, user_items_by_name)
         self._set_loading(False)
+        self._refresh_published_versions(refresh_id, workfile_items)
+
+    def _refresh_published_versions(
+        self, refresh_id: int, workfile_items: list
+    ) -> None:
+        project_name = self._selected_project_name
+        folder_id = self._selected_folder_id
+        rootless_paths = [item.rootless_path for item in workfile_items]
+        if not rootless_paths:
+            return
+        get_task_queue().enqueue(AsyncTask(
+            name="fetch_launcher_workfiles_published_versions",
+            function=lambda: self._controller.get_published_version_items(
+                project_name, folder_id, rootless_paths
+            ),
+            callback=lambda result: self._on_published_versions_fetched(
+                refresh_id, result
+            ),
+            context_id=self._context_id,
+            cancellable=True,
+        ))
+
+    def _on_published_versions_fetched(
+        self, refresh_id: int, result: Optional[dict]
+    ) -> None:
+        # Selection changed meanwhile, or fetching failed
+        if refresh_id != self._refresh_id or not result:
+            return
+        for items in self._items_by_host_name.values():
+            for item in items:
+                version_items = result.get(item.data(ROOTLESS_PATH_ROLE))
+                if version_items:
+                    item.setData(version_items, PUBLISHED_VERSIONS_ROLE)
 
     def _clear(self) -> None:
         root_item = self.invisibleRootItem()
@@ -176,7 +250,12 @@ class WorkfilesModel(QtGui.QStandardItemModel):
         self._host_items_by_name = {}
         self._items_by_host_name = collections.defaultdict(list)
 
-    def _fill(self, workfile_items: list, user_items_by_name: dict) -> None:
+    def _fill(
+        self,
+        workfile_items: list,
+        user_items_by_name: dict,
+        empty_message: Optional[str] = None,
+    ) -> None:
         self._group_host_names = set(
             self._controller.get_grouped_host_names()
         )
@@ -203,6 +282,7 @@ class WorkfilesModel(QtGui.QStandardItemModel):
             item.setData(updated_by, UPDATED_BY_ROLE)
             item.setData(updated_by_label, UPDATED_BY_LABEL_ROLE)
             item.setData(description, DESCRIPTION_ROLE)
+            item.setData(workfile_item.rootless_path, ROOTLESS_PATH_ROLE)
             if description:
                 item.setData(description, QtCore.Qt.ToolTipRole)
             item.setData(0, ITEM_TYPE_ROLE)
@@ -237,17 +317,11 @@ class WorkfilesModel(QtGui.QStandardItemModel):
             else:
                 new_items.extend(items)
 
-        if not new_items:
-            title = "< No workfiles >"
-            if not self._selected_project_name:
-                title = "< Select a project >"
-            elif not self._selected_folder_id:
-                title = "< Select a folder >"
-            elif not self._selected_task_id:
-                title = "< Select a task >"
-            item = QtGui.QStandardItem(title)
-            item.setFlags(QtCore.Qt.NoItemFlags)
-            new_items = [item]
+        if new_items:
+            empty_message = None
+        elif empty_message is None:
+            empty_message = self._get_empty_message()
+        self._empty_message = empty_message
 
         root_item.appendRows(new_items)
 
@@ -255,6 +329,19 @@ class WorkfilesModel(QtGui.QStandardItemModel):
         self._items_by_host_name = items_by_host_name
 
         self.refreshed.emit()
+
+    def _get_empty_message(self) -> Optional[str]:
+        if not self._selected_project_name:
+            return "Select a project"
+        if not self._selected_folder_id:
+            return "Select a folder to see its tasks"
+        if self._selected_task_id:
+            return "No workfiles"
+        if self._folder_has_tasks is None:
+            return None
+        if self._folder_has_tasks:
+            return "Select a task to see its workfiles"
+        return "This folder has no tasks"
 
     def set_group_by_host_name(
         self,
@@ -299,6 +386,27 @@ class WorkfilesModel(QtGui.QStandardItemModel):
         """Workfiles of any host are nested under the host item."""
         return bool(self._group_host_names & set(self._host_items_by_name))
 
+    def get_index_by_workfile_id(
+        self, workfile_id: str
+    ) -> QtCore.QModelIndex:
+        """Get index of a workfile item by its id.
+
+        Workfiles of a grouped host are nested under the host item.
+
+        Args:
+            workfile_id (str): Workfile id.
+
+        Returns:
+            QtCore.QModelIndex: Index of the workfile item, invalid index
+                if the workfile is not in the model.
+
+        """
+        for items in self._items_by_host_name.values():
+            for item in items:
+                if item.data(WORKFILE_ID_ROLE) == workfile_id:
+                    return self.indexFromItem(item)
+        return QtCore.QModelIndex()
+
     def flags(self, index):
         if index.column() != 0:
             index = self.index(index.row(), 0, index.parent())
@@ -339,12 +447,14 @@ class WorkfilesModel(QtGui.QStandardItemModel):
         self._selected_project_name = event["project_name"]
         self._selected_folder_id = None
         self._selected_task_id = None
+        self._folder_has_tasks = None
         self.refresh(clear=True)
 
     def _on_selection_folder_changed(self, event) -> None:
         self._selected_project_name = event["project_name"]
         self._selected_folder_id = event["folder_id"]
         self._selected_task_id = None
+        self._folder_has_tasks = None
         self.refresh(clear=True)
 
     def _on_selection_task_changed(self, event) -> None:
@@ -439,7 +549,9 @@ class WorkfilesDelegate(TreeViewItemDelegate):
     """Unified delegate for the workfiles tree view.
 
     Column 0: workfile name with middle-elide, and a chat icon on the
-        right when the workfile has a description.
+        right when the workfile has a description. A publish icon left of
+        it when versions were published from the workfile, hovering the
+        icon shows the versions in a popup, a click pins it.
     Column 1: pretty-printed timestamp with the avatar of the user who
         made the last change.
     Column 2: file size in human-readable format.
@@ -452,6 +564,8 @@ class WorkfilesDelegate(TreeViewItemDelegate):
             repainted when an avatar is updated.
         parent: The parent widget.
         style_model: Style data of the tree view.
+        published_versions_popup: Popup showing versions published from
+            a workfile.
     """
 
     def __init__(
@@ -459,11 +573,16 @@ class WorkfilesDelegate(TreeViewItemDelegate):
         avatar_cache: UserAvatarCache,
         parent: Optional[QtWidgets.QWidget] = None,
         style_model=None,
+        published_versions_popup: Optional[PublishedVersionsPopup] = None,
     ) -> None:
         super().__init__(parent=parent, style_model=style_model)
         self._avatar_cache = avatar_cache
+        self._published_versions_popup = published_versions_popup
         self._description_icon = get_qt_icon(
             MaterialSymbolsIcon(name="chat")
+        )
+        self._published_icon = get_qt_icon(
+            MaterialSymbolsIcon(name="chip_extraction")
         )
 
     def initStyleOption(self, option, index):
@@ -505,11 +624,69 @@ class WorkfilesDelegate(TreeViewItemDelegate):
         super().paint(painter, option, index)
         if self._show_description_icon(index):
             self._paint_description_icon(painter, option)
+        published_rect = self._get_published_icon_rect(option, index)
+        if published_rect is not None:
+            self._published_icon.paint(painter, published_rect)
+
+    def helpEvent(self, event, view, option, index):
+        published_rect = self._get_published_icon_rect(option, index)
+        if (
+            event.type() == QtCore.QEvent.ToolTip
+            and published_rect is not None
+            and published_rect.contains(event.pos())
+            and self._published_versions_popup is not None
+        ):
+            self._published_versions_popup.show_versions(
+                index.data(PUBLISHED_VERSIONS_ROLE),
+                self._get_published_popup_anchor(option, published_rect),
+            )
+            return True
+        return super().helpEvent(event, view, option, index)
+
+    def editorEvent(self, event, model, option, index):
+        # Click on the icon pins the popup with the versions
+        if (
+            event.type() == QtCore.QEvent.MouseButtonPress
+            and event.button() == QtCore.Qt.LeftButton
+            and self._published_versions_popup is not None
+        ):
+            icon_rect = self._get_published_icon_rect(option, index)
+            if icon_rect is not None and icon_rect.contains(event.pos()):
+                self._published_versions_popup.show_versions(
+                    index.data(PUBLISHED_VERSIONS_ROLE),
+                    self._get_published_popup_anchor(option, icon_rect),
+                    pinned=True,
+                )
+                return True
+        return super().editorEvent(event, model, option, index)
 
     def _get_reserved_right_width(self, option, index) -> int:
+        width = 0
         if self._show_description_icon(index):
-            return DESCRIPTION_ICON_SIZE + 6  # padding
-        return 0
+            width += DESCRIPTION_ICON_SIZE + 6  # padding
+        if self._get_published_icon_rect(option, index) is not None:
+            width += PUBLISHED_ICON_SIZE + 6
+        return width
+
+    def _get_published_icon_rect(self, option, index):
+        if index.column() != 0 or not index.data(PUBLISHED_VERSIONS_ROLE):
+            return None
+        right = option.rect.right() - 4
+        if self._show_description_icon(index):
+            right -= DESCRIPTION_ICON_SIZE + 6
+        icon_rect = QtCore.QRect(
+            0, 0, PUBLISHED_ICON_SIZE, PUBLISHED_ICON_SIZE
+        )
+        icon_rect.moveCenter(option.rect.center())
+        icon_rect.moveRight(right)
+        return icon_rect
+
+    @staticmethod
+    def _get_published_popup_anchor(option, icon_rect):
+        # Popup does not cover the chat icon right of the icon
+        anchor_rect = QtCore.QRect(icon_rect)
+        anchor_rect.setRight(option.rect.right() - 4)
+        return anchor_rect
 
     def _paint_description_icon(self, painter, option) -> None:
         icon_rect = QtCore.QRect(
@@ -556,9 +733,40 @@ class WorkfilesPage(AYContainer):
         workfiles_delegate = WorkfilesDelegate(
             avatar_cache,
             parent=workfiles_view,
-            style_model=get_ayon_style().model
+            style_model=get_ayon_style().model,
+            published_versions_popup=PublishedVersionsPopup(
+                avatar_cache,
+                self._get_version_thumbnail_paths,
+                workfiles_view,
+            ),
         )
         workfiles_view.setItemDelegate(workfiles_delegate)
+
+        # Empty state in the middle of the view, like in the web frontend
+        viewport = workfiles_view.viewport()
+        empty_icon = AYLabel(
+            icon="home_repair_service",
+            icon_size=32,
+            icon_color=get_ayon_style().model.palette().get(
+                "--md-sys-color-outline-dark", ""
+            ),
+            parent=viewport,
+        )
+        empty_icon.setAlignment(QtCore.Qt.AlignCenter)
+        empty_label = AYLabel(dim=True, flexible=True, parent=viewport)
+        empty_label.setAlignment(QtCore.Qt.AlignCenter)
+        empty_label.setWordWrap(True)
+        empty_layout = QtWidgets.QVBoxLayout(viewport)
+        empty_layout.setSizeConstraint(QtWidgets.QLayout.SetNoConstraint)
+        empty_layout.setContentsMargins(16, 16, 16, 16)
+        empty_layout.setSpacing(12)
+        empty_layout.addStretch(1)
+        empty_layout.addWidget(empty_icon)
+        empty_layout.addWidget(empty_label)
+        empty_layout.addStretch(1)
+        for widget in (empty_icon, empty_label):
+            widget.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents)
+            widget.setVisible(False)
 
         self.add_widget(workfiles_view, stretch=1)
 
@@ -568,6 +776,8 @@ class WorkfilesPage(AYContainer):
             self._on_selection_changed
         )
         workfiles_model.refreshed.connect(self._update_indentation)
+        workfiles_model.refreshed.connect(self._update_empty_state)
+        workfiles_model.loading_changed.connect(self._update_empty_state)
         workfiles_view.customContextMenuRequested.connect(
             self._on_custom_menu_request
         )
@@ -578,9 +788,23 @@ class WorkfilesPage(AYContainer):
         self._workfiles_delegate = workfiles_delegate
         self._workfiles_model = workfiles_model
         self._workfiles_proxy = workfiles_proxy
+        self._empty_icon = empty_icon
+        self._empty_label = empty_label
         self._resize_timer = resize_timer
         self._resize_counter = 0
         self._indentation = indentation
+
+        # Workfile the expected selection is waiting to select, in a tuple
+        #   as 'None' is a valid expectation - there is no workfile.
+        self._expected_workfile = None
+
+        controller.register_event_callback(
+            "expected_selection_changed",
+            self._on_expected_selection_changed,
+        )
+        workfiles_model.loading_changed.connect(
+            self._on_workfiles_loading_changed
+        )
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
@@ -590,9 +814,65 @@ class WorkfilesPage(AYContainer):
     def refresh(self) -> None:
         self._workfiles_model.refresh()
 
+    def set_folder_has_tasks(self, has_tasks: bool) -> None:
+        self._workfiles_model.set_folder_has_tasks(has_tasks)
+
+    def _on_expected_selection_changed(self, event):
+        workfile_data = event.data.get("workfile")
+        if not workfile_data or not workfile_data["current"]:
+            return
+        self._expected_workfile = (workfile_data["id"],)
+        self._select_expected_workfile()
+
+    def _on_workfiles_loading_changed(self, loading: bool) -> None:
+        if not loading:
+            self._select_expected_workfile()
+
+    def _select_expected_workfile(self) -> None:
+        # Workfiles of the selected task are fetched in the background, the
+        #   model tells when they arrived and are filled in.
+        if (
+            self._expected_workfile is None
+            or self._workfiles_model.is_loading()
+        ):
+            return
+
+        workfile_id = self._expected_workfile[0]
+        self._expected_workfile = None
+        proxy_index = QtCore.QModelIndex()
+        if workfile_id is not None:
+            index = self._workfiles_model.get_index_by_workfile_id(
+                workfile_id
+            )
+            proxy_index = self._workfiles_proxy.mapFromSource(index)
+
+        # Not in the model if the workfile is gone. Scrolling to it
+        #   expands the host item of a grouped host.
+        if proxy_index.isValid():
+            self._workfiles_view.selectionModel().setCurrentIndex(
+                proxy_index,
+                QtCore.QItemSelectionModel.ClearAndSelect
+                | QtCore.QItemSelectionModel.Rows,
+            )
+            self._workfiles_view.scrollTo(proxy_index)
+        else:
+            # Do not keep a workfile selected before
+            self.deselect()
+        self._controller.expected_workfile_selected(workfile_id)
+
     def deselect(self):
         sel_model = self._workfiles_view.selectionModel()
         sel_model.clearSelection()
+
+    def _get_version_thumbnail_paths(
+        self, version_ids: set[str]
+    ) -> dict[str, Optional[str]]:
+        return self._controller.get_thumbnail_paths(
+            self._controller.get_selected_project_name(),
+            "version",
+            version_ids,
+            use_server_fallback=False,
+        )
 
     def _on_resize_timer(self):
         # --- NOTE ---
@@ -645,6 +925,14 @@ class WorkfilesPage(AYContainer):
         for index in selected.indexes():
             workfile_id = index.data(WORKFILE_ID_ROLE)
         self._controller.set_selected_workfile(workfile_id)
+
+    def _update_empty_state(self) -> None:
+        message = None
+        if not self._workfiles_model.is_loading():
+            message = self._workfiles_model.get_empty_message()
+        self._empty_icon.setVisible(bool(message))
+        self._empty_label.setVisible(bool(message))
+        self._empty_label.setText(message or "")
 
     def _update_indentation(self) -> None:
         indentation = 0

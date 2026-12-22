@@ -3,10 +3,10 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from qtpy import QtWidgets, QtGui, QtCore
-import qtawesome
+from qtpy import QtWidgets, QtCore
 
 from ayon_core.lib.attribute_definitions import AbstractAttrDef
+from ayon_core.lib.icon_definitions import MaterialSymbolsIcon
 from ayon_core.tools.attribute_defs import AttributeDefinitionsDialog
 from ayon_core.tools.utils.widgets import OptionDialog
 from ayon_core.tools.utils import get_qt_icon
@@ -17,6 +17,30 @@ from ayon_core.ui.components import (
     AYOptionalMenu,
     AYOptionBoxItem,
 )
+
+
+def sort_indexes_by_view_order(
+    indexes: list[QtCore.QModelIndex],
+) -> list[QtCore.QModelIndex]:
+    """Sort indexes top to bottom, as the view lists them.
+
+    Selection models return indexes in the order they were selected.
+
+    Args:
+        indexes: Indexes of one model.
+
+    Returns:
+        Sorted indexes.
+    """
+    def _get_row_path(index: QtCore.QModelIndex) -> list[int]:
+        row_path = []
+        while index.isValid():
+            row_path.append(index.row())
+            index = index.parent()
+        row_path.reverse()
+        return row_path
+
+    return sorted(indexes, key=_get_row_path)
 
 
 def _actions_sorter(item: tuple[ActionItem, str, str]):
@@ -212,8 +236,5 @@ def _get_no_loader_action(menu, one_item_selected):
     else:
         submsg = "your selection."
     msg = "No compatible loaders for {}".format(submsg)
-    icon = qtawesome.icon(
-        "fa.exclamation",
-        color=QtGui.QColor(255, 51, 0),
-    )
+    icon = get_qt_icon(MaterialSymbolsIcon("error", color="#ff3300"))
     return QtWidgets.QAction(icon, ("*" + msg), menu)

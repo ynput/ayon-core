@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ayon_core.addon import AddonsManager
+from ayon_core.addon import get_addons_manager
 from ayon_core.lib import NestedCacheItem
 from ayon_core.ui.components.table_model import FilterEntry, TableColumn
 
@@ -64,7 +64,7 @@ class SiteSyncBrowserColumnProvider(BrowserColumnProvider):
             default_factory=_default_version_availability,
             lifetime=self.status_lifetime
         )
-        addons_manager = AddonsManager()
+        addons_manager = get_addons_manager()
         self._sitesync_addon = addons_manager.get("sitesync")
 
     def get_columns(
@@ -76,7 +76,7 @@ class SiteSyncBrowserColumnProvider(BrowserColumnProvider):
         return [
             TableColumn(
                 ACTIVE_COLUMN_KEY,
-                "Active Site",
+                "Active site",
                 width=100,
                 sortable=False,
                 icon="download",
@@ -84,7 +84,7 @@ class SiteSyncBrowserColumnProvider(BrowserColumnProvider):
             ),
             TableColumn(
                 REMOTE_COLUMN_KEY,
-                "Remote Site",
+                "Remote site",
                 width=100,
                 sortable=False,
                 icon="upload",
@@ -101,14 +101,14 @@ class SiteSyncBrowserColumnProvider(BrowserColumnProvider):
         return [
             FilterEntry(
                 ACTIVE_FILTER_KEY,
-                "Active Site",
+                "Active site",
                 options=list(STATUS_VALUES),
                 icon="download",
                 entity="Site Sync",
             ),
             FilterEntry(
                 REMOTE_FILTER_KEY,
-                "Remote Site",
+                "Remote site",
                 options=list(STATUS_VALUES),
                 icon="upload",
                 entity="Site Sync",

@@ -5,14 +5,14 @@
 <description>
 ## Source directory not collected
 
-Instance is marked for in place publishing. Its 'originalDirname' must be collected. Contact OP developer to modify collector.
+Instance is marked for in place publishing. Its 'originalDirname' must be collected. Contact an AYON developer to modify the collector.
 
 </description>
 <detail>
 ### __Detailed Info__ (optional)
 
 In place publishing uses source directory and file name in resulting path and file name of published item. For this instance
-    all required metadata weren't filled. This is not recoverable error, unless instance itself is removed.
+    all required metadata weren't filled. This is not a recoverable error, unless instance itself is removed.
     Collector for this instance must be updated for instance to be published.
 </detail>
 </error>
