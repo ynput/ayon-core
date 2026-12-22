@@ -264,27 +264,29 @@ class InventoryModel(QtGui.QStandardItemModel):
             )
             for repre_id, container_items in items_by_repre_id.items():
                 repre_info = repre_info_by_id[repre_id]
+                version_item = None
+                group_name = "< Entity N/A >"
+                if repre_info.is_valid:
+                    group_name = "{}_{}: ({})".format(
+                        repre_info.folder_path.rsplit("/")[-1],
+                        repre_info.product_name,
+                        repre_info.representation_name
+                    )
+                    version_items = version_items_by_product_id.get(
+                        repre_info.product_id, {}
+                    )
+                    version_item = version_items.get(repre_info.version_id)
+
                 version_color = None
-                if not repre_info.is_valid:
+                if version_item is None:
                     version_label = "N/A"
-                    group_name = "< Entity N/A >"
                     item_icon = invalid_item_icon
                     is_latest = False
                     is_hero = False
                     status_name = None
 
                 else:
-                    group_name = "{}_{}: ({})".format(
-                        repre_info.folder_path.rsplit("/")[-1],
-                        repre_info.product_name,
-                        repre_info.representation_name
-                    )
                     item_icon = valid_item_icon
-
-                    version_items = (
-                        version_items_by_product_id[repre_info.product_id]
-                    )
-                    version_item = version_items[repre_info.version_id]
                     version_label = format_version(version_item.version)
                     is_hero = version_item.version < 0
                     is_latest = version_item.is_latest
