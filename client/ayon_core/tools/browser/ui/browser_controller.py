@@ -355,6 +355,7 @@ class BrowserWidgetController(QtCore.QObject):
     selection_changed = QtCore.Signal(list)  # type: ignore
     group_by_options_changed = QtCore.Signal(dict)  # type: ignore
     my_tasks_filter_changed = QtCore.Signal(bool)  # type: ignore
+    my_tasks_scope_changed = QtCore.Signal()  # type: ignore
     products_group_changed = QtCore.Signal()  # type: ignore
 
     def __init__(
@@ -901,9 +902,48 @@ class BrowserWidgetController(QtCore.QObject):
             self._task_id_scope = None
             return
 
-        entity_ids = self._loader_controller.get_my_tasks_entity_ids(
-            self._current_project
+        self._set_my_tasks_scope(
+            self._loader_controller.get_my_tasks_entity_ids(
+                self._current_project
+            )
         )
+
+    def refresh_my_tasks_scope(self) -> None:
+        """Fetch id scopes of the active "My Tasks" filter again.
+
+        Fetched in the task queue to not block the UI,
+        'my_tasks_scope_changed' is emitted once they are applied.
+        """
+        project_name = self._current_project
+        if not self._my_tasks_filter_enabled or not project_name:
+            return
+        get_task_queue().enqueue(AsyncTask(
+            name="fetch_my_tasks_scope",
+            function=lambda: self._loader_controller.get_my_tasks_entity_ids(
+                project_name
+            ),
+            callback=lambda entity_ids: self._on_my_tasks_scope_fetched(
+                project_name, entity_ids
+            ),
+            priority=0,
+            context_id=f"browser_my_tasks_{id(self)}",
+            cancellable=False,
+        ))
+
+    def _on_my_tasks_scope_fetched(
+        self, project_name: str, entity_ids: dict[str, set[str]] | None
+    ) -> None:
+        # Fetch failed, or filter or project changed meanwhile
+        if (
+            entity_ids is None
+            or not self._my_tasks_filter_enabled
+            or project_name != self._current_project
+        ):
+            return
+        self._set_my_tasks_scope(entity_ids)
+        self.my_tasks_scope_changed.emit()
+
+    def _set_my_tasks_scope(self, entity_ids: dict[str, set[str]]) -> None:
         self._folder_id_scope = set(entity_ids.get("folder_ids") or [])
         self._task_id_scope = set(entity_ids.get("task_ids") or [])
 

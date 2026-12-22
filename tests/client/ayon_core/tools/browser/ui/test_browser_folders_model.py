@@ -14,11 +14,16 @@ from qtpy import QtCore
 from ayon_core.tools.browser.ui.folders_model import (
     FOLDER_ID_ROLE,
     FOLDER_PATH_FILTER_ROLE,
+    FOLDER_STATUS_ICON_ROLE,
     FOLDER_TYPE_ROLE,
     BrowserFoldersModel,
     FetchData,
 )
-from ayon_core.tools.common_models import FolderItem, FolderTypeItem
+from ayon_core.tools.common_models import (
+    FolderItem,
+    FolderTypeItem,
+    StatusItem,
+)
 
 PROJECT_NAME = "demo"
 
@@ -130,6 +135,42 @@ def test_update_keeps_existing_items(qtbot):
     # expanded and selected state.
     assert model.itemFromIndex(model.get_index_by_id("hero")) is hero_item
     resets.assert_not_called()
+
+
+def test_same_folder_items_are_not_compared_again(qtbot):
+    model = _model(qtbot)
+    folder_items = _folder_items(_HIERARCHY)
+    _fill(qtbot, model, folder_items)
+    model._fill_update = Mock()
+    model._set_loading(True)
+
+    _fill(qtbot, model, folder_items)
+
+    model._fill_update.assert_not_called()
+    assert not model.is_loading()
+
+
+def test_same_folder_items_with_changed_status_icon(qtbot):
+    model = _model(qtbot)
+    folder_items = _folder_items(_HIERARCHY)
+    _fill(qtbot, model, folder_items)
+    hero = model.get_index_by_id("hero")
+    assert hero.data(FOLDER_STATUS_ICON_ROLE) is None
+
+    model._on_data_fetched(PROJECT_NAME, FetchData(
+        project_name=PROJECT_NAME,
+        folder_items_by_id=folder_items,
+        folder_type_items=[],
+        status_items=[StatusItem(
+            name="In progress",
+            color="#ffffff",
+            short="PRG",
+            icon="play_arrow",
+            state="in_progress",
+        )],
+    ))
+
+    assert hero.data(FOLDER_STATUS_ICON_ROLE) is not None
 
 
 def test_update_removes_deleted_folders(qtbot):

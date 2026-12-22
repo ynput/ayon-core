@@ -118,6 +118,9 @@ class BrowserController(AbstractBrowserController):
 
         self._emit_event("controller.reset.finished")
 
+    def reset_hierarchy(self) -> None:
+        self._hierarchy_model.reset(keep_unverified=False)
+
     # Entity model wrappers
     def get_project_items(self, sender=None):
         return self._projects_model.get_project_items(sender)

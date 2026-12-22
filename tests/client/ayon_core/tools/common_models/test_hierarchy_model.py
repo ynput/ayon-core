@@ -221,6 +221,7 @@ def test_subscribes_only_to_folder_items_topics(get_rest_folders, event_hub):
         "connection.interrupted",
         *hierarchy._FOLDER_ITEMS_TOPICS,
         *hierarchy._PROJECT_TOPICS,
+        hierarchy._TASK_ASSIGNEES_TOPIC,
     }
     assert "entity.folder.attrib_changed" not in event_hub.topics
 
@@ -248,6 +249,84 @@ def test_change_is_applied_after_min_lifetime(
     clock[0] += shared_cache.min_lifetime + 1
     _get_folders(model)
     assert _query_count(get_rest_folders) == 2
+
+
+def test_change_is_applied_on_reset(get_rest_folders, event_hub, clock):
+    """Tool is opened right after a folder was created."""
+    model = hierarchy.HierarchyModel(Mock())
+    _get_folders(model)
+    event_hub.emit("entity.folder.created")
+    get_rest_folders.return_value = [
+        _rest_folder("root", None, "root"),
+        _rest_folder("new", None, "new"),
+    ]
+
+    model.reset()
+    assert _get_folders(model) == {"root", "new"}
+
+    model.reset()
+    _get_folders(model)
+    assert _query_count(get_rest_folders) == 2
+
+
+def test_refresh_keeps_folders_verified_by_events(
+    get_rest_folders, event_hub, clock
+):
+    model = hierarchy.HierarchyModel(Mock())
+    _get_folders(model)
+    clock[0] += 7 * 24 * 60 * 60
+
+    model.reset(keep_unverified=False)
+    _get_folders(model)
+    assert _query_count(get_rest_folders) == 1
+
+
+def test_refresh_without_websocket_queries_folders(get_rest_folders):
+    model = hierarchy.HierarchyModel(Mock())
+    _get_folders(model)
+
+    model.reset(keep_unverified=False)
+    _get_folders(model)
+    assert _query_count(get_rest_folders) == 2
+
+
+@pytest.mark.parametrize(
+    "lost_topic", ["connection.closed", "connection.interrupted"]
+)
+def test_refresh_after_connection_loss_queries_folders_once(
+    lost_topic, get_rest_folders, event_hub, clock
+):
+    model = hierarchy.HierarchyModel(Mock())
+    _get_folders(model)
+    event_hub.emit(lost_topic, project_name=None)
+    event_hub.emit("connection.opened", project_name=None)
+
+    for _ in range(2):
+        model.reset(keep_unverified=False)
+        _get_folders(model)
+        assert _query_count(get_rest_folders) == 2
+
+
+@pytest.mark.parametrize(
+    "folder_id, query_count", [("root", 1), ("not_accessible", 2)]
+)
+def test_task_assignment_can_give_access_to_folder(
+    folder_id, query_count, get_rest_folders, event_hub, clock
+):
+    """Users with access only to folders of their assigned tasks.
+
+    Server does not send any folder event when they get access to a folder.
+    """
+    model = hierarchy.HierarchyModel(Mock())
+    _get_folders(model)
+    event_hub.emit(
+        "entity.task.assignees_changed",
+        summary={"entityId": "task", "parentId": folder_id},
+    )
+
+    model.reset()
+    _get_folders(model)
+    assert _query_count(get_rest_folders) == query_count
 
 
 def test_change_in_other_project_is_ignored(

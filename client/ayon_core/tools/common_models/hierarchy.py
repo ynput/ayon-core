@@ -47,6 +47,9 @@ _PROJECT_TOPICS = (
     "entity.project.deleted",
     "entity.project.renamed",
 )
+# Users who can read only folders with their assigned tasks get access to
+#   a folder with this event, there is no folder event for it.
+_TASK_ASSIGNEES_TOPIC = "entity.task.assignees_changed"
 
 
 @dataclass
@@ -95,8 +98,9 @@ class _SharedFoldersCache:
     events about folders, and folders are kept until an event changes
     them, or until the user explicitly asks for a refresh (forced reset).
     A change does not trigger a new query, folders are queried again when
-    a tool asks for them, but not more often than once per
-    'min_lifetime', even if folders change all the time.
+    a tool is opened or refreshed ('reset_outdated'). Tools that only ask
+    for folders cause a query at most once per 'min_lifetime', even if
+    folders change all the time.
 
     When websocket connection is lost, cached folders are not cleared.
     Events might be missed while disconnected and server does not allow
@@ -151,6 +155,22 @@ class _SharedFoldersCache:
             else:
                 self._entries.pop(project_name, None)
                 self._project_reset_counters[project_name] += 1
+
+    def reset_outdated(self, keep_unverified: bool = True) -> None:
+        """Clear cached folders that changed on server.
+
+        Args:
+            keep_unverified (bool): Keep folders that might have changed
+                without the cache knowing about it, because server events
+                were not received the whole time since the query.
+
+        """
+        with self.cond:
+            self._entries = {
+                project_name: entry
+                for project_name, entry in self._entries.items()
+                if not entry.changed and (keep_unverified or entry.listening)
+            }
 
     def get_valid_items(
         self, project_name: str
@@ -305,6 +325,9 @@ class _SharedFoldersCache:
                 callbacks.append(
                     EventCallback(topic, self._on_folders_changed)
                 )
+            callbacks.append(EventCallback(
+                _TASK_ASSIGNEES_TOPIC, self._on_task_assignees_changed
+            ))
             event_hub.add_callbacks(callbacks, connect=False)
             self._hub_callbacks = callbacks
 
@@ -345,6 +368,12 @@ class _SharedFoldersCache:
                 entry = self._entries.get(project_name)
                 if entry is not None:
                     entry.changed = True
+
+    def _on_task_assignees_changed(self, event: Event) -> None:
+        # Users who can read all folders have the folder already cached
+        folder_id = event.summary["parentId"]
+        if folder_id not in self.get_items(event.project_name):
+            self._on_folders_changed(event)
 
 
 _SHARED_FOLDERS_CACHE = _SharedFoldersCache()
@@ -592,20 +621,27 @@ class HierarchyModel:
         self._tasks_refreshing_cond = threading.Condition()
         self._controller = controller
 
-    def reset(self, force: bool = False) -> None:
+    def reset(
+        self, force: bool = False, *, keep_unverified: bool = True
+    ) -> None:
         """Reset cached data.
 
-        Folder items are shared with other tools and are not reset by
-        default. They are queried again once they change on server or
-        their cache lifetime expires (see '_SharedFoldersCache').
+        Folder items are shared with other tools. Only those that are
+        known to be changed on server are reset by default (see
+        '_SharedFoldersCache').
 
         Args:
-            force (bool): Reset also folder items shared with other tools.
-                Should be used when user explicitly asks for a refresh.
+            force (bool): Reset all folder items, even if server did not
+                report any change.
+            keep_unverified (bool): Keep folder items for which is not
+                known if they changed on server. Should be 'False' when
+                user explicitly asks for a refresh.
 
         """
         if force:
             _SHARED_FOLDERS_CACHE.reset()
+        else:
+            _SHARED_FOLDERS_CACHE.reset_outdated(keep_unverified)
         self._tags_by_entity_type.reset()
         self._folders_by_id.reset()
         self._folder_items_by_path.reset()

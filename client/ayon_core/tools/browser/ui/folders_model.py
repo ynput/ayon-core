@@ -90,6 +90,7 @@ class FillFolderItem:
 @dataclass
 class _FillData:
     project_name: str | None = None
+    folder_items_by_id: dict[str, FolderItem] | None = None
     folder_types_by_name: dict[str, FolderTypeItem] = field(
         default_factory=dict
     )
@@ -483,11 +484,26 @@ class BrowserFoldersModel(QStandardItemModel):
             self._set_loading(False)
             return
 
-        fill_data = _FillData(project_name)
+        fill_data = _FillData(project_name, folder_items_by_id)
         fill_data.folder_types_by_name = {
             folder_type.name: folder_type
             for folder_type in folder_type_items
         }
+        fill_data.statuses_by_name = {
+            status.name: status
+            for status in status_items
+        }
+        # Controller returns the same object until folders are queried
+        #   again. Comparing all items of a big project blocks the UI.
+        old_fill_data = self._fill_data
+        if (
+            folder_items_by_id is old_fill_data.folder_items_by_id
+            and fill_data.folder_types_by_name
+            == old_fill_data.folder_types_by_name
+            and fill_data.statuses_by_name == old_fill_data.statuses_by_name
+        ):
+            self._set_loading(False)
+            return
 
         folder_type_icons_by_name = {}
         for folder_type_item in folder_type_items:
@@ -502,10 +518,6 @@ class BrowserFoldersModel(QStandardItemModel):
             folder_type_icons_by_name[folder_type_item.name] = icon
 
         # Build a local status-icon lookup for this fill operation
-        fill_data.statuses_by_name = {
-            status.name: status
-            for status in status_items
-        }
         status_icon_by_name = {}
         for status in status_items:
             icon = None
@@ -539,7 +551,7 @@ class BrowserFoldersModel(QStandardItemModel):
             build_job.start()
             return
 
-        old_fill_data, self._fill_data = self._fill_data, fill_data
+        self._fill_data = fill_data
         self._fill_update(
             fill_data,
             old_fill_data,

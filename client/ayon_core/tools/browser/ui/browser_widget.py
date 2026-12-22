@@ -119,6 +119,7 @@ class BrowserWidget(AYContainer):
         self._table.filter_criteria_changed.connect(
             self._on_filter_criteria_changed
         )
+        self._table.refresh_requested.connect(self._slicer.refresh)
 
     def _build(self) -> None:
         main_splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)

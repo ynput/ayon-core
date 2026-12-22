@@ -3,7 +3,7 @@ from __future__ import annotations
 import sys
 import types
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 from qtpy import QtCore, QtGui, QtWidgets
 
@@ -125,6 +125,53 @@ def test_context_selection_cleared_for_unknown_folder():
 
     slicer._select_folder_chain.assert_not_called()
     assert slicer._pending_context is None
+
+
+def _hierarchy_slicer(category: str) -> SimpleNamespace:
+    calls = Mock()
+    slicer = SimpleNamespace(
+        calls=calls,
+        _be_controller=calls.controller,
+        _ui_controller=calls.ui_controller,
+        _folders_model=calls.folders,
+        _tasks=calls.tasks,
+        _selector=Mock(),
+        current_category=lambda: category,
+    )
+    slicer._reload_hierarchy = (
+        lambda: BrowserSlicer._reload_hierarchy(slicer)
+    )
+    return slicer
+
+
+def test_refresh_loads_changed_folders_and_tasks():
+    slicer = _hierarchy_slicer("Hierarchy")
+
+    BrowserSlicer.refresh(slicer)
+
+    assert slicer.calls.mock_calls == [
+        call.controller.reset_hierarchy(),
+        call.folders.reset(),
+        call.tasks.refresh(),
+        call.ui_controller.refresh_my_tasks_scope(),
+    ]
+
+
+def test_refresh_in_other_category_only_resets_hierarchy():
+    slicer = _hierarchy_slicer("Lists")
+
+    BrowserSlicer.refresh(slicer)
+
+    assert slicer.calls.mock_calls == [call.controller.reset_hierarchy()]
+
+
+def test_reopened_window_loads_folders():
+    slicer = _hierarchy_slicer("Hierarchy")
+    slicer._be_controller.get_current_context.return_value = {}
+
+    BrowserSlicer._on_controller_reset_finished(slicer)
+
+    slicer._folders_model.reset.assert_called_once_with()
 
 
 def test_task_selection_aggregates_row_ids(qtbot):

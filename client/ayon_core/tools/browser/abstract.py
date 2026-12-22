@@ -290,6 +290,16 @@ class AbstractBrowserController(ABC):
         pass
 
     @abstractmethod
+    def reset_hierarchy(self) -> None:
+        """Reset cached folders and tasks.
+
+        Folders are kept if server events confirm that they did not
+        change, so they are not queried on each refresh.
+        """
+
+        pass
+
+    @abstractmethod
     def emit_event(
         self,
         topic: str,
