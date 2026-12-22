@@ -228,12 +228,31 @@ class WorkfilesDelegate(TreeViewItemDelegate):
         self._published_icon = get_qt_icon(
             MaterialSymbolsIcon(name="chip_extraction")
         )
+        self._in_use_indicator = None
+
+    def set_in_use_indicator(self, in_use_indicator):
+        """Show which workfiles are in use next to the filename.
+
+        Args:
+            in_use_indicator (TaskInUseIndicator): Object that knows which
+                workfiles are opened in a running application.
+        """
+        self._in_use_indicator = in_use_indicator
 
     def paint(self, painter, option, index):
         super().paint(painter, option, index)
         icon_rect = self._get_published_icon_rect(option, index)
         if icon_rect is not None:
             self._published_icon.paint(painter, icon_rect)
+        if (
+            self._in_use_indicator is not None
+            and self._in_use_indicator.get_sessions(index)
+        ):
+            opt = QtWidgets.QStyleOptionViewItem(option)
+            self.initStyleOption(opt, index)
+            self._in_use_indicator.paint(
+                painter, opt, index, self._get_published_icon_width(opt, index)
+            )
 
     def helpEvent(self, event, view, option, index):
         icon_rect = self._get_published_icon_rect(option, index)
@@ -267,6 +286,14 @@ class WorkfilesDelegate(TreeViewItemDelegate):
         return super().editorEvent(event, model, option, index)
 
     def _get_reserved_right_width(self, option, index):
+        width = self._get_published_icon_width(option, index)
+        if self._in_use_indicator is not None:
+            width += self._in_use_indicator.get_reserved_width(
+                option, index, width
+            )
+        return width
+
+    def _get_published_icon_width(self, option, index):
         if self._get_published_icon_rect(option, index) is None:
             return 0
         return PUBLISHED_ICON_SIZE + 6  # padding
