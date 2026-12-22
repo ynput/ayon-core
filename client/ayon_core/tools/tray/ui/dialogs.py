@@ -43,7 +43,7 @@ class PixmapLabel(QtWidgets.QLabel):
 
 def _format_minutes(minutes):
     if minutes % 60:
-        return f"{minutes} min"
+        return f"{minutes} minutes"
     hours = minutes // 60
     if hours == 1:
         return "1 hour"
