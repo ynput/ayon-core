@@ -82,11 +82,10 @@ def paint_section_background(
     border_width: int,
     edge_color: QColor,
 ) -> None:
-    """Paint background, edge and column separators of a header section.
+    """Paint background, edge and column separator of a header section.
 
     The edge is a soft line around each section. It lifts the header off
     the panel around it, as the blurred inset shadow does in the frontend.
-    The header starts with a separator on its left side, also like there.
 
     Call it before antialiasing is enabled on the painter, which would blend
     the lines with what is below them at fractional display scaling.
@@ -97,8 +96,8 @@ def paint_section_background(
         rect: The bounding rectangle of the section.
         logical_index: The logical index of the section.
         bg_color: Fill colour of the section.
-        border_color: Colour of the separators. The last visible section
-            has none on its right side, there is no column to separate from.
+        border_color: Colour of the separator on the right side. The last
+            visible section has no column to separate from.
         border_width: Width of the separator.
         edge_color: Colour of the line around the section.
     """
@@ -112,11 +111,6 @@ def paint_section_background(
         QRect(rect.right(), inner.top(), 1, inner.height()),
     ):
         painter.fillRect(edge_rect, edge_color)
-
-    if header.sectionPosition(logical_index) == 0:
-        painter.fillRect(
-            rect.left(), rect.top(), border_width, rect.height(), border_color
-        )
 
     if not is_last_visible_section(header, logical_index):
         painter.fillRect(

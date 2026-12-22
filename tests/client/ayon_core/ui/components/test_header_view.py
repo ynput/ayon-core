@@ -29,21 +29,16 @@ def _make_view(qtbot, view_cls) -> AYTreeView:
     return view
 
 
-def _is_separator(header, x: int) -> bool:
-    """Pixel has the separator colour, not the softer edge."""
-    separator = get_ayon_style_data("AYHeaderView", "default")["border-color"]
-    image = header.grab().toImage()
-    return image.pixelColor(x, 2) == QtGui.QColor(separator)
-
-
 def _has_separator(header, logical_index: int) -> bool:
-    """Section ends with a separator on its right side."""
-    return _is_separator(
-        header,
+    """Right edge pixel has the separator colour, not the fainter edge."""
+    image = header.grab().toImage()
+    right = (
         header.sectionViewportPosition(logical_index)
         + header.sectionSize(logical_index)
         - 1
     )
+    separator = get_ayon_style_data("AYHeaderView", "default")["border-color"]
+    return image.pixelColor(right, 2) == QtGui.QColor(separator)
 
 
 @VIEWS
@@ -78,18 +73,6 @@ def test_hidden_last_column_moves_the_end(qtbot, view_cls):
 
 
 @VIEWS
-def test_header_starts_with_separator(qtbot, view_cls):
-    view = _make_view(qtbot, view_cls)
-    header = view.header()
-
-    assert _is_separator(header, 0)
-    assert not _is_separator(header, header.sectionViewportPosition(1))
-
-    header.setSectionHidden(0, True)
-    assert _is_separator(header, 0)
-
-
-@VIEWS
 def test_header_has_edge_around_it(qtbot, view_cls):
     view = _make_view(qtbot, view_cls)
     header = view.header()
@@ -100,7 +83,7 @@ def test_header_has_edge_around_it(qtbot, view_cls):
     edge = image.pixelColor(50, 0)
 
     assert edge != background
-    for point in ((50, bottom), (right, 2)):
+    for point in ((50, bottom), (0, 2), (right, 2)):
         assert image.pixelColor(*point) == edge
     for point in ((50, 1), (50, bottom - 1), (1, 2), (right - 1, 2)):
         assert image.pixelColor(*point) == background
