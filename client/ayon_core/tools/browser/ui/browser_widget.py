@@ -47,7 +47,7 @@ class BrowserWidget(AYContainer):
         super().__init__(
             *args,
             layout=AYContainer.Layout.HBox,
-            variant=AYContainer.Variants.High,
+            variant=AYContainer.Variants.Default,
             layout_margin=0,
             layout_spacing=4,
             **kwargs,
@@ -122,6 +122,9 @@ class BrowserWidget(AYContainer):
 
     def _build(self) -> None:
         main_splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
+        main_splitter.setAttribute(
+            QtCore.Qt.WidgetAttribute.WA_TranslucentBackground
+        )
         main_splitter.addWidget(self._slicer)
         main_splitter.addWidget(self._table)
         main_splitter.addWidget(self._inspector)
