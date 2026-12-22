@@ -120,12 +120,7 @@ class WorkfilesToolWindow(AYContainer):
         home_page_widget = QtWidgets.QWidget(pages_widget)
 
         # Current context of the host
-        context_widget = QtWidgets.QWidget(home_page_widget)
-        context_path = ContextBreadcrumb(context_widget, clickable=True)
-        context_layout = AYHBoxLayout(context_widget, margin=0, spacing=0)
-        context_layout.addWidget(context_path, 0)
-        context_layout.addStretch(1)
-
+        context_path = ContextBreadcrumb(home_page_widget, clickable=True)
         project_thumbnail_loader = EntityThumbnailsLoader(
             controller,
             "project",
@@ -145,7 +140,7 @@ class WorkfilesToolWindow(AYContainer):
 
         # Build home
         home_page_layout = AYVBoxLayout(home_page_widget, margin=0, spacing=8)
-        home_page_layout.addWidget(context_widget, 0)
+        home_page_layout.addWidget(context_path, 0, QtCore.Qt.AlignLeft)
         home_page_layout.addWidget(home_body_widget, 1)
 
         # Build home - body

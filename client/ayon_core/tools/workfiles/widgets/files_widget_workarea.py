@@ -161,13 +161,11 @@ class WorkAreaFilesModel(QtGui.QStandardItemModel):
             )
 
     def _fill_items_impl(self):
-        if not self.has_context():
-            self._clear_items()
-            return
-
-        file_items = self._controller.get_workarea_file_items(
-            self._selected_folder_id, self._selected_task_name
-        )
+        file_items = None
+        if self.has_context():
+            file_items = self._controller.get_workarea_file_items(
+                self._selected_folder_id, self._selected_task_name
+            )
         if not file_items:
             self._clear_items()
             return

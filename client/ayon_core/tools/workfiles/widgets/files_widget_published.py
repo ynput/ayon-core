@@ -133,13 +133,11 @@ class PublishedFilesModel(QtGui.QStandardItemModel):
             self.refreshed.emit()
 
     def _fill_items_impl(self):
-        if not self.has_context():
-            self._clear_items()
-            return
-
-        file_items = self._controller.get_published_file_items(
-            self._last_folder_id, self._last_task_id
-        )
+        file_items = None
+        if self.has_context():
+            file_items = self._controller.get_published_file_items(
+                self._last_folder_id, self._last_task_id
+            )
         if not file_items:
             self._clear_items()
             return
