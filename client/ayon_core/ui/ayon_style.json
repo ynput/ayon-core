@@ -1425,7 +1425,7 @@
         "--md-ref-palette-neutral-variant98": "#f6faff",
         "--md-ref-palette-neutral-variant99": "#fcfcff",
         "--md-ref-palette-neutral-variant100": "#ffffff",
-        "--color-table-header-edge": "#8041474d",
+        "--color-table-header-edge": "#3b41474d",
         "--color-table-row": "#191c22",
         "--color-table-row-high": "#20242b",
         "--color-table-row-hover": "#272d35",

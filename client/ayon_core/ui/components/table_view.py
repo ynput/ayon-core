@@ -135,7 +135,7 @@ class AYTableHeader(StyleMixin, QHeaderView):
             ),
             border_width=int(tbl_style.get("header-border-width", 1)),
             edge_color=QColor(
-                tbl_style.get("header-edge-color", "#8041474d")
+                tbl_style.get("header-edge-color", "#3b41474d")
             ),
         )
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)

@@ -51,7 +51,7 @@ class AYHeaderStyleOption:
             bg_color=QColor(style_dict.get("background-color", "#272d35")),
             border_color=QColor(style_dict.get("border-color", "#41474d")),
             border_width=style_dict.get("border-width", 1),
-            edge_color=QColor(style_dict.get("edge-color", "#8041474d")),
+            edge_color=QColor(style_dict.get("edge-color", "#3b41474d")),
             padding=(v_pad, h_pad),
             sort_indicator_icon=style_dict.get("sort-indicator-icon"),
             sort_indicator_color=QColor(
