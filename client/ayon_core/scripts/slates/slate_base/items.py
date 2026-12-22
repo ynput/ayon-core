@@ -41,7 +41,7 @@ class ItemImage(BaseItem):
 
     def fill_data_format(self):
         if re.match(self.fill_data_regex, self.image_path):
-            self.image_path = self.image_path.format(**self.fill_data)
+            self.image_path = self.image_path.format_map(self.fill_data)
 
     def draw(self, image, drawer):
         source_image = Image.open(os.path.normpath(self.image_path))
@@ -101,7 +101,7 @@ class ItemPlaceHolder(BaseItem):
 
     def fill_data_format(self):
         if re.match(self.fill_data_regex, self.image_path):
-            self.image_path = self.image_path.format(**self.fill_data)
+            self.image_path = self.image_path.format_map(self.fill_data)
 
     def draw(self, image, drawer):
         bg_color = self.style["bg-color"]
@@ -282,7 +282,7 @@ class ItemTable(BaseItem):
             value.draw(image, drawer)
 
     def value_width(self):
-        row_heights, col_widths = self.size_values
+        _row_heights, col_widths = self.size_values
         width = 0
         for _width in col_widths:
             width += _width
@@ -292,7 +292,7 @@ class ItemTable(BaseItem):
         return width
 
     def value_height(self):
-        row_heights, col_widths = self.size_values
+        row_heights, _col_widths = self.size_values
         height = 0
         for _height in row_heights:
             height += _height
@@ -503,7 +503,7 @@ class TableField(BaseItem):
     def fill_data_format(self):
         value = self.value
         if re.match(self.fill_data_regex, value):
-            value = value.format(**self.fill_data)
+            value = value.format_map(self.fill_data)
 
         self.orig_value = value
 
@@ -569,21 +569,21 @@ class TableField(BaseItem):
 
     @property
     def item_pos_x(self):
-        pos_x, pos_y, width, height = (
+        pos_x, _pos_y, _width, _height = (
             self.parent.content_pos_info_by_cord(self.row_idx, self.col_idx)
         )
         return pos_x
 
     @property
     def item_pos_y(self):
-        pos_x, pos_y, width, height = (
+        _pos_x, pos_y, _width, _height = (
             self.parent.content_pos_info_by_cord(self.row_idx, self.col_idx)
         )
         return pos_y
 
     @property
     def value_pos_x(self):
-        pos_x, pos_y, width, height = (
+        pos_x, _pos_y, width, _height = (
             self.parent.content_pos_info_by_cord(self.row_idx, self.col_idx)
         )
         alignment_hor = self.style["alignment-horizontal"].lower()
@@ -605,7 +605,7 @@ class TableField(BaseItem):
 
     @property
     def value_pos_y(self):
-        pos_x, pos_y, width, height = (
+        _pos_x, pos_y, _width, height = (
             self.parent.content_pos_info_by_cord(self.row_idx, self.col_idx)
         )
 

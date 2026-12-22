@@ -1,9 +1,11 @@
+from __future__ import annotations
 import os
 import sys
 import subprocess
 import platform
 import json
 import tempfile
+import shlex
 
 from .log import Logger
 from .vendor_bin_utils import find_executable
@@ -69,6 +71,23 @@ def execute(args, silent=False, cwd=None, env=None, shell=None):
     return popen.returncode
 
 
+def _escape_cmd_ampersands(command: str) -> str:
+    """Escape '&' with '^&' for cmd.exe, outside double quotes only.
+
+    Inside double quotes cmd.exe treats '&' as text and keeps '^' as a
+    literal character, so escaping there breaks paths like "a & b".
+    cmd.exe toggles quoting on every '"', so do the same.
+    """
+    parts = command.split('"')
+    # Even indexes are outside quotes
+    for idx in range(0, len(parts), 2):
+        part = parts[idx].replace("^", "^^")
+        for char in "&|<>":
+            part = part.replace(char, f"^{char}")
+        parts[idx] = part
+    return '"'.join(parts)
+
+
 def run_subprocess(*args, **kwargs):
     """Convenience method for getting output errors for subprocess.
 
@@ -78,6 +97,13 @@ def run_subprocess(*args, **kwargs):
 
     On windows are 'creationflags' filled with flags that should cause ignore
     creation of new window.
+
+    With `shell=True` and a single string command on Linux and macOS, the
+    string is split into arguments with `shlex.split` (quotes already in the
+    string are honoured) and run without a shell. Special characters in paths
+    are safe, but shell syntax like `~`, globs, pipes or redirections is not
+    interpreted. A string that cannot be split (e.g. unbalanced quotes)
+    raises `ValueError` instead of being run.
 
     Args:
         *args: Variable length argument list passed to Popen.
@@ -91,6 +117,8 @@ def run_subprocess(*args, **kwargs):
     Raises:
         RuntimeError: Exception is raised if process finished with nonzero
             return code.
+        ValueError: Single string command with `shell=True` on Linux and
+            macOS that cannot be split into arguments.
 
     """
     # Modify creation flags on windows to hide console window if in UI mode
@@ -114,21 +142,17 @@ def run_subprocess(*args, **kwargs):
         and len(args) == 1
         and isinstance(args[0], str)
     ):
-        # Escape parentheses for bash
-        if os.getenv("SHELL") in ("/bin/bash", "/bin/sh"):
-            new_arg = (
-                args[0]
-                .replace("(", "\\(")
-                .replace(")", "\\)")
-            )
-            args = (new_arg,)
+        # Split the command and run it without a shell on POSIX, so special
+        # characters in paths are not interpreted
+        if platform.system().lower() != "windows":
+            args = (shlex.split(args[0]), )
+            kwargs["shell"] = False
         # Escape & on Windows in shell with `cmd.exe` using ^&
         elif (
             platform.system().lower() == "windows"
             and os.getenv("COMSPEC").endswith("cmd.exe")
         ):
-            new_arg = args[0].replace("&", "^&")
-            args = (new_arg, )
+            args = (_escape_cmd_ampersands(args[0]), )
 
     # Get environments from kwarg or use current process environments if were
     # not passed.
@@ -201,29 +225,9 @@ def clean_envs_for_ayon_process(env=None):
     return env
 
 
-def run_ayon_launcher_process(*args, add_sys_paths=False, **kwargs):
-    """Execute AYON process with passed arguments and wait.
-
-    Wrapper for 'run_process' which prepends AYON executable arguments
-    before passed arguments and define environments if are not passed.
-
-    Values from 'os.environ' are used for environments if are not passed.
-    They are cleaned using 'clean_envs_for_ayon_process' function.
-
-    Example:
-    ```
-    run_ayon_process("run", "<path to .py script>")
-    ```
-
-    Args:
-        *args (str): ayon-launcher cli arguments.
-        **kwargs (Any): Keyword arguments for subprocess.Popen.
-
-    Returns:
-        str: Full output of subprocess concatenated stdout and stderr.
-
-    """
-    args = get_ayon_launcher_args(*args)
+def _prepare_ayon_launcher_env(
+    add_sys_paths: bool, kwargs: dict
+) -> dict[str, str]:
     env = kwargs.pop("env", None)
     # Keep env untouched if are passed and not empty
     if not env:
@@ -239,8 +243,7 @@ def run_ayon_launcher_process(*args, add_sys_paths=False, **kwargs):
                 new_pythonpath.append(path)
                 lookup_set.add(path)
         env["PYTHONPATH"] = os.pathsep.join(new_pythonpath)
-
-    return run_subprocess(args, env=env, **kwargs)
+    return env
 
 
 def run_detached_process(args, **kwargs):
@@ -269,9 +272,14 @@ def run_detached_process(args, **kwargs):
 
     low_platform = platform.system().lower()
     if low_platform == "darwin":
-        new_args = ["open", "-na", args.pop(0), "--args"]
-        new_args.extend(args)
-        args = new_args
+        executable = args[0]
+        # If it's a macOS app bundle, use open -na
+        if executable.endswith(".app") or "/Contents/MacOS/" in executable:
+            new_args = ["open", "-na", args.pop(0), "--args"]
+            new_args.extend(args)
+            args = new_args
+        else:
+            kwargs["start_new_session"] = True
 
     elif low_platform == "windows":
         flags = (
@@ -312,6 +320,67 @@ def run_detached_process(args, **kwargs):
 
     process = subprocess.Popen(args, **kwargs)
     return process
+
+
+def run_ayon_launcher_process(
+    *args, add_sys_paths: bool = False, **kwargs
+) -> str:
+    """Execute AYON process with passed arguments and wait.
+
+    Wrapper for 'run_process' which prepends AYON executable arguments
+    before passed arguments and define environments if are not passed.
+
+    Values from 'os.environ' are used for environments if are not passed.
+    They are cleaned using 'clean_envs_for_ayon_process' function.
+
+    Example:
+    ```
+    run_ayon_launcher_process("run", "<path to .py script>")
+    ```
+
+    Args:
+        *args (str): ayon-launcher cli arguments.
+        add_sys_paths (bool): Add system paths to PYTHONPATH.
+        **kwargs (Any): Keyword arguments for subprocess.Popen.
+
+    Returns:
+        str: Full output of subprocess concatenated stdout and stderr.
+
+    """
+    args = get_ayon_launcher_args(*args)
+    env = _prepare_ayon_launcher_env(add_sys_paths, kwargs)
+    return run_subprocess(args, env=env, **kwargs)
+
+
+def run_detached_ayon_launcher_process(
+    *args, add_sys_paths: bool = False, **kwargs
+) -> subprocess.Popen:
+    """Execute AYON process with passed arguments and wait.
+
+    Wrapper for 'run_process' which prepends AYON executable arguments
+    before passed arguments and define environments if are not passed.
+
+    Values from 'os.environ' are used for environments if are not passed.
+    They are cleaned using 'clean_envs_for_ayon_process' function.
+
+    Example:
+    ```
+    run_detached_ayon_launcher_process("run", "<path to .py script>")
+    ```
+
+    Args:
+        *args (str): ayon-launcher cli arguments.
+        add_sys_paths (bool): Add system paths to PYTHONPATH.
+        **kwargs (Any): Keyword arguments for subprocess.Popen.
+
+    Returns:
+        subprocess.Popen: Pointer to launched process but it is possible that
+            launched process is already killed (on linux).
+
+    """
+    args = get_ayon_launcher_args(*args)
+    env = _prepare_ayon_launcher_env(add_sys_paths, kwargs)
+    return run_detached_process(args, env=env, **kwargs)
 
 
 def path_to_subprocess_arg(path):

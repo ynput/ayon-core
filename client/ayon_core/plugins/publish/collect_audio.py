@@ -21,25 +21,7 @@ class CollectAudio(pyblish.api.ContextPlugin):
     label = "Collect Folder Audio"
     order = pyblish.api.CollectorOrder + 0.1
     families = ["review"]
-    hosts = [
-        "nuke",
-        "maya",
-        "shell",
-        "hiero",
-        "premiere",
-        "harmony",
-        "traypublisher",
-        "fusion",
-        "tvpaint",
-        "resolve",
-        "webpublisher",
-        "aftereffects",
-        "flame",
-        "unreal",
-        "blender",
-        "houdini",
-        "max",
-    ]
+    settings_category = "core"
 
     audio_product_name = "audioMain"
 
@@ -50,7 +32,7 @@ class CollectAudio(pyblish.api.ContextPlugin):
             context, self.__class__
         ):
             # Skip instances that already have audio filled
-            if instance.data.get("audio"):
+            if "audio" in instance.data:
                 self.log.debug(
                     "Skipping Audio collection. It is already collected"
                 )
@@ -159,6 +141,7 @@ class CollectAudio(pyblish.api.ContextPlugin):
             for product_id, version_entity in (
                 last_versions_by_product_id.items()
             )
+            if version_entity is not None
         }
         version_ids = set(version_id_by_product_id.values())
         if not version_ids:

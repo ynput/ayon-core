@@ -5,6 +5,7 @@ Requires:
     context     -> anatomyData
     instance    -> folderPath
     instance    -> productName
+    instance    -> productBaseType
     instance    -> productType
 
 Optional:
@@ -24,17 +25,25 @@ Provides:
     instance    -> anatomyData
     instance    -> version
     instance    -> latestVersion
+
+Missing entities are taken from the CreateContext cache when the publish was
+    started from a CreateContext (e.g. Publisher).
 """
+from __future__ import annotations
 
 import copy
 import json
 import collections
+from typing import TYPE_CHECKING, Any
 
 import pyblish.api
 import ayon_api
 
 from ayon_core.pipeline.template_data import get_folder_template_data
 from ayon_core.pipeline.version_start import get_versioning_start
+
+if TYPE_CHECKING:
+    from ayon_core.pipeline.create import CreateContext
 
 
 class CollectAnatomyInstanceData(pyblish.api.ContextPlugin):
@@ -45,6 +54,8 @@ class CollectAnatomyInstanceData(pyblish.api.ContextPlugin):
 
     order = pyblish.api.CollectorOrder + 0.49
     label = "Collect Anatomy Instance data"
+
+    settings_category = "core"
 
     follow_workfile_version = False
 
@@ -97,30 +108,35 @@ class CollectAnatomyInstanceData(pyblish.api.ContextPlugin):
             ", ".join(["\"{}\"".format(path) for path in folder_paths])
         ))
 
-        folder_entities_by_path = {
-            folder_entity["path"]: folder_entity
-            for folder_entity in ayon_api.get_folders(
-                project_name, folder_paths=folder_paths
-            )
-        }
+        create_context = context.data.get("create_context")
+        if create_context is not None:
+            # Copy so publish plugins can't change CreateContext cache
+            folder_entities_by_path = {
+                folder_path: copy.deepcopy(folder_entity)
+                for folder_path, folder_entity in (
+                    create_context.get_folder_entities(folder_paths).items()
+                )
+                if folder_entity is not None
+            }
+        else:
+            folder_entities_by_path = {
+                folder_entity["path"]: folder_entity
+                for folder_entity in ayon_api.get_folders(
+                    project_name, folder_paths=folder_paths
+                )
+            }
 
-        not_found_folder_paths = []
+        not_found_instances_by_path = {}
         for folder_path, instances in instances_missing_folder.items():
             folder_entity = folder_entities_by_path.get(folder_path)
             if not folder_entity:
-                not_found_folder_paths.append(folder_path)
+                not_found_instances_by_path[folder_path] = instances
                 continue
 
             for _instance in instances:
                 _instance.data["folderEntity"] = folder_entity
 
-        if not_found_folder_paths:
-            joined_folder_paths = ", ".join(
-                ["\"{}\"".format(path) for path in not_found_folder_paths]
-            )
-            self.log.warning((
-                "Not found folder entities with paths \"{}\"."
-            ).format(joined_folder_paths))
+        self._log_not_found_entities("folder", not_found_instances_by_path)
 
     def fill_missing_task_entities(self, context, project_name):
         self.log.debug("Querying task entities for instances.")
@@ -183,7 +199,18 @@ class CollectAnatomyInstanceData(pyblish.api.ContextPlugin):
         all_task_names.discard(None)
 
         task_entities = []
-        if all_task_names:
+        create_context = context.data.get("create_context")
+        if create_context is not None:
+            task_entities = self._get_create_context_task_entities(
+                create_context,
+                {
+                    folder_path_by_id[folder_id]: set(by_task_name)
+                    for folder_id, by_task_name in (
+                        instances_missing_task.items()
+                    )
+                },
+            )
+        elif all_task_names:
             task_entities = ayon_api.get_tasks(
                 project_name,
                 folder_ids=all_folder_ids,
@@ -196,7 +223,7 @@ class CollectAnatomyInstanceData(pyblish.api.ContextPlugin):
             _by_folder_id = task_entity_by_ids.setdefault(folder_id, {})
             _by_folder_id[task_name] = task_entity
 
-        not_found_task_paths = []
+        not_found_instances_by_path = {}
         for folder_id, by_task in instances_missing_task.items():
             for task_name, instances in by_task.items():
                 task_entity = (
@@ -206,19 +233,90 @@ class CollectAnatomyInstanceData(pyblish.api.ContextPlugin):
                 )
                 if task_name and not task_entity:
                     folder_path = folder_path_by_id[folder_id]
-                    not_found_task_paths.append(
-                        "/".join([folder_path, task_name])
-                    )
+                    task_path = "/".join([folder_path, task_name])
+                    not_found_instances_by_path[task_path] = instances
 
                 for instance in instances:
                     instance.data["taskEntity"] = task_entity
 
-        if not_found_task_paths:
-            joined_paths = ", ".join(
-                ["\"{}\"".format(path) for path in not_found_task_paths]
-            )
+        self._log_not_found_entities("task", not_found_instances_by_path)
+
+    def _log_not_found_entities(
+        self,
+        entity_type: str,
+        instances_by_path: dict[str, list[pyblish.api.Instance]],
+    ) -> None:
+        """Log paths of entities that were not found.
+
+        Entities of instances with promised context may not exist yet,
+            e.g. editorial creates them during publishing, so those are
+            logged as debug instead of a warning.
+
+        Args:
+            entity_type (str): Entity type used in the message.
+            instances_by_path (dict[str, list[pyblish.api.Instance]]):
+                Instances by path of entity that was not found.
+
+        """
+        missing_paths = []
+        promised_paths = []
+        for path, instances in instances_by_path.items():
+            if all(
+                instance.data.get("transientData", {}).get(
+                    "has_promised_context", False
+                )
+                for instance in instances
+            ):
+                promised_paths.append(path)
+            else:
+                missing_paths.append(path)
+
+        if missing_paths:
+            joined_paths = ", ".join(f"\"{path}\"" for path in missing_paths)
             self.log.warning(
-                f"Not found task entities with paths {joined_paths}.")
+                f"{entity_type.capitalize()} entities not found for paths"
+                f" {joined_paths}."
+            )
+
+        if promised_paths:
+            joined_paths = ", ".join(f"\"{path}\"" for path in promised_paths)
+            self.log.debug(
+                f"{entity_type.capitalize()} entities not found for paths"
+                f" {joined_paths} (instances have promised context)."
+            )
+
+    def _get_create_context_task_entities(
+        self,
+        create_context: CreateContext,
+        task_names_by_folder_path: dict[str, set[str | None]],
+    ) -> list[dict[str, Any]]:
+        """Get copies of task entities from CreateContext cache.
+
+        Args:
+            create_context (CreateContext): CreateContext with cached
+                entities.
+            task_names_by_folder_path (dict[str, set[str | None]]): Task
+                names by folder path.
+
+        Returns:
+            list[dict[str, Any]]: Found task entities.
+
+        """
+        task_entities_by_folder_path = create_context.get_task_entities(
+            task_names_by_folder_path
+        )
+        output = []
+        for folder_path, task_names in task_names_by_folder_path.items():
+            task_entities_by_name = (
+                task_entities_by_folder_path.get(folder_path) or {}
+            )
+            for task_name in task_names:
+                task_entity = task_entities_by_name.get(task_name)
+                if task_entity is not None:
+                    # Copy so publish plugins can't change CreateContext
+                    #   cache
+                    output.append(copy.deepcopy(task_entity))
+        return output
 
     def fill_latest_versions(self, context, project_name):
         """Try to find latest version for each instance's product name.
@@ -298,12 +396,14 @@ class CollectAnatomyInstanceData(pyblish.api.ContextPlugin):
             anatomy_data = copy.deepcopy(context.data["anatomyData"])
             product_name = instance.data["productName"]
             product_type = instance.data["productType"]
+            product_base_type = instance.data.get("productBaseType")
+            if not product_base_type:
+                product_base_type = product_type
             anatomy_data.update({
-                "family": product_type,
-                "subset": product_name,
                 "product": {
                     "name": product_name,
                     "type": product_type,
+                    "basetype": product_base_type,
                 }
             })
 
@@ -345,8 +445,9 @@ class CollectAnatomyInstanceData(pyblish.api.ContextPlugin):
                     instance.context.data["hostName"],
                     task_name=task_name,
                     task_type=task_type,
-                    product_type=instance.data["productType"],
-                    product_name=instance.data["productName"]
+                    product_base_type=product_base_type,
+                    product_name=instance.data["productName"],
+                    project_settings=context.data["project_settings"],
                 )
             anatomy_data["version"] = version_number
 
@@ -393,7 +494,6 @@ class CollectAnatomyInstanceData(pyblish.api.ContextPlugin):
             aov = instance.data.get("aov")
             if aov:
                 anatomy_data["aov"] = aov
-
 
     def _fill_folder_data(self, instance, project_entity, anatomy_data):
         # QUESTION: should we make sure that all folder data are popped if

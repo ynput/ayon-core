@@ -1,100 +1,38 @@
-"""Wrapper around :mod:`jsonschema`
+"""DEPRECATED Container data validation.
 
-Schemas are implicitly loaded from the /schema directory of this project.
-
-Attributes:
-    _cache: Cache of previously loaded schemas
-
-Resources:
-    http://json-schema.org/
-    http://json-schema.org/latest/json-schema-core.html
-    http://spacetelescope.github.io/understanding-json-schema/index.html
+Container data are not validated against json schemas anymore. Functions
+are kept for backwards compatibility and do nothing.
 
 """
+import warnings
 
-import os
-import json
-import logging
+from ayon_core.lib import Logger
 
-import jsonschema
+log = Logger.get_logger(__name__)
 
-log_ = logging.getLogger(__name__)
 
-ValidationError = jsonschema.ValidationError
-SchemaError = jsonschema.SchemaError
-CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+class ValidationError(Exception):
+    """DEPRECATED Kept for backwards compatibility, is never raised."""
 
-_CACHED = False
+
+class SchemaError(Exception):
+    """DEPRECATED Kept for backwards compatibility, is never raised."""
 
 
 def validate(data, schema=None):
-    """Validate `data` with `schema`
+    """DEPRECATED Validation of container data is not supported anymore.
+
+    The function does nothing.
 
     Arguments:
         data (dict): JSON-compatible data
         schema (str): DEPRECATED Name of schema. Now included in the data.
 
-    Raises:
-        ValidationError on invalid schema
-
     """
-    if not _CACHED:
-        _precache()
-
-    root, schema = data["schema"].rsplit(":", 1)
-
-    if isinstance(schema, str):
-        schema = _cache[schema + ".json"]
-
-    resolver = jsonschema.RefResolver(
-        "",
-        None,
-        store=_cache,
-        cache_remote=True
+    # TODO remove after 2027/03/15 (deprecated since 2026/12/15)
+    msg = (
+        "Function 'ayon_core.pipeline.schema.validate' is deprecated"
+        " and does not validate anything."
     )
-
-    jsonschema.validate(data,
-                        schema,
-                        types={"array": (list, tuple)},
-                        resolver=resolver)
-
-
-_cache = {
-    # A mock schema for docstring tests
-    "_doctest.json": {
-        "$schema": "http://json-schema.org/schema#",
-
-        "title": "_doctest",
-        "description": "A test schema",
-
-        "type": "object",
-
-        "additionalProperties": False,
-
-        "required": ["key"],
-
-        "properties": {
-            "key": {
-                "description": "A test key",
-                "type": "string"
-            }
-        }
-    }
-}
-
-
-def _precache():
-    """Store available schemas in-memory for reduced disk access"""
-    global _CACHED
-
-    for schema in os.listdir(CURRENT_DIR):
-        if schema.startswith(("_", ".")):
-            continue
-        if not schema.endswith(".json"):
-            continue
-        if not os.path.isfile(os.path.join(CURRENT_DIR, schema)):
-            continue
-        with open(os.path.join(CURRENT_DIR, schema)) as f:
-            log_.debug("Installing schema '%s'.." % schema)
-            _cache[schema] = json.load(f)
-    _CACHED = True
+    log.warning(msg)
+    warnings.warn(msg, DeprecationWarning, stacklevel=2)

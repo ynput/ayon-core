@@ -1,3 +1,10 @@
+from __future__ import annotations
+
+import warnings
+from typing import Any
+
+from ayon_core.lib import Logger, TemplateUnsolved
+
 from .constants import (
     PRODUCT_NAME_ALLOWED_SYMBOLS,
     DEFAULT_PRODUCT_TEMPLATE,
@@ -18,15 +25,18 @@ from .exceptions import (
     CreatorsRemoveFailed,
     CreatorsOperationFailed,
     TaskNotSetError,
-    TemplateFillError,
 )
 from .structures import (
+    ParentFlags,
+    ProductTypeItem,
+    ButtonCallbackInfo,
     CreatedInstance,
     ConvertorItem,
     AttributeValues,
     CreatorAttributeValues,
     PublishAttributeValues,
     PublishAttributes,
+    InstanceContextInfo,
 )
 from .utils import (
     get_last_versions_for_instances,
@@ -44,9 +54,6 @@ from .creator_plugins import (
     AutoCreator,
     HiddenCreator,
 
-    discover_legacy_creator_plugins,
-    get_legacy_creator_by_name,
-
     discover_creator_plugins,
     register_creator_plugin,
     deregister_creator_plugin,
@@ -57,11 +64,6 @@ from .creator_plugins import (
 )
 
 from .context import CreateContext
-
-from .legacy_create import (
-    LegacyCreator,
-    legacy_create,
-)
 
 
 __all__ = (
@@ -83,14 +85,17 @@ __all__ = (
     "CreatorsRemoveFailed",
     "CreatorsOperationFailed",
     "TaskNotSetError",
-    "TemplateFillError",
 
+    "ParentFlags",
+    "ProductTypeItem",
+    "ButtonCallbackInfo",
     "CreatedInstance",
     "ConvertorItem",
     "AttributeValues",
     "CreatorAttributeValues",
     "PublishAttributeValues",
     "PublishAttributes",
+    "InstanceContextInfo",
 
     "get_last_versions_for_instances",
     "get_next_versions_for_instances",
@@ -105,9 +110,6 @@ __all__ = (
     "AutoCreator",
     "HiddenCreator",
 
-    "discover_legacy_creator_plugins",
-    "get_legacy_creator_by_name",
-
     "discover_creator_plugins",
     "register_creator_plugin",
     "deregister_creator_plugin",
@@ -117,7 +119,17 @@ __all__ = (
     "cache_and_get_instances",
 
     "CreateContext",
-
-    "LegacyCreator",
-    "legacy_create",
 )
+
+
+def __getattr__(name: str) -> Any:
+    if name == "TemplateFillError":
+        # TODO remove after 2027/03/16 (deprecated since 2026/12/16)
+        msg = (
+            "'ayon_core.pipeline.create.TemplateFillError' is deprecated."
+            " Please use 'ayon_core.lib.TemplateUnsolved' instead."
+        )
+        Logger.get_logger(__name__).warning(msg)
+        warnings.warn(msg, DeprecationWarning, stacklevel=2)
+        return TemplateUnsolved
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

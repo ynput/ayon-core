@@ -1,9 +1,12 @@
+import functools
 import os
-import logging
 import platform
 import subprocess
+import tempfile
 
-log = logging.getLogger("Vendor utils")
+from .log import Logger
+
+log = Logger.get_logger("Vendor utils")
 
 
 class ToolNotFoundError(Exception):
@@ -108,6 +111,10 @@ def find_executable(executable):
             ):
                 return filepath
 
+    # A path with directory never matches a file name in PATH
+    if exe_dir:
+        return None
+
     # Get paths where to look for executable
     path_str = os.environ.get("PATH", None)
     if path_str is None:
@@ -164,7 +171,7 @@ def find_tool_in_custom_paths(paths, tool, validation_func=None):
         # Handle cases when path is just an executable
         #   - it allows to use executable from PATH
         #   - basename must match 'tool' value (without extension)
-        extless_path, ext = os.path.splitext(path)
+        extless_path, _ext = os.path.splitext(path)
         if extless_path == tool:
             executable_path = find_executable(tool)
             if executable_path and (
@@ -183,7 +190,7 @@ def find_tool_in_custom_paths(paths, tool, validation_func=None):
 
         # If path is a file validate it
         if os.path.isfile(normalized):
-            basename, ext = os.path.splitext(os.path.basename(path))
+            basename, _ext = os.path.splitext(os.path.basename(path))
             # Check if the filename has actually the sane bane as 'tool'
             if basename == tool:
                 executable_path = find_executable(normalized)
@@ -214,24 +221,30 @@ def _check_args_returncode(args):
                 | getattr(subprocess, "CREATE_NO_WINDOW", 0)
             )
 
-        if hasattr(subprocess, "DEVNULL"):
+        with tempfile.TemporaryFile() as stderr_file:
             proc = subprocess.Popen(
                 args,
                 stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                stderr=stderr_file,
                 **kwargs
             )
             proc.wait()
-        else:
-            with open(os.devnull, "w") as devnull:
-                proc = subprocess.Popen(
-                    args, stdout=devnull, stderr=devnull, **kwargs
-                )
-                proc.wait()
+            stderr_file.seek(0)
+            stderr = stderr_file.read()
 
-    except Exception:
+    except Exception as exc:
+        log.warning(f"Failed to run {args}: {exc}")
         return False
-    return proc.returncode == 0
+
+    if proc.returncode == 0:
+        return True
+
+    output = stderr.decode(errors="replace")
+    output_tail = "\n".join(output.strip().splitlines()[-5:])
+    log.warning(
+        f"{args} failed with return code {proc.returncode}:\n{output_tail}"
+    )
+    return False
 
 
 def _oiio_executable_validation(args):
@@ -346,7 +359,8 @@ def get_oiio_tool_args(tool_name, *extra_args):
     if path:
         return [path] + extra_args
     raise ToolNotFoundError(
-        "OIIO '{}' tool not found.".format(tool_name)
+        "OIIO '{}' tool not found or failed to run."
+        " Check the log for details.".format(tool_name)
     )
 
 
@@ -463,12 +477,105 @@ def get_ffmpeg_tool_args(tool_name, *extra_args):
     if executable_path:
         return [executable_path] + extra_args
     raise ToolNotFoundError(
-        "FFmpeg '{}' tool not found.".format(tool_name)
+        "FFmpeg '{}' tool not found or failed to run."
+        " Check the log for details.".format(tool_name)
     )
 
 
-def is_oiio_supported():
+@functools.lru_cache
+def get_ffmpeg_supported_options(mode: str = "long") -> set[str]:
+    """Get all the options supported by the current FFmpeg version.
+
+    Args:
+        mode: Which version of the help message to parse
+            Can be "long", "full" or "" (for short)
+            Default is "long"
+
+    Returns:
+        set[str]: All the options supported by the current FFmpeg version.
+
+    """
+    result = subprocess.run(
+        get_ffmpeg_tool_args("ffmpeg", "-h", mode),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        check=False,
+    )
+
+    options: set[str] = set()
+    for line in result.stdout.splitlines():
+        option = line.lstrip()
+        if not option.startswith("-"):
+            continue
+        option = option.split(" ", maxsplit=1)[0]  # remove description
+        option = option.split("[", maxsplit=1)[0]  # remove stream_specifier
+        option = option.lstrip("-")
+        if not option:
+            continue
+
+        options.add(option)
+
+    return options
+
+
+def is_ffmpeg_option_supported(option: str) -> bool:
+    """True if the current version of ffmpeg supports the given option."""
+    return option in get_ffmpeg_supported_options()
+
+
+@functools.lru_cache
+def get_ffmpeg_available_encoders() -> set[str]:
+    """Names of video/audio encoders the current FFmpeg build provides.
+
+    Parses ``ffmpeg -encoders``. The encoder (e.g. 'libsvtav1',
+    'libaom-av1', 'av1_nvenc') is the concrete implementation of a codec
+    and is build dependent, unlike the codec name ('av1') reported by
+    ffprobe. Use this to pick an encoder that actually exists instead of
+    hardcoding one that may be missing from a studio's FFmpeg build.
+
+    Returns:
+        set[str]: Available encoder names.
+
+    """
+    result = subprocess.run(
+        get_ffmpeg_tool_args("ffmpeg", "-hide_banner", "-encoders"),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        check=False,
+    )
+
+    encoders: set[str] = set()
+    # Each encoder line looks like:
+    #   " V....D libsvtav1    SVT-AV1(Scalable Video ...) (codec av1)"
+    # The capability flags block comes first, then the encoder name.
+    for line in result.stdout.splitlines():
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        flags = parts[0]
+        # Flags are exactly 6 chars, first is the media type (V/A/S).
+        if len(flags) != 6 or flags[0] not in "VAS":
+            continue
+        encoders.add(parts[1])
+
+    return encoders
+
+
+def is_ffmpeg_encoder_available(encoder: str) -> bool:
+    """True if the current FFmpeg build provides the given encoder."""
+    return encoder in get_ffmpeg_available_encoders()
+
+
+@functools.lru_cache(maxsize=None)
+def is_oiio_supported() -> bool:
     """Checks if oiiotool is configured for this platform.
+
+    The result is cached per process because the validation launches
+    oiiotool in a subprocess, which can be slow, e.g. when the executable
+    lives on a network share. Use 'is_oiio_supported.cache_clear()' to force
+    a new check.
 
     Returns:
         bool: OIIO tool executable is available.

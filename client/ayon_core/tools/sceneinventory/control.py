@@ -1,12 +1,19 @@
+from typing import Optional
+
 import ayon_api
 
 from ayon_core.lib.events import QueuedEventSystem
-from ayon_core.host import HostBase
+from ayon_core.host import ILoadHost
 from ayon_core.pipeline import (
     registered_host,
     get_current_context,
 )
-from ayon_core.tools.common_models import HierarchyModel, ProjectsModel
+from ayon_core.tools.common_models import (
+    HierarchyModel,
+    ProjectsModel,
+    ProductTypeIconMapping,
+    WSEventsModel,
+)
 
 from .models import SiteSyncModel, ContainersModel
 
@@ -33,10 +40,25 @@ class SceneInventoryController:
         # Switch dialog requirements
         self._hierarchy_model = HierarchyModel(self)
         self._projects_model = ProjectsModel(self)
+        self._ws_events_model = WSEventsModel(self)
         self._event_system = self._create_event_system()
 
-    def get_host(self) -> HostBase:
+    def get_window_subtitle(self) -> Optional[str]:
+        if self._host is None:
+            return None
+        return self._host.name
+
+    def get_host(self) -> ILoadHost:
         return self._host
+
+    def process_server_events(self) -> None:
+        self._ws_events_model.process_events()
+
+    def check_server_available(self) -> bool:
+        return self._ws_events_model.check_server_available()
+
+    def get_server_connection_state(self) -> Optional[bool]:
+        return self._ws_events_model.get_connection_state()
 
     def emit_event(self, topic, data=None, source=None):
         if data is None:
@@ -46,7 +68,7 @@ class SceneInventoryController:
     def register_event_callback(self, topic, callback):
         self._event_system.add_callback(topic, callback)
 
-    def reset(self):
+    def reset(self, force=False):
         self._current_context = None
         self._current_project = None
         self._current_folder_id = None
@@ -54,7 +76,7 @@ class SceneInventoryController:
 
         self._containers_model.reset()
         self._sitesync_model.reset()
-        self._hierarchy_model.reset()
+        self._hierarchy_model.reset(force)
 
     def get_current_context(self):
         if self._current_context is None:
@@ -91,6 +113,13 @@ class SceneInventoryController:
             project_name = self.get_current_project_name()
         return self._projects_model.get_project_status_items(
             project_name, None
+        )
+
+    def get_product_type_icons_mapping(
+        self, project_name: Optional[str]
+    ) -> ProductTypeIconMapping:
+        return self._projects_model.get_product_type_icons_mapping(
+            project_name
         )
 
     # Containers methods
@@ -145,10 +174,14 @@ class SceneInventoryController:
     def get_folder_items(self, project_name, sender=None):
         return self._hierarchy_model.get_folder_items(project_name, sender)
 
-    def get_folder_label(self, folder_id):
+    def get_folder_type_items(self, project_name, sender=None):
+        return self._projects_model.get_folder_type_items(
+            project_name, sender
+        )
+
+    def get_folder_label(self, project_name, folder_id):
         if not folder_id:
             return None
-        project_name = self.get_current_project_name()
         folder_item = self._hierarchy_model.get_folder_item(
             project_name, folder_id)
         if folder_item is None:

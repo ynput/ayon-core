@@ -12,7 +12,9 @@ import json
 
 import pyblish.api
 
-from ayon_core.pipeline import KnownPublishError
+from ayon_core.pipeline.publish.input_versions import (
+    deserialize_input_versions
+)
 from ayon_core.pipeline.publish.lib import add_repre_files_for_cleanup
 
 
@@ -31,6 +33,9 @@ class CollectRenderedFiles(pyblish.api.ContextPlugin):
     # Keep "filesequence" for backwards compatibility of older jobs
     targets = ["filesequence", "farm"]
     label = "Collect rendered frames"
+    settings_category = "core"
+
+    remove_files = False
 
     _context = None
 
@@ -102,6 +107,9 @@ class CollectRenderedFiles(pyblish.api.ContextPlugin):
 
             self._fill_staging_dir(instance_data, anatomy)
             instance.data.update(instance_data)
+            instance.data["inputVersions"] = deserialize_input_versions(
+                instance_data.get("inputVersions")
+            )
 
             # stash render job id for later validation
             instance.data["publishJobMetadata"] = data
@@ -120,7 +128,7 @@ class CollectRenderedFiles(pyblish.api.ContextPlugin):
                 self._fill_staging_dir(repre_data, anatomy)
                 representations.append(repre_data)
 
-                if not staging_dir_persistent:
+                if self.remove_files and not staging_dir_persistent:
                     add_repre_files_for_cleanup(instance, repre_data)
 
             instance.data["representations"] = representations
@@ -143,7 +151,9 @@ class CollectRenderedFiles(pyblish.api.ContextPlugin):
 
         publish_data_paths = os.environ.get("AYON_PUBLISH_DATA")
         if not publish_data_paths:
-            raise KnownPublishError("Missing `AYON_PUBLISH_DATA`")
+            self.log.warning(
+                "Environment variable `AYON_PUBLISH_DATA` is not set.")
+            return
 
         # QUESTION
         #   Do we support (or want support) multiple files in the variable?
@@ -170,7 +180,7 @@ class CollectRenderedFiles(pyblish.api.ContextPlugin):
                     os.environ.update(session_data)
 
                 staging_dir_persistent = self._process_path(data, anatomy)
-                if not staging_dir_persistent:
+                if self.remove_files and not staging_dir_persistent:
                     context.data["cleanupFullPaths"].append(path)
                     context.data["cleanupEmptyDirs"].append(
                         os.path.dirname(path)

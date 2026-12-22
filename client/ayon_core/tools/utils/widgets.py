@@ -1,9 +1,19 @@
-import logging
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from functools import partial
 from typing import Optional, List, Set, Any
 
 from qtpy import QtWidgets, QtCore, QtGui
 import qargparse
 import qtawesome
+
+
+try:
+    import markdown
+except Exception:
+    markdown = None
 
 from ayon_core.style import (
     get_objected_colors,
@@ -11,10 +21,15 @@ from ayon_core.style import (
     get_default_tools_icon_color,
 )
 from ayon_core.lib.attribute_definitions import AbstractAttrDef
+from ayon_core.lib import MaterialSymbolsIcon, Logger
 
-from .lib import get_qta_icon_by_name_and_color, set_style_property
+from .lib import (
+    fit_combobox_popup_to_items,
+    get_qt_icon,
+    set_style_property,
+)
 
-log = logging.getLogger(__name__)
+log = Logger.get_logger(__name__)
 
 
 class FocusSpinBox(QtWidgets.QSpinBox):
@@ -54,7 +69,7 @@ class ComboBox(QtWidgets.QComboBox):
     """
 
     def __init__(self, *args, **kwargs):
-        super(ComboBox, self).__init__(*args, **kwargs)
+        super().__init__(*args, **kwargs)
         delegate = QtWidgets.QStyledItemDelegate()
         self.setItemDelegate(delegate)
         self.setFocusPolicy(QtCore.Qt.StrongFocus)
@@ -63,7 +78,7 @@ class ComboBox(QtWidgets.QComboBox):
 
     def wheelEvent(self, event):
         if self.hasFocus():
-            return super(ComboBox, self).wheelEvent(event)
+            return super().wheelEvent(event)
 
 
 class CustomTextComboBox(ComboBox):
@@ -71,12 +86,16 @@ class CustomTextComboBox(ComboBox):
 
     def __init__(self, *args, **kwargs):
         self._custom_text = None
-        super(CustomTextComboBox, self).__init__(*args, **kwargs)
+        super().__init__(*args, **kwargs)
 
     def set_custom_text(self, text=None):
         if self._custom_text != text:
             self._custom_text = text
             self.repaint()
+
+    def showPopup(self):
+        fit_combobox_popup_to_items(self)
+        super().showPopup()
 
     def paintEvent(self, event):
         painter = QtWidgets.QStylePainter(self)
@@ -88,21 +107,219 @@ class CustomTextComboBox(ComboBox):
         painter.drawControl(QtWidgets.QStyle.CE_ComboBoxLabel, option)
 
 
-class PlaceholderLineEdit(QtWidgets.QLineEdit):
-    """Set placeholder color of QLineEdit in Qt 5.12 and higher."""
-    def __init__(self, *args, **kwargs):
-        super(PlaceholderLineEdit, self).__init__(*args, **kwargs)
-        # Change placeholder palette color
-        if hasattr(QtGui.QPalette, "PlaceholderText"):
-            filter_palette = self.palette()
+class _Cache:
+    _placeholder_color = None
+
+    @classmethod
+    def get_placeholder_color(cls):
+        if cls._placeholder_color is None:
             color_obj = get_objected_colors("font")
             color = color_obj.get_qcolor()
             color.setAlpha(67)
+            cls._placeholder_color = color
+        return cls._placeholder_color
+
+
+class PlaceholderLineEdit(QtWidgets.QLineEdit):
+    """Set placeholder color of QLineEdit in Qt 5.12 and higher."""
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.setMaxLength(2147483647)
+        # Change placeholder palette color
+        if hasattr(QtGui.QPalette, "PlaceholderText"):
+            filter_palette = self.palette()
             filter_palette.setColor(
                 QtGui.QPalette.PlaceholderText,
-                color
+                _Cache.get_placeholder_color()
             )
             self.setPalette(filter_palette)
+
+
+class PlaceholderPlainTextEdit(QtWidgets.QPlainTextEdit):
+    """Set placeholder color of QPlainTextEdit in Qt 5.12 and higher."""
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Change placeholder palette color
+        if hasattr(QtGui.QPalette, "PlaceholderText"):
+            viewport = self.viewport()
+            filter_palette = viewport.palette()
+            filter_palette.setColor(
+                QtGui.QPalette.PlaceholderText,
+                _Cache.get_placeholder_color()
+            )
+            viewport.setPalette(filter_palette)
+
+
+class CodePlainTextEdit(PlaceholderPlainTextEdit):
+    """Plain text edit for code.
+
+    Uses a monospace font, indents with spaces on Tab, unindents on
+    Shift+Tab and can highlight syntax using pygments.
+
+    Args:
+        parent (Optional[QtWidgets.QWidget]): Parent widget.
+        syntax (Optional[str]): Name or alias of a pygments lexer used
+            for syntax highlighting, e.g. 'python'.
+
+    """
+    indent = 4
+
+    def __init__(self, parent=None, syntax: Optional[str] = None):
+        super().__init__(parent)
+        self.setObjectName("CodePlainTextEdit")
+        self._highlighter = None
+        if syntax:
+            self.set_syntax(syntax)
+
+    def set_syntax(self, syntax: Optional[str]) -> bool:
+        """Set syntax used for highlighting.
+
+        Args:
+            syntax (Optional[str]): Name or alias of a pygments lexer.
+                Pass None to disable highlighting.
+
+        Returns:
+            bool: Whether highlighting is applied.
+
+        """
+        if self._highlighter is not None:
+            self._highlighter.setDocument(None)
+            self._highlighter.deleteLater()
+            self._highlighter = None
+            self.setStyleSheet("")
+
+        if not syntax:
+            return False
+
+        try:
+            from .syntax_highlight import create_syntax_highlighter
+        except ImportError:
+            log.debug(
+                "Syntax highlighting is not available.", exc_info=True
+            )
+            return False
+
+        try:
+            highlighter = create_syntax_highlighter(self.document(), syntax)
+        except ValueError:
+            log.warning(
+                "Failed to apply syntax highlighter.", exc_info=True
+            )
+            return False
+
+        if highlighter is None:
+            log.debug(f"Syntax '{syntax}' is not supported.")
+            return False
+
+        # Apply background color from the style
+        if background_color := highlighter.style.background_color:
+            self.setStyleSheet((
+                "QPlainTextEdit {"
+                f"background-color: {background_color};"
+                "}"
+            ))
+        self._highlighter = highlighter
+        return True
+
+    def keyPressEvent(self, event):
+        if event.key() == QtCore.Qt.Key_Backtab:
+            self._tab_shift_left()
+            event.accept()
+            return
+
+        if event.key() == QtCore.Qt.Key_Tab:
+            if event.modifiers() == QtCore.Qt.NoModifier:
+                self._tab_shift_right()
+            event.accept()
+            return
+
+        super().keyPressEvent(event)
+
+    def _tab_shift_right(self):
+        cursor = self.textCursor()
+        selected_text = cursor.selectedText()
+        if not selected_text:
+            cursor.insertText(" " * self.indent)
+            return
+
+        sel_start = cursor.selectionStart()
+        sel_end = cursor.selectionEnd()
+        cursor.setPosition(sel_end)
+        end_line = cursor.blockNumber()
+        cursor.setPosition(sel_start)
+        while True:
+            cursor.movePosition(QtGui.QTextCursor.StartOfLine)
+            text = cursor.block().text()
+            spaces = len(text) - len(text.lstrip(" "))
+            new_spaces = spaces % self.indent
+            if not new_spaces:
+                new_spaces = self.indent
+
+            cursor.insertText(" " * new_spaces)
+            if cursor.blockNumber() == end_line:
+                break
+
+            cursor.movePosition(QtGui.QTextCursor.NextBlock)
+
+    def _tab_shift_left(self):
+        tmp_cursor = self.textCursor()
+        sel_start = tmp_cursor.selectionStart()
+        sel_end = tmp_cursor.selectionEnd()
+
+        cursor = QtGui.QTextCursor(self.document())
+        cursor.setPosition(sel_end)
+        end_line = cursor.blockNumber()
+        cursor.setPosition(sel_start)
+        while True:
+            cursor.movePosition(QtGui.QTextCursor.StartOfLine)
+            text = cursor.block().text()
+            spaces = len(text) - len(text.lstrip(" "))
+            if spaces:
+                spaces_to_remove = (spaces % self.indent) or self.indent
+                if spaces_to_remove > spaces:
+                    spaces_to_remove = spaces
+
+                cursor.setPosition(
+                    cursor.position() + spaces_to_remove,
+                    QtGui.QTextCursor.KeepAnchor
+                )
+                cursor.removeSelectedText()
+
+            if cursor.blockNumber() == end_line:
+                break
+
+            cursor.movePosition(QtGui.QTextCursor.NextBlock)
+
+
+class MarkdownLabel(QtWidgets.QLabel):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        # Enable word wrap by default
+        self.setWordWrap(True)
+
+        text_format_available = hasattr(QtCore.Qt, "MarkdownText")
+        if text_format_available:
+            self.setTextFormat(QtCore.Qt.MarkdownText)
+
+        self._text_format_available = text_format_available
+
+        self.setText(self.text())
+
+    def setText(self, text):
+        if not self._text_format_available:
+            text = self._md_to_html(text)
+        super().setText(text)
+
+    @staticmethod
+    def _md_to_html(text):
+        if markdown is None:
+            # This does add style definition to the markdown which does not
+            #   feel natural in the UI (but still better than raw MD).
+            doc = QtGui.QTextDocument()
+            doc.setMarkdown(text)
+            return doc.toHtml()
+        return markdown.markdown(text)
 
 
 class ElideLabel(QtWidgets.QLabel):
@@ -356,7 +573,7 @@ class ExpandingTextEdit(QtWidgets.QTextEdit):
     """QTextEdit which does not have sroll area but expands height."""
 
     def __init__(self, parent=None):
-        super(ExpandingTextEdit, self).__init__(parent)
+        super().__init__(parent)
 
         size_policy = self.sizePolicy()
         size_policy.setHeightForWidth(True)
@@ -379,16 +596,22 @@ class ExpandingTextEdit(QtWidgets.QTextEdit):
         margins = self.contentsMargins()
 
         document_width = 0
-        if width >= margins.left() + margins.right():
-            document_width = width - margins.left() - margins.right()
+        margins_size = margins.left() + margins.right()
+        if width >= margins_size:
+            document_width = width - margins_size
 
         document = self.document().clone()
         document.setTextWidth(document_width)
 
-        return margins.top() + document.size().height() + margins.bottom()
+        return math.ceil(
+            margins.top()
+            + document.size().height()
+            + margins.bottom()
+            + 2
+        )
 
     def sizeHint(self):
-        width = super(ExpandingTextEdit, self).sizeHint().width()
+        width = super().sizeHint().width()
         return QtCore.QSize(width, self.heightForWidth(width))
 
 
@@ -398,7 +621,7 @@ class BaseClickableFrame(QtWidgets.QFrame):
     Callback is defined by overriding `_mouse_release_callback`.
     """
     def __init__(self, parent):
-        super(BaseClickableFrame, self).__init__(parent)
+        super().__init__(parent)
 
         self._mouse_pressed = False
 
@@ -406,17 +629,23 @@ class BaseClickableFrame(QtWidgets.QFrame):
         pass
 
     def mousePressEvent(self, event):
+        super().mousePressEvent(event)
+        if event.isAccepted():
+            return
         if event.button() == QtCore.Qt.LeftButton:
             self._mouse_pressed = True
-        super(BaseClickableFrame, self).mousePressEvent(event)
+            event.accept()
 
     def mouseReleaseEvent(self, event):
-        if self._mouse_pressed:
-            self._mouse_pressed = False
-            if self.rect().contains(event.pos()):
-                self._mouse_release_callback()
+        pressed, self._mouse_pressed = self._mouse_pressed, False
+        super().mouseReleaseEvent(event)
+        if event.isAccepted():
+            return
 
-        super(BaseClickableFrame, self).mouseReleaseEvent(event)
+        accepted = pressed and self.rect().contains(event.pos())
+        if accepted:
+            event.accept()
+            self._mouse_release_callback()
 
 
 class ClickableFrame(BaseClickableFrame):
@@ -431,15 +660,15 @@ class ClickableLabel(QtWidgets.QLabel):
     """Label that catch left mouse click and can trigger 'clicked' signal."""
     clicked = QtCore.Signal()
 
-    def __init__(self, parent):
-        super(ClickableLabel, self).__init__(parent)
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
 
         self._mouse_pressed = False
 
     def mousePressEvent(self, event):
         if event.button() == QtCore.Qt.LeftButton:
             self._mouse_pressed = True
-        super(ClickableLabel, self).mousePressEvent(event)
+        super().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event):
         if self._mouse_pressed:
@@ -447,7 +676,7 @@ class ClickableLabel(QtWidgets.QLabel):
             if self.rect().contains(event.pos()):
                 self.clicked.emit()
 
-        super(ClickableLabel, self).mouseReleaseEvent(event)
+        super().mouseReleaseEvent(event)
 
 
 class ExpandBtnLabel(QtWidgets.QLabel):
@@ -516,6 +745,7 @@ class ExpandBtn(ClickableFrame):
         pixmap_label = self._create_pix_widget(self)
 
         layout = QtWidgets.QHBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(pixmap_label)
 
@@ -560,8 +790,6 @@ class ClassicExpandBtnLabel(ExpandBtnLabel):
             QtGui.QPainter.Antialiasing
             | QtGui.QPainter.SmoothPixmapTransform
         )
-        if hasattr(QtGui.QPainter, "HighQualityAntialiasing"):
-            render_hints |= QtGui.QPainter.HighQualityAntialiasing
         painter.setRenderHints(render_hints)
         painter.drawPixmap(QtCore.QPoint(pos_x, pos_y), pixmap)
         painter.end()
@@ -676,7 +904,7 @@ class PixmapLabel(QtWidgets.QLabel):
 
     def resizeEvent(self, event):
         self._set_resized_pix()
-        super(PixmapLabel, self).resizeEvent(event)
+        super().resizeEvent(event)
 
 
 class PixmapButtonPainter(QtWidgets.QWidget):
@@ -724,8 +952,6 @@ class PixmapButtonPainter(QtWidgets.QWidget):
             QtGui.QPainter.Antialiasing
             | QtGui.QPainter.SmoothPixmapTransform
         )
-        if hasattr(QtGui.QPainter, "HighQualityAntialiasing"):
-            render_hints |= QtGui.QPainter.HighQualityAntialiasing
 
         painter.setRenderHints(render_hints)
         if self._cached_pixmap is None:
@@ -744,6 +970,7 @@ class PixmapButton(ClickableFrame):
 
         button_painter = PixmapButtonPainter(pixmap, self)
         layout = QtWidgets.QHBoxLayout(self)
+        layout.setSpacing(6)
         layout.setContentsMargins(2, 2, 2, 2)
 
         self._button_painter = button_painter
@@ -795,41 +1022,66 @@ class OptionalMenu(QtWidgets.QMenu):
     def mouseReleaseEvent(self, event):
         """Emit option clicked signal if mouse released on it"""
         active = self.actionAt(event.pos())
-        if active and active.use_option:
-            option = active.widget.option
-            if option.is_hovered(event.globalPos()):
+        if isinstance(active, OptionalAction) and active.use_option:
+            option = active.get_option_at(event.globalPos())
+            if option is not None:
                 option.clicked.emit()
-        super(OptionalMenu, self).mouseReleaseEvent(event)
+        super().mouseReleaseEvent(event)
 
     def mouseMoveEvent(self, event):
         """Add highlight to active action"""
         active = self.actionAt(event.pos())
         for action in self.actions():
-            action.set_highlight(action is active, event.globalPos())
-        super(OptionalMenu, self).mouseMoveEvent(event)
+            if isinstance(action, OptionalAction):
+                action.set_highlight(action is active, event.globalPos())
+        super().mouseMoveEvent(event)
 
     def leaveEvent(self, event):
         """Remove highlight from all actions"""
         for action in self.actions():
-            action.set_highlight(False)
-        super(OptionalMenu, self).leaveEvent(event)
+            if isinstance(action, OptionalAction):
+                action.set_highlight(False)
+        super().leaveEvent(event)
+
+
+@dataclass
+class OptionBoxItem:
+    """Definition of option box shown next to `OptionalAction`.
+
+    Args:
+        identifier (Optional[str]): Identifier stored to
+            'OptionalAction.option_identifier' when the box is clicked.
+        icon (Optional[QtGui.QIcon]): Icon of the box. Default option box
+            icon is used if not set.
+        tooltip (Optional[str]): Tooltip of the box. Option tip of
+            the action is used if not set.
+
+    """
+    identifier: Optional[str] = None
+    icon: Optional[QtGui.QIcon] = None
+    tooltip: Optional[str] = None
 
 
 class OptionalAction(QtWidgets.QWidgetAction):
-    """Menu action with option box
+    """Menu action with option boxes
 
     A menu action like Maya's menu item with option box, implemented by
-    subclassing `QtWidgets.QWidgetAction`.
+    subclassing `QtWidgets.QWidgetAction`. Multiple option boxes can be
+    defined using 'option_boxes', one default option box is shown
+    if 'use_option' is 'True' and 'option_boxes' are not passed.
 
     """
 
-    def __init__(self, label, icon, use_option, parent):
-        super(OptionalAction, self).__init__(parent)
+    def __init__(self, label, icon, use_option, parent, option_boxes=None):
+        super().__init__(parent)
+        if option_boxes is None:
+            option_boxes = [OptionBoxItem()] if use_option else []
         self.label = label
         self.icon = icon
-        self.use_option = use_option
+        self.option_boxes: List[OptionBoxItem] = list(option_boxes)
+        self.use_option = bool(self.option_boxes)
         self.option_tip = ""
-        self.optioned = False
+        self.option_identifier = None
         self.widget = None
 
     def createWidget(self, parent):
@@ -839,11 +1091,12 @@ class OptionalAction(QtWidgets.QWidgetAction):
         if self.icon:
             widget.setIcon(self.icon)
 
-        if self.use_option:
-            widget.option.clicked.connect(self.on_option)
-            widget.option.setToolTip(self.option_tip)
-        else:
-            widget.option.setVisible(False)
+        for box_item in self.option_boxes:
+            option = widget.add_option(box_item.icon)
+            option.setToolTip(box_item.tooltip or self.option_tip)
+            option.clicked.connect(
+                partial(self.on_option, box_item.identifier)
+            )
 
         return widget
 
@@ -871,21 +1124,36 @@ class OptionalAction(QtWidgets.QWidgetAction):
 
         self.option_tip = sep.join(option_items)
 
-    def on_option(self):
-        self.optioned = True
+    def on_option(self, identifier=None):
+        self.option_identifier = identifier
+
+    def get_option_at(self, global_pos):
+        """Option box under global position.
+
+        Returns:
+            Optional[OptionBox]: Option box widget or 'None'.
+
+        """
+        if self.widget is None:
+            return None
+        return self.widget.get_option_at(global_pos)
 
     def set_highlight(self, state, global_pos=None):
-        option_state = False
-        if self.use_option:
-            option_state = self.widget.option.is_hovered(global_pos)
-        self.widget.set_hover_properties(state, option_state)
+        if self.widget is None:
+            return
+        self.widget.set_hover_properties(
+            state, self.get_option_at(global_pos)
+        )
 
 
 class OptionalActionWidget(QtWidgets.QWidget):
     """Main widget class for `OptionalAction`"""
 
     def __init__(self, label, parent=None):
-        super(OptionalActionWidget, self).__init__(parent)
+        super().__init__(parent)
+        self.setObjectName("OptionalAction")
+        # Allow stylesheet to paint hover background of the whole row
+        self.setAttribute(QtCore.Qt.WA_StyledBackground, True)
 
         body_widget = QtWidgets.QWidget(self)
         body_widget.setObjectName("OptionalActionBody")
@@ -895,11 +1163,16 @@ class OptionalActionWidget(QtWidgets.QWidget):
         # (NOTE) For removing ugly QLable shadow FX when highlighted in Nuke.
         #   See https://stackoverflow.com/q/52838690/4145300
         label.setStyle(QtWidgets.QStyleFactory.create("Plastique"))
-        option = OptionBox(body_widget)
-        option.setObjectName("OptionalActionOption")
+
+        label.setTextInteractionFlags(
+            QtCore.Qt.TextInteractionFlag.NoTextInteraction,
+        )
+        label.setAttribute(
+            QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents,
+            True
+        )
 
         icon.setFixedSize(24, 16)
-        option.setFixedSize(30, 30)
 
         body_layout = QtWidgets.QHBoxLayout(body_widget)
         body_layout.setContentsMargins(4, 0, 4, 0)
@@ -908,38 +1181,59 @@ class OptionalActionWidget(QtWidgets.QWidget):
         body_layout.addWidget(label)
 
         layout = QtWidgets.QHBoxLayout(self)
-        layout.setContentsMargins(2, 1, 2, 1)
-        layout.setSpacing(0)
-        layout.addWidget(body_widget)
-        layout.addWidget(option)
+        layout.setContentsMargins(2, 1, 6, 1)
+        layout.setSpacing(2)
+        layout.addWidget(body_widget, 1)
 
         body_widget.setMouseTracking(True)
         label.setMouseTracking(True)
-        option.setMouseTracking(True)
         self.setMouseTracking(True)
         self.setFixedHeight(32)
 
         self.icon = icon
         self.label = label
-        self.option = option
+        self.options: List[OptionBox] = []
         self.body = body_widget
+        self._layout = layout
 
-    def set_hover_properties(self, hovered, option_hovered):
-        body_state = ""
-        option_state = ""
+    def add_option(self, icon=None):
+        """Add option box to the right side of the action.
+
+        Args:
+            icon (Optional[QtGui.QIcon]): Icon of the option box.
+
+        Returns:
+            OptionBox: Created option box.
+
+        """
+        option = OptionBox(self, icon)
+        option.setObjectName("OptionalActionOption")
+        option.setFixedSize(24, 24)
+        option.setMouseTracking(True)
+        self._layout.addWidget(option)
+        self.options.append(option)
+        return option
+
+    def get_option_at(self, global_pos):
+        for option in self.options:
+            if option.is_hovered(global_pos):
+                return option
+        return None
+
+    def set_hover_properties(self, hovered, hovered_option=None):
+        row_state = ""
         if hovered:
-            body_state = "hover"
+            row_state = "hover"
 
-        if option_hovered:
-            option_state = "hover"
+        if self.property("state") != row_state:
+            self.setProperty("state", row_state)
+            self.style().polish(self)
 
-        if self.body.property("state") != body_state:
-            self.body.setProperty("state", body_state)
-            self.body.style().polish(self.body)
-
-        if self.option.property("state") != option_state:
-            self.option.setProperty("state", option_state)
-            self.option.style().polish(self.option)
+        for option in self.options:
+            option_state = "hover" if option is hovered_option else ""
+            if option.property("state") != option_state:
+                option.setProperty("state", option_state)
+                option.style().polish(option)
 
     def setIcon(self, icon):
         pixmap = icon.pixmap(16, 16)
@@ -951,19 +1245,22 @@ class OptionBox(QtWidgets.QLabel):
 
     clicked = QtCore.Signal()
 
-    def __init__(self, parent):
+    def __init__(self, parent, icon=None):
         super(OptionBox, self).__init__(parent)
 
         self.setAlignment(QtCore.Qt.AlignCenter)
 
-        icon = qtawesome.icon("fa.sticky-note-o", color="#c6c6c6")
-        pixmap = icon.pixmap(18, 18)
+        if icon is None:
+            icon = qtawesome.icon("fa.sticky-note-o", color="#c6c6c6")
+        pixmap = icon.pixmap(16, 16)
         self.setPixmap(pixmap)
 
     def is_hovered(self, global_pos):
         if global_pos is None:
             return False
         pos = self.mapFromGlobal(global_pos)
+        if isinstance(pos, QtCore.QPointF):
+            pos = pos.toPoint()
         return self.rect().contains(pos)
 
 
@@ -983,10 +1280,14 @@ class OptionDialog(QtWidgets.QDialog):
         cancel_btn = QtWidgets.QPushButton("Cancel", decision_widget)
 
         decision_layout = QtWidgets.QHBoxLayout(decision_widget)
+        decision_layout.setContentsMargins(9, 9, 9, 9)
+        decision_layout.setSpacing(6)
         decision_layout.addWidget(accept_btn)
         decision_layout.addWidget(cancel_btn)
 
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(11, 11, 11, 11)
+        layout.setSpacing(6)
         layout.addWidget(parser)
         layout.addWidget(decision_widget)
 
@@ -1091,14 +1392,20 @@ class PressHoverButton(QtWidgets.QPushButton):
 
 
 def get_refresh_icon():
-    return get_qta_icon_by_name_and_color(
-        "fa.refresh", get_default_tools_icon_color()
+    return get_qt_icon(
+        MaterialSymbolsIcon(
+            name="sync",
+            color=get_default_tools_icon_color(),
+        )
     )
 
 
 def get_go_to_current_icon():
-    return get_qta_icon_by_name_and_color(
-        "fa.arrow-down", get_default_tools_icon_color()
+    return get_qt_icon(
+        MaterialSymbolsIcon(
+            name="my_location",
+            color=get_default_tools_icon_color(),
+        )
     )
 
 
@@ -1125,7 +1432,7 @@ class SquareButton(QtWidgets.QPushButton):
     """
 
     def __init__(self, *args, **kwargs):
-        super(SquareButton, self).__init__(*args, **kwargs)
+        super().__init__(*args, **kwargs)
 
         sp = self.sizePolicy()
         sp.setVerticalPolicy(QtWidgets.QSizePolicy.Minimum)
@@ -1134,17 +1441,17 @@ class SquareButton(QtWidgets.QPushButton):
         self._ideal_width = None
 
     def showEvent(self, event):
-        super(SquareButton, self).showEvent(event)
+        super().showEvent(event)
         self._ideal_width = self.height()
         self.updateGeometry()
 
     def resizeEvent(self, event):
-        super(SquareButton, self).resizeEvent(event)
+        super().resizeEvent(event)
         self._ideal_width = self.height()
         self.updateGeometry()
 
     def sizeHint(self):
-        sh = super(SquareButton, self).sizeHint()
+        sh = super().sizeHint()
         ideal_width = self._ideal_width
         if ideal_width is None:
             ideal_width = sh.height()
@@ -1155,10 +1462,12 @@ class SquareButton(QtWidgets.QPushButton):
 class RefreshButton(VerticalExpandButton):
     def __init__(self, parent=None):
         super(RefreshButton, self).__init__(parent)
+        self.setToolTip("Refresh")
         self.setIcon(get_refresh_icon())
 
 
 class GoToCurrentButton(VerticalExpandButton):
     def __init__(self, parent=None):
         super(GoToCurrentButton, self).__init__(parent)
+        self.setToolTip("Select the current context")
         self.setIcon(get_go_to_current_icon())

@@ -1,13 +1,19 @@
+from __future__ import annotations
+
 import os
 import json
-import logging
 import collections
 import copy
 import time
+import warnings
+from typing import Any
+from urllib.parse import urlencode
 
 import ayon_api
 
-log = logging.getLogger(__name__)
+from ayon_core.lib import Logger
+
+log = Logger.get_logger(__name__)
 
 
 class CacheItem:
@@ -35,35 +41,54 @@ class CacheItem:
         return time.time() > self._outdate_time
 
 
+def _get_addons_settings_items(
+    studio_bundle_name: str,
+    project_bundle_name: str,
+    variant: str,
+    project_name: str | None = None,
+) -> list[dict[str, Any]]:
+    """Request settings of all addons.
+
+    Each item contains addon name, version and settings.
+
+    Returns:
+        list[dict[str, Any]]: Addon items of the response.
+
+    """
+    query_values = {
+        key: value
+        for key, value in (
+            ("bundle_name", studio_bundle_name),
+            ("variant", variant),
+            ("project_name", project_name),
+        )
+        if value
+    }
+    if project_bundle_name != studio_bundle_name:
+        query_values["project_bundle_name"] = project_bundle_name
+
+    site_id = ayon_api.get_site_id()
+    if site_id:
+        query_values["site_id"] = site_id
+
+    response = ayon_api.get(f"settings?{urlencode(query_values)}")
+    response.raise_for_status()
+    return response.data["addons"]
+
+
 class _AyonSettingsCache:
-    use_bundles = None
     variant = None
+    # Addon versions from the last studio settings response
     addon_versions = CacheItem.create_outdated()
-    studio_settings = CacheItem.create_outdated()
     cache_by_project_name = collections.defaultdict(
         CacheItem.create_outdated)
 
     @classmethod
-    def _use_bundles(cls):
-        if _AyonSettingsCache.use_bundles is None:
-            major, minor, _, _, _ = ayon_api.get_server_version_tuple()
-            use_bundles = True
-            if (major, minor) < (0, 3):
-                use_bundles = False
-            _AyonSettingsCache.use_bundles = use_bundles
-        return _AyonSettingsCache.use_bundles
-
-    @classmethod
     def _get_variant(cls):
         if _AyonSettingsCache.variant is None:
-            from ayon_core.lib import is_staging_enabled, is_dev_mode_enabled
+            from ayon_core.lib import get_settings_variant
 
-            variant = "production"
-            if is_dev_mode_enabled():
-                variant = cls._get_bundle_name()
-            elif is_staging_enabled():
-                variant = "staging"
-
+            variant = get_settings_variant()
             # Cache variant
             _AyonSettingsCache.variant = variant
 
@@ -72,54 +97,49 @@ class _AyonSettingsCache:
         return _AyonSettingsCache.variant
 
     @classmethod
-    def _get_bundle_name(cls):
+    def _get_studio_bundle_name(cls):
+        bundle_name = os.environ.get("AYON_STUDIO_BUNDLE_NAME")
+        if bundle_name:
+            return bundle_name
         return os.environ["AYON_BUNDLE_NAME"]
+
+    @classmethod
+    def _get_project_bundle_name(cls):
+        return os.environ["AYON_BUNDLE_NAME"]
+
+    @classmethod
+    def _update_cache(cls, project_name: str | None) -> None:
+        addon_items = _get_addons_settings_items(
+            studio_bundle_name=cls._get_studio_bundle_name(),
+            project_bundle_name=cls._get_project_bundle_name(),
+            project_name=project_name,
+            variant=cls._get_variant(),
+        )
+        cls.cache_by_project_name[project_name].update_value({
+            addon["name"]: addon["settings"]
+            for addon in addon_items
+        })
+        if project_name is None:
+            # Studio settings list the addons of the bundle with project
+            #   bundle overrides, same as a 'summary' settings request.
+            # Updated after settings, so it does not outlive them.
+            cls.addon_versions.update_value({
+                addon["name"]: addon["version"]
+                for addon in addon_items
+            })
 
     @classmethod
     def get_value_by_project(cls, project_name):
         cache_item = _AyonSettingsCache.cache_by_project_name[project_name]
         if cache_item.is_outdated:
-            if cls._use_bundles():
-                value = ayon_api.get_addons_settings(
-                    bundle_name=cls._get_bundle_name(),
-                    project_name=project_name,
-                    variant=cls._get_variant()
-                )
-            else:
-                value = ayon_api.get_addons_settings(project_name)
-            cache_item.update_value(value)
+            cls._update_cache(project_name)
         return cache_item.get_value()
 
     @classmethod
-    def _get_addon_versions_from_bundle(cls):
-        expected_bundle = cls._get_bundle_name()
-        bundles = ayon_api.get_bundles()["bundles"]
-        bundle = next(
-            (
-                bundle
-                for bundle in bundles
-                if bundle["name"] == expected_bundle
-            ),
-            None
-        )
-        if bundle is not None:
-            return bundle["addons"]
-        return {}
-
-    @classmethod
-    def get_addon_versions(cls):
+    def get_addon_versions(cls) -> dict[str, str]:
         cache_item = _AyonSettingsCache.addon_versions
         if cache_item.is_outdated:
-            if cls._use_bundles():
-                addons = cls._get_addon_versions_from_bundle()
-            else:
-                settings_data = ayon_api.get_addons_settings(
-                    only_values=False,
-                    variant=cls._get_variant()
-                )
-                addons = settings_data["versions"]
-            cache_item.update_value(addons)
-
+            cls._update_cache(None)
         return cache_item.get_value()
 
 
@@ -144,6 +164,21 @@ def get_studio_settings(*args, **kwargs):
 
 def get_project_settings(project_name, *args, **kwargs):
     return _AyonSettingsCache.get_value_by_project(project_name)
+
+
+def get_studio_addon_versions() -> dict[str, str]:
+    """Versions of addons used by the process.
+
+    Addons of the studio bundle with overrides of the project bundle.
+    Versions come from the studio settings response, which is cached
+    together with studio settings.
+
+    Returns:
+        dict[str, str]: Addon versions by addon name, ordered as returned
+            by the server.
+
+    """
+    return _AyonSettingsCache.get_addon_versions()
 
 
 def get_general_environments(studio_settings=None):
@@ -180,17 +215,22 @@ def get_project_environments(project_name, project_settings=None):
 
 
 def get_current_project_settings():
-    """Project settings for current context project.
+    """DEPRECATE Project settings for current context project.
 
-    Project name should be stored in environment variable `AYON_PROJECT_NAME`.
-    This function should be used only in host context where environment
-    variable must be set and should not happen that any part of process will
-    change the value of the environment variable.
+    Function requires access to pipeline context which is in
+        'ayon_core.pipeline'.
+
+    Returns:
+        dict[str, Any]: Project settings for current context project.
+
     """
-    project_name = os.environ.get("AYON_PROJECT_NAME")
-    if not project_name:
-        raise ValueError(
-            "Missing context project in environment"
-            " variable `AYON_PROJECT_NAME`."
-        )
-    return get_project_settings(project_name)
+    warnings.warn(
+        "Used deprecated function 'get_current_project_settings' in"
+        " 'ayon_core.settings'. The function was moved to"
+        " 'ayon_core.pipeline.context_tools'.",
+        DeprecationWarning,
+        stacklevel=2
+    )
+    from ayon_core.pipeline.context_tools import get_current_project_settings
+
+    return get_current_project_settings()

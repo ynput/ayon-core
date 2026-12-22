@@ -1,12 +1,17 @@
+from __future__ import annotations
+
 import re
 import os
 import json
+import logging
 import contextlib
 import functools
 import platform
 import tempfile
 import warnings
 from copy import deepcopy
+from dataclasses import dataclass
+from typing import Any, Optional
 
 import ayon_api
 
@@ -24,6 +29,18 @@ from ayon_core.pipeline.template_data import get_template_data
 from ayon_core.pipeline.load import get_representation_path_with_anatomy
 
 log = Logger.get_logger(__name__)
+
+
+@dataclass
+class ConfigData:
+    """OCIO Config to use in a certain context.
+
+    When enabled and no path/template are set, it will be considered invalid
+    and will error on OCIO path not found. Enabled must be False to explicitly
+    allow OCIO to be disabled."""
+    path: str = ""
+    template: str = ""
+    enabled: bool = True
 
 
 class CachedData:
@@ -81,7 +98,7 @@ def deprecated(new_destination):
 def _make_temp_json_file():
     """Wrapping function for json temp file
     """
-    temporary_json_file = None
+    temporary_json_filepath = None
     try:
         # Store dumped json to temporary file
         with tempfile.NamedTemporaryFile(
@@ -98,7 +115,10 @@ def _make_temp_json_file():
 
     finally:
         # Remove the temporary json
-        if temporary_json_file is not None:
+        if (
+            temporary_json_filepath is not None
+            and os.path.exists(temporary_json_filepath)
+        ):
             os.remove(temporary_json_filepath)
 
 
@@ -258,15 +278,18 @@ def get_imageio_file_rules_colorspace_from_filepath(
     colorspace_name = None
     for file_rule in file_rules:
         pattern = file_rule["pattern"]
-        extension = file_rule["ext"]
-        ext_match = re.match(
-            r".*(?=.{})".format(extension), filepath
+        extension = file_rule["ext"].lstrip(".").lower()
+        # Empty extension matches any file
+        ext_match = (
+            not extension
+            or filepath.lower().endswith(f".{extension}")
         )
+        if not ext_match:
+            continue
         file_match = re.search(
             pattern, filepath
         )
-
-        if ext_match and file_match:
+        if file_match:
             colorspace_name = file_rule["colorspace"]
 
     return colorspace_name
@@ -564,11 +587,11 @@ def convert_colorspace_enumerator_item(
 
 
 def get_colorspaces_enumerator_items(
-    config_items,
-    include_aliases=False,
-    include_looks=False,
-    include_roles=False,
-    include_display_views=False
+    config_items: dict[str, Any],
+    include_aliases: bool = False,
+    include_looks: bool = False,
+    include_roles: bool = False,
+    include_display_views: bool = False
 ):
     """Get all colorspace data with labels
 
@@ -578,10 +601,10 @@ def get_colorspaces_enumerator_items(
     Args:
         config_items (dict[str,dict]): Colorspace data coming from
             `get_ocio_config_colorspaces` function.
-        include_aliases (Optional[bool]): Include aliases in result.
-        include_looks (Optional[bool]): Include looks in result.
-        include_roles (Optional[bool]): Include roles in result.
-        include_display_views (Optional[bool]): Include display views
+        include_aliases (bool): Include aliases in result.
+        include_looks (bool): Include looks in result.
+        include_roles (bool): Include roles in result.
+        include_display_views (bool): Include display views
             in result.
 
     Returns:
@@ -710,7 +733,7 @@ def _get_config_path_from_profile_data(
         template_data (dict[str, Any]): Template data.
 
     Returns:
-        dict[str, str]: Config data with path and template.
+        ConfigData: Config data with path and template.
     """
     template = profile[profile_type]
     result = StringTemplate.format_strict_template(
@@ -719,23 +742,24 @@ def _get_config_path_from_profile_data(
     normalized_path = str(result.normalized())
     if not os.path.exists(normalized_path):
         log.warning(f"Path was not found '{normalized_path}'.")
-        return None
+        return ConfigData()  # Return invalid config data
 
-    return {
-        "path": normalized_path,
-        "template": template
-    }
+    return ConfigData(
+        path=normalized_path,
+        template=template
+    )
 
 
 def _get_global_config_data(
-    project_name,
-    host_name,
-    anatomy,
-    template_data,
-    imageio_global,
-    folder_id,
-    log,
-):
+    project_name: str,
+    host_name: str,
+    app_name: str | None,
+    anatomy: Anatomy,
+    template_data: dict[str, Any],
+    imageio_global: dict[str, Any],
+    folder_id: str,
+    log: logging.Logger,
+) -> ConfigData:
     """Get global config data.
 
     Global config from core settings is using profiles that are based on
@@ -752,6 +776,7 @@ def _get_global_config_data(
     Args:
         project_name (str): Project name.
         host_name (str): Host name.
+        app_name (str | None): Applications name.
         anatomy (Anatomy): Project anatomy object.
         template_data (dict[str, Any]): Template data.
         imageio_global (dict[str, Any]): Core imagio settings.
@@ -759,8 +784,7 @@ def _get_global_config_data(
         log (logging.Logger): Logger object.
 
     Returns:
-        Union[dict[str, str], None]: Config data with path and template
-            or None.
+        ConfigData: Config data with path and template.
 
     """
     task_name = task_type = None
@@ -773,18 +797,21 @@ def _get_global_config_data(
         "task_names": task_name,
         "task_types": task_type,
         "host_names": host_name,
+        "app_names": app_name,
     }
     profile = filter_profiles(
         imageio_global["ocio_config_profiles"], filter_values
     )
     if profile is None:
         log.info(f"No config profile matched filters {str(filter_values)}")
-        return None
+        return ConfigData(enabled=False)
 
     profile_type = profile["type"]
-    if profile_type in ("builtin_path", "custom_path"):
+    if profile_type in {"builtin_path", "custom_path"}:
         return _get_config_path_from_profile_data(
             profile, profile_type, template_data)
+    elif profile_type == "disabled":
+        return ConfigData(enabled=False)
 
     # TODO decide if this is the right name for representation
     repre_name = "ocioconfig"
@@ -798,7 +825,7 @@ def _get_global_config_data(
             "Colorspace OCIO config path cannot be set. "
             "Profile is set to published product but `Product name` is empty."
         )
-        return None
+        return ConfigData()
 
     folder_info = template_data.get("folder")
     if not folder_info:
@@ -819,7 +846,7 @@ def _get_global_config_data(
         )
         if not folder_entity:
             log.warning(f"Folder entity '{folder_path}' was not found..")
-            return None
+            return ConfigData()
         folder_id = folder_entity["id"]
 
     product_entities_by_name = {
@@ -834,7 +861,7 @@ def _get_global_config_data(
 
     if not product_entities_by_name:
         # in case no product was found we need to use fallback
-        fallback_type = fallback_data["type"]
+        fallback_type = fallback_data["fallback_type"]
         return _get_config_path_from_profile_data(
             fallback_data, fallback_type, template_data
         )
@@ -855,7 +882,7 @@ def _get_global_config_data(
         log.info(
             f"Product '{product_name}' does not have available any versions."
         )
-        return None
+        return ConfigData()
 
     # Find 'ocioconfig' representation entity
     repre_entity = ayon_api.get_representation_by_name(
@@ -868,27 +895,29 @@ def _get_global_config_data(
             f"Representation '{repre_name}'"
             f" not found on product '{product_name}'."
         )
-        return None
+        return ConfigData()
 
     path = get_representation_path_with_anatomy(repre_entity, anatomy)
     template = repre_entity["attrib"]["template"]
 
-    return {
-        "path": path,
-        "template": template,
-    }
+    return ConfigData(
+        path=path,
+        template=template
+    )
 
 
 def get_imageio_config_preset(
-    project_name,
-    folder_path,
-    task_name,
-    host_name,
-    anatomy=None,
-    project_settings=None,
-    template_data=None,
-    env=None,
-    folder_id=None,
+    project_name: str,
+    folder_path: str,
+    task_name: str,
+    host_name: str,
+    app_name: str | None = None,
+    *,
+    anatomy: Anatomy | None = None,
+    project_settings: dict | None = None,
+    template_data: dict | None = None,
+    env: dict | None = None,
+    folder_id: str | None = None,
 ):
     """Returns config data from settings
 
@@ -901,6 +930,7 @@ def get_imageio_config_preset(
         folder_path (str): Folder path.
         task_name (str): Task name.
         host_name (str): Host name.
+        app_name (str): Application name.
         anatomy (Optional[Anatomy]): Project anatomy object.
         project_settings (Optional[dict]): Project settings.
         template_data (Optional[dict]): Template data used for
@@ -967,7 +997,7 @@ def get_imageio_config_preset(
         if not project_entity:
             project_entity = ayon_api.get_project(project_name)
 
-        folder_entity = task_entity = folder_id = None
+        folder_entity = task_entity = None
         if folder_path:
             folder_entity = ayon_api.get_folder_by_path(
                 project_name, folder_path
@@ -1004,24 +1034,31 @@ def get_imageio_config_preset(
         config_data = _get_global_config_data(
             project_name,
             host_name,
-            anatomy,
-            template_data,
-            imageio_global,
-            folder_id,
-            log,
+            app_name,
+            anatomy=anatomy,
+            template_data=template_data,
+            imageio_global=imageio_global,
+            folder_id=folder_id,
+            log=log,
         )
     else:
         config_data = _get_host_config_data(
             host_ocio_config["filepath"], template_data
         )
 
-    if not config_data:
+    if not config_data.enabled:
+        return {}  # OCIO management disabled
+
+    if not config_data.path:
         raise FileExistsError(
             "No OCIO config found in settings. It is"
             " either missing or there is typo in path inputs"
         )
 
-    return config_data
+    return {
+        "path": config_data.path,
+        "template": config_data.template,
+    }
 
 
 def _get_host_config_data(templates, template_data):
@@ -1034,8 +1071,7 @@ def _get_host_config_data(templates, template_data):
         template_data (dict): Template data used to format templates.
 
     Returns:
-        Union[dict, None]: Config data or 'None' if templates are empty
-            or any path exists.
+        ConfigData: Config data. Invalid if no path exists.
 
     """
     for template in templates:
@@ -1047,10 +1083,11 @@ def _get_host_config_data(templates, template_data):
 
         path = os.path.abspath(formatted_path)
         if os.path.exists(path):
-            return {
-                "path": os.path.normpath(path),
-                "template": template
-            }
+            return ConfigData(
+                path=os.path.normpath(path),
+                template=template,
+            )
+    return ConfigData()
 
 
 def get_imageio_file_rules(project_name, host_name, project_settings=None):
@@ -1065,7 +1102,8 @@ def get_imageio_file_rules(project_name, host_name, project_settings=None):
         list[dict[str, Any]]: file rules data
 
     """
-    project_settings = project_settings or get_project_settings(project_name)
+    if not project_settings:
+        project_settings = get_project_settings(project_name)
 
     imageio_global, imageio_host = _get_imageio_settings(
         project_settings, host_name)
@@ -1185,6 +1223,7 @@ def get_colorspace_settings_from_publish_context(context_data):
     folder_path = context_data["folderPath"]
     task_name = context_data["task"]
     host_name = context_data["hostName"]
+    app_name = context_data.get("appName")
     anatomy = context_data["anatomy"]
     template_data = context_data["anatomyData"]
     project_settings = context_data["project_settings"]
@@ -1198,6 +1237,7 @@ def get_colorspace_settings_from_publish_context(context_data):
         folder_path,
         task_name,
         host_name,
+        app_name,
         anatomy=anatomy,
         project_settings=project_settings,
         template_data=template_data,
@@ -1403,7 +1443,12 @@ def _get_display_view_colorspace_name(config_path, display, view):
 
     """
     config = _get_ocio_config(config_path)
-    return config.getDisplayViewColorSpaceName(display, view)
+    colorspace = config.getDisplayViewColorSpaceName(display, view)
+    # Special token. See https://opencolorio.readthedocs.io/en/latest/guides/authoring/authoring.html#shared-views  # noqa
+    if colorspace == "<USE_DISPLAY_NAME>":
+        colorspace = display
+
+    return colorspace
 
 
 def _get_ocio_config_colorspaces(config_path):
@@ -1497,19 +1542,21 @@ def _get_ocio_config_views(config_path):
 
 # --- Current context functions ---
 def get_current_context_imageio_config_preset(
-    anatomy=None,
-    project_settings=None,
-    template_data=None,
-    env=None,
+    anatomy: Anatomy | None = None,
+    project_settings: dict | None = None,
+    template_data: dict | None = None,
+    env: dict[str, str] | None = None,
+    app_name: str | None = None,
 ):
     """Get ImageIO config preset for current context.
 
     Args:
-        anatomy (Optional[Anatomy]): Current project anatomy.
-        project_settings (Optional[dict[str, Any]]): Current project settings.
-        template_data (Optional[dict[str, Any]]): Prepared template data
+        anatomy (Anatomy | None): Current project anatomy.
+        project_settings (dict[str, Any] | NOne): Current project settings.
+        template_data (dict[str, Any] | None): Prepared template data
             for current context.
-        env (Optional[dict[str, str]]): Custom environment variable values.
+        env (dict[str, str] | None): Custom environment variable values.
+        app_name (str | None): Application name.
 
     Returns:
         dict: ImageIO config preset.
@@ -1519,11 +1566,14 @@ def get_current_context_imageio_config_preset(
 
     context = get_current_context()
     host_name = get_current_host_name()
+    if not app_name:
+        app_name = os.getenv("AYON_APP_NAME")
     return get_imageio_config_preset(
         context["project_name"],
         context["folder_path"],
         context["task_name"],
         host_name,
+        app_name,
         anatomy=anatomy,
         project_settings=project_settings,
         template_data=template_data,
@@ -1532,74 +1582,14 @@ def get_current_context_imageio_config_preset(
 
 
 # --- Deprecated functions ---
-@deprecated("has_compatible_ocio_package")
-def compatibility_check():
-    """Making sure PyOpenColorIO is importable
-
-    Deprecated:
-        Deprecated since '0.3.2'. Use `has_compatible_ocio_package` instead.
-    """
-
-    return has_compatible_ocio_package()
-
-
-@deprecated("get_imageio_file_rules_colorspace_from_filepath")
-def get_imageio_colorspace_from_filepath(*args, **kwargs):
-    return get_imageio_file_rules_colorspace_from_filepath(*args, **kwargs)
-
-
-@deprecated("get_imageio_file_rules_colorspace_from_filepath")
-def get_colorspace_from_filepath(*args, **kwargs):
-    return get_imageio_file_rules_colorspace_from_filepath(*args, **kwargs)
-
-
-@deprecated("_get_wrapped_with_subprocess")
-def get_colorspace_data_subprocess(config_path):
-    """[Deprecated] Get colorspace data via subprocess
-
-    Deprecated:
-        Deprecated since OpenPype. Use `_get_wrapped_with_subprocess` instead.
-
-    Args:
-        config_path (str): path leading to config.ocio file
-
-    Returns:
-        dict: colorspace and family in couple
-    """
-    return _get_wrapped_with_subprocess(
-        "get_ocio_config_colorspaces",
-        config_path=config_path
-    )
-
-
-@deprecated("_get_wrapped_with_subprocess")
-def get_views_data_subprocess(config_path):
-    """[Deprecated] Get viewers data via subprocess
-
-    Deprecated:
-        Deprecated since OpenPype. Use `_get_wrapped_with_subprocess` instead.
-
-    Args:
-        config_path (str): path leading to config.ocio file
-
-    Returns:
-        dict: `display/viewer` and viewer data
-
-    """
-    return _get_wrapped_with_subprocess(
-        "get_ocio_config_views",
-        config_path=config_path
-    )
-
-
 @deprecated("get_imageio_config_preset")
 def get_imageio_config(
-    project_name,
-    host_name,
-    project_settings=None,
-    anatomy_data=None,
-    anatomy=None,
-    env=None
+    project_name: str,
+    host_name: str,
+    project_settings: dict | None = None,
+    anatomy_data: dict | None = None,
+    anatomy: Anatomy | None = None,
+    env: dict[str, str] | None = None,
 ):
     """Returns config data from settings
 
@@ -1625,6 +1615,13 @@ def get_imageio_config(
         from .context_tools import get_current_context_template_data
         anatomy_data = get_current_context_template_data()
 
+    app_name = None
+    if env is not None:
+        app_name = env.get("AYON_APP_NAME")
+
+    if not app_name:
+        app_name = os.getenv("AYON_APP_NAME")
+
     task_name = anatomy_data.get("task", {}).get("name")
     folder_path = anatomy_data.get("folder", {}).get("path")
     return get_imageio_config_preset(
@@ -1632,8 +1629,131 @@ def get_imageio_config(
         folder_path,
         task_name,
         host_name,
+        app_name,
         anatomy=anatomy,
         project_settings=project_settings,
         template_data=anatomy_data,
         env=env,
     )
+
+
+@dataclass(frozen=True)
+class RepresentationColorspace:
+    """Colorspace a representation was published with.
+
+    The pixels are described either by ``colorspace`` or, for outputs baked
+    to a display (e.g. transcoded reviews), by ``display`` and ``view``.
+
+    Attributes:
+        colorspace (Optional[str]): OCIO colorspace name.
+        display (Optional[str]): OCIO display name.
+        view (Optional[str]): OCIO view name.
+        config_path (Optional[str]): OCIO config path at publish time.
+        config_template (Optional[str]): OCIO config path template.
+
+    """
+    colorspace: Optional[str]
+    display: Optional[str]
+    view: Optional[str]
+    config_path: Optional[str]
+    config_template: Optional[str]
+
+    @property
+    def label(self) -> str:
+        """Colorspace name, or 'display / view' when baked to a display."""
+        if self.colorspace:
+            return self.colorspace
+        return " / ".join(
+            value for value in (self.display, self.view) if value
+        )
+
+
+def get_representation_colorspace(
+    representation: dict[str, Any],
+) -> Optional[RepresentationColorspace]:
+    """Return the colorspace a representation entity was published with.
+
+    Args:
+        representation (dict[str, Any]): Representation entity, queried
+            with its ``data``.
+
+    Returns:
+        Optional[RepresentationColorspace]: Colorspace, or None when the
+            representation was published without colorspace data.
+
+    """
+    colorspace_data = (representation.get("data") or {}).get("colorspaceData")
+    if not colorspace_data:
+        return None
+    config = colorspace_data.get("config") or {}
+    return RepresentationColorspace(
+        colorspace=colorspace_data.get("colorspace") or None,
+        display=colorspace_data.get("display") or None,
+        view=colorspace_data.get("view") or None,
+        config_path=config.get("path") or None,
+        config_template=config.get("template") or None,
+    )
+
+
+def get_representation_ocio_config_path(
+    publish_repre: dict[str, Any],
+    anatomy: Anatomy,
+    logger: Optional[logging.Logger] = None,
+) -> Optional[str]:
+    """Return the OCIO config path from representation's colorspace data.
+
+    If not colorspace data is found, then `None` is returned.
+
+    If the colorspace data  `path` data does not point to an existing file,
+    then the `template` will be filled with root paths by Anatomy to try and
+    find a local equivalent of the filepath. If that's also not found,
+    then `None` is returned.
+
+    """
+    if logger is None:
+        logger = log
+    colorspace_data = publish_repre.get("colorspaceData") or {}
+    config = colorspace_data.get("config")
+    if not config:
+        logger.debug(
+            "No OCIO Config file for representation,"
+            " because it has no colorspace data."
+        )
+        return None
+
+    config_template: str = config.get("template", "")
+    config_path: str = config.get("path", "")
+    if not config_path and not config_template:
+        logger.warning(
+            "OCIO Config file is not set for representation."
+        )
+        return None
+
+    # First we check the lightest route and just see if path is a valid file.
+    # When it is not we'll assume that the path is e.g. from another machine
+    # or another platform and may need to be computed from the template
+    if config_path:
+        if os.path.isfile(config_path):
+            return config_path
+        logger.debug(
+            "OCIO Config file for representation not found at:"
+            f" {config_path}"
+        )
+
+    if not config_template:
+        return None
+
+    # Fill template with environment variables
+    # - use StringTemplate to ignore unfilled values so anatomy can try
+    config_template = str(StringTemplate.format_template(
+        config_template, os.environ.copy()
+    ))
+    config_path = anatomy.fill_root(config_template)
+    if os.path.isfile(config_path):
+        return config_path
+
+    logger.warning(
+        "OCIO Config file for representation not found at:"
+        f" {config_path}"
+    )
+    return None

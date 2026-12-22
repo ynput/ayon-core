@@ -257,7 +257,6 @@ def test_movie_timewarp():
     )
 
 
-
 def test_img_sequence_no_handles():
     """
     Img sequence clip (no embedded timecode)
@@ -334,6 +333,7 @@ def test_img_sequence_relative_source_range():
         expected_data
     )
 
+
 def test_img_sequence_conform_to_23_976fps():
     """
     Img sequence clip
@@ -408,6 +408,7 @@ def test_img_sequence_reverse_speed_no_tc():
         handle_start=0,
         handle_end=0,
     )
+
 
 def test_img_sequence_reverse_speed_from_24_to_23_976fps():
     """
@@ -552,6 +553,37 @@ def test_img_sequence_frozen_frame():
 
     _check_expected_retimed_values(
         "img_seq_freeze_frame.json",
+        expected_data,
+        handle_start=10,
+        handle_end=10,
+    )
+
+
+def test_img_sequence_frozen_frame_resolve():
+    """
+    Img sequence clip (Resolve, no timecode)
+    available files = 1000-1100
+    available_range = 0-101 25fps
+    source_range = 0-99 25fps
+    speed = 0.0
+    """
+    expected_data = {
+        'mediaIn': 1000,
+        'mediaOut': 1000,
+        'handleStart': 0,
+        'handleEnd': 0,
+        'speed': 0.0,
+        'versionData': {
+            'retime': True,
+            'speed': 0.0,
+            'timewarps': [],
+            'handleStart': 0,
+            'handleEnd': 0,
+        }
+    }
+
+    _check_expected_retimed_values(
+        "img_seq_freeze_frame_resolve.json",
         expected_data,
         handle_start=10,
         handle_end=10,

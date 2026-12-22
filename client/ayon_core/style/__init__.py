@@ -115,7 +115,7 @@ def get_objected_colors(*keys):
     return copy.deepcopy(output)
 
 
-def _load_stylesheet():
+def _load_stylesheet(style_path=None):
     """Load strylesheet and trigger all related callbacks.
 
     Style require more than a stylesheet string. Stylesheet string
@@ -123,12 +123,17 @@ def _load_stylesheet():
     and load fonts used in stylesheets.
 
     Also replace values from stylesheet data into stylesheet text.
+
+    Args:
+        style_path (Optional[str]): Stylesheet file, the global AYON
+            stylesheet is used when not passed.
     """
     from . import qrc_resources
 
     qrc_resources.qInitResources()
 
-    style_path = os.path.join(current_dir, "style.css")
+    if style_path is None:
+        style_path = os.path.join(current_dir, "style.css")
     with open(style_path, "r") as style_file:
         stylesheet = style_file.read()
 
@@ -172,14 +177,10 @@ def _load_font():
     if _Cache.font_ids is None:
         _Cache.font_ids = []
         fonts_dirpath = os.path.join(current_dir, "fonts")
-        font_dirs = []
-        font_dirs.append(os.path.join(fonts_dirpath, "Noto_Sans"))
-        font_dirs.append(os.path.join(
-            fonts_dirpath,
-            "Noto_Sans_Mono",
-            "static",
-            "NotoSansMono"
-        ))
+        font_dirs = [
+            os.path.join(fonts_dirpath, "Noto_Sans"),
+            os.path.join(fonts_dirpath, "Noto_Sans_Mono"),
+        ]
 
         loaded_fonts = []
         for font_dir in font_dirs:
@@ -203,6 +204,27 @@ def load_stylesheet():
         _Cache.stylesheet = _load_stylesheet()
     _load_font()
     return _Cache.stylesheet
+
+
+def load_tool_stylesheet(style_path):
+    """Load stylesheet of a tool that does not use the AYON stylesheet.
+
+    Values from stylesheet data are filled in the same way as in the AYON
+    stylesheet.
+
+    Warning:
+        Temporary, will be removed. Only here to help the transition
+        towards removing more of the CSS stylesheets.
+
+    Args:
+        style_path (str): Path to the stylesheet file of the tool.
+
+    Returns:
+        str: Stylesheet of the tool.
+    """
+    stylesheet = _load_stylesheet(style_path)
+    _load_font()
+    return stylesheet
 
 
 def get_app_icon_path():

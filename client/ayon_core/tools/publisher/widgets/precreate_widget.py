@@ -1,22 +1,43 @@
+from __future__ import annotations
+
+from typing import Any
+
 from qtpy import QtWidgets, QtCore
 
-from ayon_core.tools.attribute_defs import create_widget_for_attr_def
+from ayon_core.lib import AbstractAttrDef, ButtonDef, UILabelDef
+from ayon_core.tools.attribute_defs import (
+    BaseAttrDefWidget,
+    create_widget_for_attr_def,
+)
+from ayon_core.tools.publisher.abstract import AbstractPublisherFrontend
+from ayon_core.tools.utils import SeparatorWidget
+from ayon_core.ui.components import AYLabel
 
-from ..constants import INPUTS_LAYOUT_HSPACING, INPUTS_LAYOUT_VSPACING
+from .product_attributes import align_attr_label, setup_attr_grid_layout
+from .utils import PreCreateButtonCallback
 
 
 class PreCreateWidget(QtWidgets.QWidget):
-    def __init__(self, parent):
+    def __init__(
+        self,
+        controller: AbstractPublisherFrontend,
+        parent: QtWidgets.QWidget,
+    ) -> None:
         super().__init__(parent)
+
+        # Separates the settings from widgets above them
+        separator_widget = SeparatorWidget(1, parent=self)
 
         # Precreate attribute defininitions of Creator
         scroll_area = QtWidgets.QScrollArea(self)
+        scroll_area.setFrameShape(QtWidgets.QFrame.NoFrame)
         contet_widget = QtWidgets.QWidget(scroll_area)
         scroll_area.setWidget(contet_widget)
         scroll_area.setWidgetResizable(True)
 
-        attributes_widget = AttributesWidget(contet_widget)
+        attributes_widget = AttributesWidget(controller, contet_widget)
         contet_layout = QtWidgets.QVBoxLayout(contet_widget)
+        contet_layout.setSpacing(6)
         contet_layout.setContentsMargins(0, 0, 0, 0)
         contet_layout.addWidget(attributes_widget, 0)
         contet_layout.addStretch(1)
@@ -26,29 +47,41 @@ class PreCreateWidget(QtWidgets.QWidget):
         empty_widget.setVisible(False)
 
         # Label showed when creator is not selected
-        no_creator_label = QtWidgets.QLabel(
+        no_creator_label = AYLabel(
             "Creator is not selected",
-            empty_widget
+            parent=empty_widget,
+            dim=True,
         )
         no_creator_label.setWordWrap(True)
 
         # Creator does not have precreate attributes
-        empty_label = QtWidgets.QLabel(
+        empty_label = AYLabel(
             "This creator has no configurable options",
-            empty_widget
+            parent=empty_widget,
+            dim=True,
         )
         empty_label.setWordWrap(True)
         empty_label.setVisible(False)
 
         empty_layout = QtWidgets.QVBoxLayout(empty_widget)
+        empty_layout.setSpacing(6)
         empty_layout.setContentsMargins(0, 0, 0, 0)
         empty_layout.addWidget(empty_label, 0, QtCore.Qt.AlignCenter)
         empty_layout.addWidget(no_creator_label, 0, QtCore.Qt.AlignCenter)
 
-        main_layout = QtWidgets.QHBoxLayout(self)
+        main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.setSpacing(12)
         main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.addWidget(separator_widget, 0)
         main_layout.addWidget(scroll_area, 1)
         main_layout.addWidget(empty_widget, 1)
+
+        controller.register_event_callback(
+            "create.context.pre.create.attrs.changed",
+            self._pre_create_attr_changed
+        )
+
+        self._controller = controller
 
         self._scroll_area = scroll_area
         self._empty_widget = empty_widget
@@ -56,41 +89,78 @@ class PreCreateWidget(QtWidgets.QWidget):
         self._empty_label = empty_label
         self._no_creator_label = no_creator_label
         self._attributes_widget = attributes_widget
+        self._current_identifier = None
+        self._attrs_cache = {}
+
+    def reset_cache(self) -> None:
+        self._attrs_cache = {}
 
     def current_value(self):
         return self._attributes_widget.current_value()
 
     def set_creator_item(self, creator_item):
-        attr_defs = []
         creator_selected = False
+        identifier = None
         if creator_item is not None:
             creator_selected = True
-            attr_defs = creator_item.pre_create_attributes_defs
+            identifier = creator_item.identifier
 
-        self._attributes_widget.set_attr_defs(attr_defs)
+        self._current_identifier = identifier
 
-        attr_defs_available = len(attr_defs) > 0
-        self._scroll_area.setVisible(attr_defs_available)
-        self._empty_widget.setVisible(not attr_defs_available)
+        attr_defs = self._get_pre_create_attr_defs(identifier)
+
+        self._attributes_widget.set_attr_defs(identifier, attr_defs)
+        self._set_attr_defs_available(len(attr_defs) > 0)
 
         self._empty_label.setVisible(creator_selected)
         self._no_creator_label.setVisible(not creator_selected)
 
+    def _pre_create_attr_changed(self, event):
+        identifiers = event["identifiers"]
+        for identifier in identifiers:
+            self._attrs_cache.pop(identifier, None)
+
+        identifier = self._current_identifier
+        if identifier not in identifiers:
+            return
+
+        attr_defs = self._get_pre_create_attr_defs(identifier)
+
+        self._attributes_widget.set_attr_defs(identifier, attr_defs)
+        self._set_attr_defs_available(len(attr_defs) > 0)
+
+    def _set_attr_defs_available(self, available: bool) -> None:
+        self._scroll_area.setVisible(available)
+        self._empty_widget.setVisible(not available)
+
+    def _get_pre_create_attr_defs(self, identifier):
+        if identifier is None:
+            return []
+
+        if identifier in self._attrs_cache:
+            return self._attrs_cache[identifier]
+
+        attr_defs = self._controller.get_pre_create_attribute_defs(identifier)
+        self._attrs_cache[identifier] = attr_defs
+        return attr_defs
+
 
 class AttributesWidget(QtWidgets.QWidget):
-    def __init__(self, parent=None):
+    def __init__(
+        self,
+        controller: AbstractPublisherFrontend,
+        parent: QtWidgets.QWidget,
+    ) -> None:
         super().__init__(parent)
 
         layout = QtWidgets.QGridLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setHorizontalSpacing(INPUTS_LAYOUT_HSPACING)
-        layout.setVerticalSpacing(INPUTS_LAYOUT_VSPACING)
+        setup_attr_grid_layout(layout)
 
-        self._layout = layout
+        self._controller: AbstractPublisherFrontend = controller
+        self._layout: QtWidgets.QGridLayout = layout
+        self._widgets: list[BaseAttrDefWidget] = []
 
-        self._widgets = []
-
-    def current_value(self):
+    def current_value(self) -> dict[str, Any]:
         output = {}
         for widget in self._widgets:
             attr_def = widget.attr_def
@@ -98,7 +168,7 @@ class AttributesWidget(QtWidgets.QWidget):
                 output[attr_def.key] = widget.current_value()
         return output
 
-    def clear_attr_defs(self):
+    def clear_attr_defs(self) -> None:
         while self._layout.count():
             item = self._layout.takeAt(0)
             widget = item.widget()
@@ -108,29 +178,47 @@ class AttributesWidget(QtWidgets.QWidget):
 
         self._widgets = []
 
-    def set_attr_defs(self, attr_defs):
+    def set_attr_defs(
+        self,
+        plugin_id: str | None,
+        attr_defs: list[AbstractAttrDef],
+    ) -> None:
         self.clear_attr_defs()
+        if plugin_id is None:
+            return
 
         row = 0
         for attr_def in attr_defs:
+            if isinstance(attr_def, ButtonDef):
+                inner_callback = PreCreateButtonCallback(
+                    self._controller,
+                    attr_def.key,
+                    plugin_id,
+                )
+                attr_def = attr_def.clone()
+                attr_def.set_callback(inner_callback)
             widget = create_widget_for_attr_def(attr_def, self)
 
             expand_cols = 2
-            if attr_def.is_value_def and attr_def.is_label_horizontal:
+            if attr_def.is_label_horizontal and (
+                attr_def.is_value_def
+                or isinstance(attr_def, ButtonDef)
+            ):
                 expand_cols = 1
 
             col_num = 2 - expand_cols
 
-            if attr_def.is_value_def and attr_def.label:
-                label_widget = QtWidgets.QLabel(attr_def.label, self)
+            label = attr_def.label
+            if isinstance(attr_def, UILabelDef):
+                label = None
+
+            if label:
+                label_widget = QtWidgets.QLabel(label, self)
+                label_widget.setVisible(attr_def.visible)
                 tooltip = attr_def.tooltip
                 if tooltip:
                     label_widget.setToolTip(tooltip)
-                if attr_def.is_label_horizontal:
-                    label_widget.setAlignment(
-                        QtCore.Qt.AlignRight
-                        | QtCore.Qt.AlignVCenter
-                    )
+                align_attr_label(label_widget)
                 self._layout.addWidget(
                     label_widget, row, 0, 1, expand_cols
                 )
