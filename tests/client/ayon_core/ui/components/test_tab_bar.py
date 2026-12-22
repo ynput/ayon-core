@@ -3,7 +3,46 @@ from __future__ import annotations
 import pytest
 from qtpy import QtCore, QtGui, QtWidgets
 
-from ayon_core.ui.components import AYTabBar
+from widget_test import WidgetTest
+from ayon_core.ui.components import AYButton, AYContainer, AYTabBar
+
+
+class TabBarTest(WidgetTest):
+    """Tests all AYTabBar variants with a badge and a corner button."""
+
+    size = (400, 120)
+    tolerance = 0.0
+
+    def build(self) -> QtWidgets.QWidget:
+        container = AYContainer(
+            layout=AYContainer.Layout.VBox,
+            layout_margin=20,
+            layout_spacing=12,
+        )
+        self._bars: list[AYTabBar] = []
+        for variant in AYTabBar.Variants:
+            bar = AYTabBar(container, variant=variant)
+            bar.add_tab("Logs", "logs")
+            bar.add_tab("Plugins", "plugins")
+            bar.add_tab("Crashed", "crashed")
+            bar.set_tab_badge("crashed", "2", "#ffc46e", "#16191d")
+            bar.add_corner_widget(
+                AYButton(
+                    parent=bar,
+                    variant=AYButton.Variants.Nav,
+                    icon="open_in_new",
+                )
+            )
+            container.add_widget(bar)
+            self._bars.append(bar)
+        return container
+
+    def select_crashed(self) -> None:
+        for bar in self._bars:
+            bar.set_current_tab("crashed")
+
+    def steps(self):
+        return [self.select_crashed]
 
 
 def _create_bar(qtbot, variant=AYTabBar.Variants.Default, parent=None):
