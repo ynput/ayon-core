@@ -41,7 +41,7 @@ from ..drawers._utils import enum_to_str
 from ..drawers.tree_view import fill_cell_grid
 from ..style_types import StyleData, get_ayon_style
 from ..variants import AYTableViewVariants
-from .header_view import is_last_visible_section
+from .header_view import paint_section_background
 from .scroll_area import AYScrollBar
 from .style_mixin import StyleMixin
 from .table_model import PaginatedTableModel
@@ -120,23 +120,25 @@ class AYTableHeader(StyleMixin, QHeaderView):
         )
 
         painter.save()
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setClipRect(rect)
 
-        # Draw cell background and the column separator on its right edge,
-        #   the last column has no column to separate from
-        painter.fillRect(
-            rect, QColor(tbl_style.get("header-background-color", "#272d35"))
+        paint_section_background(
+            self,
+            painter,
+            rect,
+            logical_index,
+            bg_color=QColor(
+                tbl_style.get("header-background-color", "#272d35")
+            ),
+            border_color=QColor(
+                tbl_style.get("header-border-color", "#41474d")
+            ),
+            border_width=int(tbl_style.get("header-border-width", 1)),
+            edge_color=QColor(
+                tbl_style.get("header-edge-color", "#1e41474d")
+            ),
         )
-        if not is_last_visible_section(self, logical_index):
-            border_width = int(tbl_style.get("header-border-width", 1))
-            painter.fillRect(
-                rect.right() + 1 - border_width,
-                rect.top(),
-                border_width,
-                rect.height(),
-                QColor(tbl_style.get("header-border-color", "#41474d")),
-            )
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
         # Label text
         padding = tbl_style.get("header-padding", [4, 8])

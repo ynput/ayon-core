@@ -1,4 +1,4 @@
-"""Tests for the column separators of AYHeaderView and AYTableHeader."""
+"""Tests for the section lines of AYHeaderView and AYTableHeader."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from qtpy import QtGui
 
 from ayon_core.ui.components import AYTreeView
 from ayon_core.ui.components.table_view import AYTableView
+from ayon_core.ui.style_types import get_ayon_style_data
 
 VIEWS = pytest.mark.parametrize("view_cls", [AYTreeView, AYTableView])
 
@@ -29,16 +30,15 @@ def _make_view(qtbot, view_cls) -> AYTreeView:
 
 
 def _has_separator(header, logical_index: int) -> bool:
-    """Right edge pixel differs from the cell background next to it."""
+    """Right edge pixel has the separator colour, not the fainter edge."""
     image = header.grab().toImage()
     right = (
         header.sectionViewportPosition(logical_index)
         + header.sectionSize(logical_index)
         - 1
     )
-    edge = image.pixelColor(right, 2)
-    background = image.pixelColor(right - 4, 2)
-    return edge != background
+    separator = get_ayon_style_data("AYHeaderView", "default")["border-color"]
+    return image.pixelColor(right, 2) == QtGui.QColor(separator)
 
 
 @VIEWS
@@ -70,3 +70,20 @@ def test_hidden_last_column_moves_the_end(qtbot, view_cls):
 
     assert _has_separator(header, 0)
     assert not _has_separator(header, 1)
+
+
+@VIEWS
+def test_header_has_edge_around_it(qtbot, view_cls):
+    view = _make_view(qtbot, view_cls)
+    header = view.header()
+    image = header.grab().toImage()
+    right = sum(header.sectionSize(idx) for idx in range(3)) - 1
+    bottom = header.height() - 1
+    background = image.pixelColor(50, 2)
+    edge = image.pixelColor(50, 0)
+
+    assert edge != background
+    for point in ((50, bottom), (0, 2), (right, 2)):
+        assert image.pixelColor(*point) == edge
+    for point in ((50, 1), (50, bottom - 1), (1, 2), (right - 1, 2)):
+        assert image.pixelColor(*point) == background
