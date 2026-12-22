@@ -35,7 +35,7 @@ class SidePanelWidget(AYContainer):
         super().__init__(
             parent,
             layout=AYContainer.Layout.VBox,
-            variant=AYContainer.Variants.High,
+            variant=AYContainer.Variants.Default,
             layout_spacing=4,
         )
         # Title is on one line with filters in the other columns
@@ -46,7 +46,7 @@ class SidePanelWidget(AYContainer):
 
         details_form = AYContainer(
             layout=AYContainer.Layout.Form,
-            variant=AYContainer.Variants.High,
+            variant=AYContainer.Variants.Default,
             layout_margin=4,
             layout_spacing=(6, 6),
             parent=self,
