@@ -28,6 +28,7 @@ class AYHeaderStyleOption:
     bg_color: QColor
     border_color: QColor
     border_width: int
+    edge_color: QColor
     padding: tuple[int, int]
     sort_indicator_icon: str | None
     sort_indicator_color: QColor
@@ -50,6 +51,7 @@ class AYHeaderStyleOption:
             bg_color=QColor(style_dict.get("background-color", "#272d35")),
             border_color=QColor(style_dict.get("border-color", "#41474d")),
             border_width=style_dict.get("border-width", 1),
+            edge_color=QColor(style_dict.get("edge-color", "#3b41474d")),
             padding=(v_pad, h_pad),
             sort_indicator_icon=style_dict.get("sort-indicator-icon"),
             sort_indicator_color=QColor(
@@ -68,6 +70,56 @@ def is_last_visible_section(header: QHeaderView, logical_index: int) -> bool:
         if not header.isSectionHidden(visible_index):
             return visible_index == logical_index
     return False
+
+
+def paint_section_background(
+    header: QHeaderView,
+    painter: QPainter,
+    rect: QRect,
+    logical_index: int,
+    bg_color: QColor,
+    border_color: QColor,
+    border_width: int,
+    edge_color: QColor,
+) -> None:
+    """Paint background, edge and column separator of a header section.
+
+    The edge is a soft line around each section. It lifts the header off
+    the panel around it, as the blurred inset shadow does in the frontend.
+
+    Call it before antialiasing is enabled on the painter, which would blend
+    the lines with what is below them at fractional display scaling.
+
+    Args:
+        header: The header the section belongs to.
+        painter: The painter to draw with.
+        rect: The bounding rectangle of the section.
+        logical_index: The logical index of the section.
+        bg_color: Fill colour of the section.
+        border_color: Colour of the separator on the right side. The last
+            visible section has no column to separate from.
+        border_width: Width of the separator.
+        edge_color: Colour of the line around the section.
+    """
+    painter.fillRect(rect, bg_color)
+
+    inner = rect.adjusted(1, 1, -1, -1)
+    for edge_rect in (
+        QRect(rect.left(), rect.top(), rect.width(), 1),
+        QRect(rect.left(), rect.bottom(), rect.width(), 1),
+        QRect(rect.left(), inner.top(), 1, inner.height()),
+        QRect(rect.right(), inner.top(), 1, inner.height()),
+    ):
+        painter.fillRect(edge_rect, edge_color)
+
+    if not is_last_visible_section(header, logical_index):
+        painter.fillRect(
+            rect.right() + 1 - border_width,
+            rect.top(),
+            border_width,
+            rect.height(),
+            border_color,
+        )
 
 
 class AYHeaderView(StyleMixin, QHeaderView):
@@ -138,20 +190,19 @@ class AYHeaderView(StyleMixin, QHeaderView):
         option = AYHeaderStyleOption.from_style(header_style)
 
         painter.save()
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setClipRect(rect)
 
-        # Draw cell background and the column separator on its right edge,
-        #   the last column has no column to separate from
-        painter.fillRect(rect, option.bg_color)
-        if not is_last_visible_section(self, logical_index):
-            painter.fillRect(
-                rect.right() + 1 - option.border_width,
-                rect.top(),
-                option.border_width,
-                rect.height(),
-                option.border_color,
-            )
+        paint_section_background(
+            self,
+            painter,
+            rect,
+            logical_index,
+            bg_color=option.bg_color,
+            border_color=option.border_color,
+            border_width=option.border_width,
+            edge_color=option.edge_color,
+        )
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
         # Label text
         font = self.font()

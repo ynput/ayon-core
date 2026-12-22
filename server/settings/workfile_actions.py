@@ -38,6 +38,14 @@ class WorkfileActionsModel(BaseSettingsModel):
             " and open it."
         ),
     )
+    NewWorkfileAction: WorkfileActionPluginModel = SettingsField(
+        default_factory=WorkfileActionPluginModel,
+        title="New workfile",
+        description=(
+            "Change current context to the selected task and start a new"
+            " workfile. Shown only in hosts that support it."
+        ),
+    )
     SetContextAction: WorkfileActionPluginModel = SettingsField(
         default_factory=lambda: WorkfileActionPluginModel(enabled=False),
         title="Set context",
@@ -59,6 +67,9 @@ DEFAULT_WORKFILE_ACTIONS_VALUES = {
         "enabled": True
     },
     "IncrementAndOpenAction": {
+        "enabled": True
+    },
+    "NewWorkfileAction": {
         "enabled": True
     },
     "SetContextAction": {
