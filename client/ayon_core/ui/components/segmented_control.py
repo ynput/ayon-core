@@ -19,19 +19,28 @@ class _Segment(AYButton):
         super().__init__(
             text,
             parent=parent,
-            variant=AYButton.Variants.Nav,
+            variant=AYButton.Variants.Row_Action,
             checkable=True,
         )
+        self.toggled.connect(self._on_toggled)
 
     def sizeHint(self) -> QSize:
-        return super().sizeHint() + QSize(4, -8)
+        return super().sizeHint() + QSize(4, -6)
 
     def minimumSizeHint(self) -> QSize:
         return self.sizeHint()
 
+    def _on_toggled(self, checked: bool) -> None:
+        # There is no variant with the colors of both states
+        self.set_variant(
+            AYButton.Variants.Nav if checked else AYButton.Variants.Row_Action
+        )
+
 
 class AYSegmentedControl(AYFrame):
     """Options shown next to each other, exactly one of them is selected.
+
+    Desktop counterpart of the frontend 'TableGridSwitch'.
 
     Args:
         options: Value and label of each option, the first is selected.
@@ -45,10 +54,9 @@ class AYSegmentedControl(AYFrame):
         options: Sequence[tuple[str, str]],
         parent: QtWidgets.QWidget | None = None,
     ) -> None:
-        super().__init__(parent, variant=AYFrame.Variants.Low_Framed_Thin)
+        super().__init__(parent, variant=AYFrame.Variants.High_Dark)
 
-        # Border and space around the selected option
-        layout = AYHBoxLayout(self, margin=3, spacing=2)
+        layout = AYHBoxLayout(self, margin=2, spacing=4)
         # Makes the buttons exclusive
         group = QtWidgets.QButtonGroup(self)
         buttons = {}
