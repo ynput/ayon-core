@@ -27,6 +27,7 @@ from ayon_core.ui.components import (
     AYButton,
     AYContainer,
     AYHBoxLayout,
+    AYTabBar,
 )
 from ayon_core.ui.style_types import get_ayon_style
 
@@ -38,8 +39,6 @@ from .widgets import (
     OverviewWidget,
     ReportPageWidget,
     PublishFrame,
-
-    PublisherTabsWidget,
 
     SaveBtn,
     ResetBtn,
@@ -173,7 +172,7 @@ class PublisherWindow(QtWidgets.QDialog):
 
         context_label = ContextBreadcrumb(header_widget)
 
-        tabs_widget = PublisherTabsWidget(header_widget)
+        tabs_widget = AYTabBar(header_widget)
         create_tab = tabs_widget.add_tab("Create", "create")
         tabs_widget.add_tab("Publish", "publish")
         tabs_widget.add_tab("Report", "report")
@@ -1495,7 +1494,7 @@ class ErrorsMessageBox(ErrorMessageBox):
         return output
 
     def _create_content(self, content_layout):
-        tabs_widget = PublisherTabsWidget(self)
+        tabs_widget = AYTabBar(self)
 
         stack_widget = QtWidgets.QFrame(self._content_widget)
         stack_layout = QtWidgets.QStackedLayout(stack_widget)

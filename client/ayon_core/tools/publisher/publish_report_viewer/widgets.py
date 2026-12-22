@@ -19,13 +19,13 @@ from ayon_core.tools.utils import (
     get_qt_icon,
 )
 from ayon_core.pipeline.publish.report import PublishReport
-from ayon_core.tools.publisher.widgets.tabs_widget import PublisherTabsWidget
 from ayon_core.ui.components import (
     AYButton,
     AYCheckBox,
     AYFrame,
     AYLineEdit,
     AYSpinBox,
+    AYTabBar,
 )
 from ayon_core.ui.style_types import get_ayon_style
 
@@ -986,7 +986,7 @@ class DetailsWidget(QtWidgets.QWidget):
 
         header_layout = QtWidgets.QHBoxLayout(header_widget)
         header_layout.setSpacing(6)
-        header_layout.setContentsMargins(5, 5, 5, 5)
+        header_layout.setContentsMargins(0, 0, 0, 0)
         search_layout = QtWidgets.QHBoxLayout()
         search_layout.setContentsMargins(0, 0, 0, 0)
         search_layout.setSpacing(2)
@@ -1029,7 +1029,7 @@ class DetailsWidget(QtWidgets.QWidget):
 
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
+        layout.setSpacing(6)
         layout.addWidget(header_widget, 0)
         layout.addWidget(matches_view, 0)
         layout.addWidget(output_frame, 1)
@@ -1983,7 +1983,9 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
         # Tabs and their content, moved to the popup and back
         details_tab_widget = QtWidgets.QWidget(details_widget)
 
-        details_tabs = PublisherTabsWidget(details_tab_widget)
+        details_tabs = AYTabBar(
+            details_tab_widget, variant=AYTabBar.Variants.Underline
+        )
         details_tabs.add_tab("Logs", "logs")
         details_tabs.add_tab("Plugins Details", "plugins")
         details_tabs.add_tab("Crashed plugins", "crashed")
@@ -1994,19 +1996,14 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
             icon="open_in_new",
             tooltip="Open in separate window",
         )
+        details_tabs.add_corner_widget(details_popup_btn)
 
         details_stack = QtWidgets.QStackedWidget(details_tab_widget)
 
-        details_header_layout = QtWidgets.QHBoxLayout()
-        details_header_layout.setContentsMargins(0, 0, 0, 0)
-        details_header_layout.addWidget(details_tabs, 0)
-        details_header_layout.addStretch(1)
-        details_header_layout.addWidget(details_popup_btn, 0)
-
         details_tab_layout = QtWidgets.QVBoxLayout(details_tab_widget)
-        details_tab_layout.setSpacing(0)
+        details_tab_layout.setSpacing(8)
         details_tab_layout.setContentsMargins(0, 0, 0, 0)
-        details_tab_layout.addLayout(details_header_layout, 0)
+        details_tab_layout.addWidget(details_tabs, 0)
         details_tab_layout.addWidget(details_stack, 1)
 
         details_layout = QtWidgets.QVBoxLayout(details_widget)

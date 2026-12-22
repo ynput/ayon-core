@@ -1,40 +1,37 @@
 from __future__ import annotations
 
-import typing
+from qtpy import QtCore, QtGui, QtWidgets
 
-from qtpy import QtWidgets, QtCore, QtGui
-
-from ayon_core.ui.components import AYButton, AYHBoxLayout
-
-if typing.TYPE_CHECKING:
-    from .typing import TabIdentifier
-
+from ..style_types import get_ayon_style, get_ayon_style_data
+from ..variants import AYTabBarVariants, QPushButtonVariants
+from .buttons import AYButton
+from .layouts import AYHBoxLayout
 
 _BADGE_GAP = 6
 
 
-class PublisherTabBtn(AYButton):
+class _TabButton(AYButton):
     tab_clicked = QtCore.Signal(str)
 
     def __init__(
         self,
-        identifier: TabIdentifier,
+        identifier: str,
         label: str,
+        variant: QPushButtonVariants,
         parent: QtWidgets.QWidget,
     ) -> None:
-        super().__init__(
-            label,
-            parent,
-            variant=AYButton.Variants.Nav,
-            checkable=True,
-        )
-        self._identifier: TabIdentifier = identifier
-        self._active: bool = False
-        self._badge_text: str = ""
+        super().__init__(label, parent, variant=variant, checkable=True)
+        self._identifier = identifier
+        self._active = False
+        self._badge_text = ""
         self._badge_color: QtGui.QColor | None = None
         self._badge_text_color: QtGui.QColor | None = None
 
         self.clicked.connect(self._on_click)
+
+    def set_active(self, active: bool) -> None:
+        self._active = active
+        self.setChecked(active)
 
     def set_badge(
         self,
@@ -80,7 +77,8 @@ class PublisherTabBtn(AYButton):
 
         option = QtWidgets.QStyleOptionButton()
         self.initStyleOption(option)
-        content_rect = self.style().subElementRect(
+        # With QSS 'self.style()' does not know paddings of the variant
+        content_rect = get_ayon_style().subElementRect(
             QtWidgets.QStyle.SE_PushButtonContents, option, self
         )
         label_width = self.fontMetrics().horizontalAdvance(self.text())
@@ -101,56 +99,66 @@ class PublisherTabBtn(AYButton):
         painter.drawText(rect, QtCore.Qt.AlignCenter, self._badge_text)
 
     def _on_click(self) -> None:
-        # Only 'set_current_tab' changes the checked state
+        # Only 'AYTabBar.set_current_tab' changes the checked state
         self.setChecked(self._active)
-        self.tab_clicked.emit(self.identifier)
-
-    @property
-    def identifier(self) -> TabIdentifier:
-        return self._identifier
-
-    def activate(self) -> None:
-        if self._active:
-            return
-        self._active = True
-        self.setChecked(True)
-
-    def deactivate(self) -> None:
-        if not self._active:
-            return
-        self._active = False
-        self.setChecked(False)
+        self.tab_clicked.emit(self._identifier)
 
 
-class PublisherTabsWidget(QtWidgets.QWidget):
+class AYTabBar(QtWidgets.QWidget):
+    """Row of tabs with one current tab.
+
+    The bar does not hold the pages, connect 'tab_changed' to show the page
+        of the current tab.
+    """
+
+    Variants = AYTabBarVariants
+    # Previous and current tab identifier
     tab_changed = QtCore.Signal(str, str)
 
-    def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
+    def __init__(
+        self,
+        parent: QtWidgets.QWidget | None = None,
+        variant: AYTabBarVariants = AYTabBarVariants.Default,
+    ) -> None:
         super().__init__(parent)
 
-        btns_layout = AYHBoxLayout(self, margin=0, spacing=4)
+        style_data = get_ayon_style_data("AYTabBar", variant.value)
 
-        self._btns_layout = btns_layout
+        layout = AYHBoxLayout(self, margin=0, spacing=style_data["spacing"])
+        layout.setContentsMargins(*style_data["padding"])
+        layout.addStretch(1)
 
-        self._current_identifier: TabIdentifier | None = None
-        self._buttons_by_identifier: dict[str, PublisherTabBtn] = {}
+        self._style_data = style_data
+        self._layout = layout
+        self._current_identifier: str | None = None
+        self._buttons_by_identifier: dict[str, _TabButton] = {}
 
-    def is_current_tab(self, identifier: TabIdentifier) -> bool:
-        return self._current_identifier == identifier
-
-    def add_tab(
-        self, label: str, identifier: TabIdentifier
-    ) -> PublisherTabBtn:
-        button = PublisherTabBtn(identifier, label, self)
-        button.tab_clicked.connect(self._on_tab_click)
-        self._btns_layout.addWidget(button, 0)
+    def add_tab(self, label: str, identifier: str) -> AYButton:
+        button = _TabButton(
+            identifier,
+            label,
+            QPushButtonVariants(self._style_data["tab-variant"]),
+            self,
+        )
+        button.tab_clicked.connect(self.set_current_tab)
+        self._layout.insertWidget(len(self._buttons_by_identifier), button, 0)
         self._buttons_by_identifier[identifier] = button
 
         if self._current_identifier is None:
             self.set_current_tab(identifier)
         return button
 
-    def set_current_tab(self, identifier: TabIdentifier) -> None:
+    def add_corner_widget(self, widget: QtWidgets.QWidget) -> None:
+        """Add a widget to the right end of the bar."""
+        self._layout.addWidget(widget, 0)
+
+    def current_tab(self) -> str | None:
+        return self._current_identifier
+
+    def is_current_tab(self, identifier: str) -> bool:
+        return self._current_identifier == identifier
+
+    def set_current_tab(self, identifier: str) -> None:
         if identifier == self._current_identifier:
             return
 
@@ -163,16 +171,14 @@ class PublisherTabsWidget(QtWidgets.QWidget):
         self._current_identifier = identifier
 
         if old_btn is not None:
-            old_btn.deactivate()
-        new_btn.activate()
+            old_btn.set_active(False)
+        new_btn.set_active(True)
+        self.update()
         self.tab_changed.emit(old_identifier, identifier)
-
-    def current_tab(self) -> TabIdentifier | None:
-        return self._current_identifier
 
     def set_tab_badge(
         self,
-        identifier: TabIdentifier,
+        identifier: str,
         text: str,
         color: str | None = None,
         text_color: str | None = None,
@@ -181,5 +187,28 @@ class PublisherTabsWidget(QtWidgets.QWidget):
         if button is not None:
             button.set_badge(text, color, text_color)
 
-    def _on_tab_click(self, identifier: TabIdentifier) -> None:
-        self.set_current_tab(identifier)
+    def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        line_width = self._style_data["line-width"]
+        if not line_width:
+            return
+        painter = QtGui.QPainter(self)
+        width = self.width()
+        height = self.height()
+        painter.fillRect(
+            QtCore.QRect(0, height - line_width, width, line_width),
+            QtGui.QColor(self._style_data["line-color"]),
+        )
+        button = self._buttons_by_identifier.get(self._current_identifier)
+        current_width = self._style_data["current-line-width"]
+        if button is None or not current_width:
+            return
+        # Drawn over the line of the bar
+        painter.fillRect(
+            QtCore.QRect(
+                button.x(),
+                height - current_width,
+                button.width(),
+                current_width,
+            ),
+            QtGui.QColor(self._style_data["current-line-color"]),
+        )
