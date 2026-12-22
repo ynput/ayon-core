@@ -7,6 +7,8 @@ from ..variants import AYTabBarVariants, QPushButtonVariants
 from .buttons import AYButton
 from .layouts import AYHBoxLayout
 
+# Space between icon and label drawn by the button drawer
+_ICON_GAP = 3
 _BADGE_GAP = 6
 
 
@@ -17,10 +19,13 @@ class _TabButton(AYButton):
         self,
         identifier: str,
         label: str,
+        icon: str | None,
         variant: QPushButtonVariants,
         parent: QtWidgets.QWidget,
     ) -> None:
-        super().__init__(label, parent, variant=variant, checkable=True)
+        super().__init__(
+            label, parent, variant=variant, icon=icon, checkable=True
+        )
         self._identifier = identifier
         self._active = False
         self._badge_text = ""
@@ -82,6 +87,8 @@ class _TabButton(AYButton):
             QtWidgets.QStyle.SE_PushButtonContents, option, self
         )
         label_width = self.fontMetrics().horizontalAdvance(self.text())
+        if self._icon:
+            label_width += self._icon_size + _ICON_GAP
         rect = self._get_badge_rect()
         left = content_rect.left() + label_width + _BADGE_GAP
         rect.moveTopLeft(
@@ -133,10 +140,16 @@ class AYTabBar(QtWidgets.QWidget):
         self._current_identifier: str | None = None
         self._buttons_by_identifier: dict[str, _TabButton] = {}
 
-    def add_tab(self, label: str, identifier: str) -> AYButton:
+    def add_tab(
+        self,
+        label: str,
+        identifier: str,
+        icon: str | None = None,
+    ) -> AYButton:
         button = _TabButton(
             identifier,
             label,
+            icon,
             QPushButtonVariants(self._style_data["tab-variant"]),
             self,
         )

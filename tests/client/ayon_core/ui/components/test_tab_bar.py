@@ -8,7 +8,7 @@ from ayon_core.ui.components import AYButton, AYContainer, AYTabBar
 
 
 class TabBarTest(WidgetTest):
-    """Tests all AYTabBar variants with a badge and a corner button."""
+    """Tests all AYTabBar variants with icons, a badge and a corner button."""
 
     size = (400, 120)
     tolerance = 0.0
@@ -22,9 +22,9 @@ class TabBarTest(WidgetTest):
         self._bars: list[AYTabBar] = []
         for variant in AYTabBar.Variants:
             bar = AYTabBar(container, variant=variant)
-            bar.add_tab("Logs", "logs")
+            bar.add_tab("Logs", "logs", icon="subject")
             bar.add_tab("Plugins", "plugins")
-            bar.add_tab("Crashed", "crashed")
+            bar.add_tab("Crashed", "crashed", icon="error")
             bar.set_tab_badge("crashed", "2", "#ffc46e", "#16191d")
             bar.add_corner_widget(
                 AYButton(
@@ -45,10 +45,9 @@ class TabBarTest(WidgetTest):
         return [self.select_crashed]
 
 
-def _create_bar(qtbot, variant=AYTabBar.Variants.Default, parent=None):
-    bar = AYTabBar(parent, variant=variant)
-    if parent is None:
-        qtbot.addWidget(bar)
+def _create_bar(qtbot, variant=AYTabBar.Variants.Default):
+    bar = AYTabBar(variant=variant)
+    qtbot.addWidget(bar)
     bar.add_tab("Logs", "logs")
     bar.add_tab("Plugins", "plugins")
     return bar
@@ -109,18 +108,19 @@ def test_underline_is_under_current_tab(qtbot):
 
 @pytest.mark.parametrize("variant", list(AYTabBar.Variants))
 @pytest.mark.parametrize("parent_has_qss", [False, True])
-def test_badge_is_next_to_label(qtbot, variant, parent_has_qss):
+@pytest.mark.parametrize("icon", [None, "error"])
+def test_badge_is_next_to_label(qtbot, variant, parent_has_qss, icon):
     parent = QtWidgets.QWidget()
     qtbot.addWidget(parent)
     if parent_has_qss:
         parent.setStyleSheet("QPushButton {padding: 0px;}")
-    bar = _create_bar(qtbot, variant, parent)
+    bar = AYTabBar(parent, variant=variant)
+    button = bar.add_tab("Logs", "logs", icon=icon)
     layout = QtWidgets.QHBoxLayout(parent)
     layout.addWidget(bar)
     bar.set_tab_badge("logs", "3", "#ff00ff", "#ff00ff")
     parent.show()
 
-    button = bar._buttons_by_identifier["logs"]
     image = button.grab().toImage()
     ratio = image.devicePixelRatio()
     y = image.height() // 2
@@ -132,4 +132,6 @@ def test_badge_is_next_to_label(qtbot, variant, parent_has_qss):
     )
     padding = button._style_data["text-padding"][1]
     label_right = padding + button.fontMetrics().horizontalAdvance("Logs")
+    if icon:
+        label_right += button._icon_size + 3
     assert label_right + 6 <= badge_left / ratio <= label_right + 8

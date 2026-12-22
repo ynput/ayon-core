@@ -1984,9 +1984,9 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
         details_tab_widget = QtWidgets.QWidget(details_widget)
 
         details_tabs = AYTabBar(details_tab_widget)
-        details_tabs.add_tab("Logs", "logs")
-        details_tabs.add_tab("Plugins Details", "plugins")
-        details_tabs.add_tab("Crashed plugins", "crashed")
+        details_tabs.add_tab("Logs", "logs", icon="subject")
+        details_tabs.add_tab("Plugin details", "plugins", icon="extension")
+        details_tabs.add_tab("Crashed plugins", "crashed", icon="error")
 
         details_popup_btn = AYButton(
             details_tab_widget,
