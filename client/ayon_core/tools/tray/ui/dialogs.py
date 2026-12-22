@@ -53,13 +53,10 @@ def _format_minutes(minutes):
 class UpdateDialog(QtWidgets.QDialog):
     """Ask user to restart AYON to use the new bundle.
 
-    User can postpone the dialog instead, by 'remind_minutes' or by hours
-    picked from the 'Remind me later' menu. Closing the dialog postpones
-    it by 'remind_minutes'.
+    User can postpone the dialog instead with the 'Remind me later' menu.
+    Closing the dialog postpones it by the shortest option.
 
     Args:
-        remind_minutes (int): Minutes of the first 'Remind me later'
-            option. The option is not available when 0.
         parent (Optional[QtWidgets.QWidget]): Parent widget.
 
     """
@@ -69,9 +66,9 @@ class UpdateDialog(QtWidgets.QDialog):
 
     _min_width = 400
     _min_height = 130
-    _remind_hours = (1, 2, 8, 24)
+    _remind_minutes = (5, 60, 2 * 60, 8 * 60, 24 * 60)
 
-    def __init__(self, remind_minutes, parent=None):
+    def __init__(self, parent=None):
         super().__init__(parent)
 
         icon = QtGui.QIcon(resources.get_ayon_icon_filepath())
@@ -109,19 +106,9 @@ class UpdateDialog(QtWidgets.QDialog):
         top_layout.addWidget(label_widget, 1)
 
         remind_menu = QtWidgets.QMenu(self)
-        if remind_minutes > 0:
-            action = remind_menu.addAction(
-                f"In {_format_minutes(remind_minutes)}"
-            )
-            action.setData(remind_minutes)
-            remind_menu.addSeparator()
-        for hours in self._remind_hours:
-            if hours * 60 == remind_minutes:
-                continue
-            action = remind_menu.addAction(
-                f"In {_format_minutes(hours * 60)}"
-            )
-            action.setData(hours * 60)
+        for minutes in self._remind_minutes:
+            action = remind_menu.addAction(f"In {_format_minutes(minutes)}")
+            action.setData(minutes)
         remind_btn = QtWidgets.QPushButton("Remind me later", self)
         remind_btn.setMenu(remind_menu)
 
@@ -155,8 +142,6 @@ class UpdateDialog(QtWidgets.QDialog):
         self._remind_menu = remind_menu
         self._restart_btn = restart_btn
 
-        self._remind_minutes = remind_minutes
-
         self.setStyleSheet(style.load_stylesheet())
 
     def close_silently(self):
@@ -166,7 +151,7 @@ class UpdateDialog(QtWidgets.QDialog):
     def reject(self):
         # Called by 'Escape' and window close
         super().reject()
-        self.postpone_requested.emit(self._remind_minutes)
+        self.postpone_requested.emit(self._remind_minutes[0])
 
     def _on_remind_action(self, action):
         self.hide()

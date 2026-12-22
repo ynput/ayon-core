@@ -13,7 +13,7 @@ from ayon_core.tools.tray.ui.dialogs import UpdateDialog  # noqa: E402
 
 @pytest.fixture
 def dialog(qapp):
-    dialog = UpdateDialog(5)
+    dialog = UpdateDialog()
     postponed = []
     restarted = []
     dialog.postpone_requested.connect(postponed.append)
@@ -75,19 +75,9 @@ def _menu_minutes(dialog):
     ]
 
 
-def test_remind_menu_starts_with_check_interval(qapp):
-    dialog = UpdateDialog(5)
-    assert _menu_minutes(dialog) == [5, None, 60, 2 * 60, 8 * 60, 24 * 60]
-
-
-def test_remind_menu_without_duplicate_interval(qapp):
-    dialog = UpdateDialog(2 * 60)
-    assert _menu_minutes(dialog) == [2 * 60, None, 60, 8 * 60, 24 * 60]
-
-
-def test_dialog_without_update_checks(qapp):
-    dialog = UpdateDialog(0)
-    assert _menu_minutes(dialog) == [60, 2 * 60, 8 * 60, 24 * 60]
+def test_remind_menu_options(qapp):
+    dialog = UpdateDialog()
+    assert _menu_minutes(dialog) == [5, 60, 2 * 60, 8 * 60, 24 * 60]
 
 
 @pytest.fixture

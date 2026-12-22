@@ -555,9 +555,7 @@ class TrayManager:
             return
 
         if self._outdated_dialog is None:
-            self._outdated_dialog = UpdateDialog(
-                self._update_check_interval // (60 * 1000)
-            )
+            self._outdated_dialog = UpdateDialog()
             self._outdated_dialog.restart_requested.connect(
                 self._restart_and_install
             )
