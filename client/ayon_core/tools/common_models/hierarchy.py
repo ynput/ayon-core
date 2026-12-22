@@ -806,6 +806,34 @@ class HierarchyModel:
                 return task_item
         return None
 
+    def fetch_task_type_item(
+        self, project_name: str, folder_id: str, task_name: str
+    ) -> TaskTypeItem | None:
+        """Query task type of a single task.
+
+        Refresh events are not triggered, so it can be called from
+        a background thread.
+
+        Args:
+            project_name (str): Project name.
+            folder_id (str): Folder id.
+            task_name (str): Task name.
+
+        Returns:
+            TaskTypeItem | None: Task type, None if the task does not exist.
+
+        """
+        task = ayon_api.get_task_by_name(
+            project_name, folder_id, task_name, fields={"type"}
+        )
+        project = self._controller.get_project_entity(project_name)
+        if not task or not project:
+            return None
+        for task_type in project["taskTypes"]:
+            if task_type["name"] == task["type"]:
+                return TaskTypeItem.from_project_item(task_type)
+        return None
+
     def get_task_items(
         self,
         project_name: str | None,

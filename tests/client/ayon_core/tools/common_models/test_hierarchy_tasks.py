@@ -111,6 +111,27 @@ def test_refresh_events_are_emitted_per_folder(get_tasks):
     ]
 
 
+@pytest.mark.parametrize(
+    "task, expected_icon",
+    [({"type": "Generic"}, "task"), ({"type": "Removed"}, None), (None, None)],
+)
+def test_fetch_task_type_item(monkeypatch, task, expected_icon):
+    monkeypatch.setattr(
+        hierarchy.ayon_api, "get_task_by_name", Mock(return_value=task)
+    )
+    model = _model()
+    model._controller.get_project_entity.return_value = {
+        "taskTypes": [{"name": "Generic", "shortName": "", "icon": "task"}]
+    }
+
+    item = model.fetch_task_type_item(PROJECT_NAME, "sh010", "animation")
+
+    assert (item.icon if item else None) == expected_icon
+    # It is called from a background thread
+    model._controller.emit_event.assert_not_called()
+    model._controller.get_task_type_items.assert_not_called()
+
+
 def _run_with_blocked_first_query(
     model: HierarchyModel, get_tasks: Mock, fail: bool
 ) -> dict[str, Any]:
