@@ -71,6 +71,7 @@ class QScrollAreaVariants(Enum):
 class QFrameVariants(Enum):
     Default = "default"
     Low = "low"
+    Low_Raised = "low-raised"
     Low_Square = "low-square"
     Low_Framed = "low-framed"
     Low_Framed_Thin = "low-framed-thin"
@@ -121,6 +122,8 @@ class QTreeViewVariants(Enum):
     Default = "default"
     Low = "low"
     High = "high"
+    # On the window background, header darker than the rows.
+    Dark_Header = "dark-header"
 
 
 class QStyledItemDelegateVariants(Enum):

@@ -9,7 +9,11 @@ from ayon_core.ui.components.task_queue import AsyncTask, get_task_queue
 from qtpy import QtCore, QtGui, QtWidgets
 
 from ayon_core.lib import Logger
-from ayon_core.tools.browser.ui.actions_utils import show_actions_menu
+from ayon_core.tools.browser.abstract import DefaultActionTrigger
+from ayon_core.tools.browser.ui.actions_utils import (
+    show_actions_menu,
+    sort_indexes_by_view_order,
+)
 from ayon_core.tools.browser.ui.browser_controller import (
     BrowserWidgetController,
 )
@@ -43,7 +47,7 @@ class BrowserWidget(AYContainer):
         super().__init__(
             *args,
             layout=AYContainer.Layout.HBox,
-            variant=AYContainer.Variants.High,
+            variant=AYContainer.Variants.Default,
             layout_margin=0,
             layout_spacing=4,
             **kwargs,
@@ -73,6 +77,8 @@ class BrowserWidget(AYContainer):
         self._prefetch_context_id = f"browser_prefetch_{id(self)}"
         for view in (self._table.table, self._table.card_view):
             view.selection_changed.connect(self._on_view_selection_changed)
+            view.doubleClicked.connect(self._on_double_click)
+            view.installEventFilter(self)
         self._inspector = ReviewInspector(self._controller)
         self._table.display_type_changed.connect(self._inspector.set_view)
         self._table.default_view_message.connect(
@@ -116,6 +122,9 @@ class BrowserWidget(AYContainer):
 
     def _build(self) -> None:
         main_splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
+        main_splitter.setAttribute(
+            QtCore.Qt.WidgetAttribute.WA_TranslucentBackground
+        )
         main_splitter.addWidget(self._slicer)
         main_splitter.addWidget(self._table)
         main_splitter.addWidget(self._inspector)
@@ -213,12 +222,20 @@ class BrowserWidget(AYContainer):
         return None
 
     def _get_selected_rows(self) -> list[dict[str, Any]]:
-        """Return row data of the rows selected in the active view."""
+        """Return row data of the rows selected in the active view.
+
+        The rows are in the order the view lists them.
+        """
         selection_model = self._table.active_view.selectionModel()
+        # The card view selects only the first column of a row, so
+        #   'selectedRows()' would return nothing there
+        indexes = [
+            proxy_idx
+            for proxy_idx in selection_model.selectedIndexes()
+            if proxy_idx.column() == 0
+        ]
         rows: list[dict[str, Any]] = []
-        for proxy_idx in selection_model.selectedIndexes():
-            if proxy_idx.column() != 0:
-                continue
+        for proxy_idx in sort_indexes_by_view_order(indexes):
             row_dict = proxy_idx.data(QtCore.Qt.ItemDataRole.UserRole)
             if row_dict:
                 rows.append(row_dict)
@@ -236,6 +253,93 @@ class BrowserWidget(AYContainer):
             if version_id:
                 version_ids.add(version_id)
         return version_ids
+
+    def eventFilter(self, obj: QtCore.QObject, event: QtCore.QEvent) -> bool:
+        """Run the default action when space bar is pressed in a view.
+
+        The view always takes the space bar, also when no action runs,
+        so it does not trigger a host hotkey or change the selection.
+        """
+        event_type = event.type()
+        if (
+            obj is self._table.active_view
+            and event_type in (
+                QtCore.QEvent.Type.ShortcutOverride,
+                QtCore.QEvent.Type.KeyPress,
+            )
+            and event.key() == QtCore.Qt.Key.Key_Space
+            and event.modifiers() == QtCore.Qt.KeyboardModifier.NoModifier
+        ):
+            if event_type == QtCore.QEvent.Type.ShortcutOverride:
+                # Space bar is a hotkey in most hosts (e.g. Maya, Nuke),
+                #   claim it so the key press is delivered to the view
+                event.accept()
+            # Skip key repeats to not run the action more than once
+            elif not event.isAutoRepeat():
+                self._trigger_default_action(
+                    self._get_focused_version_id(), "spacebar"
+                )
+            return True
+        return super().eventFilter(obj, event)
+
+    @staticmethod
+    def _get_index_row(index: QtCore.QModelIndex) -> dict[str, Any]:
+        """Return row data of the row at a view index."""
+        if not index.isValid():
+            return {}
+        index = index.sibling(index.row(), 0)
+        return index.data(QtCore.Qt.ItemDataRole.UserRole) or {}
+
+    def _get_focused_version_id(self) -> str | None:
+        """Return version ID of the row keyboard actions should apply to.
+
+        That is the only selected row, keyboard actions do nothing when
+        more rows or none are selected. Group headers that stand for
+        versions of more products, e.g. a Product header of same-named
+        products in multiple folders, have no single version to act on.
+        """
+        rows = self._get_selected_rows()
+        if len(rows) != 1 or self._is_versions_group_row(rows[0]):
+            return None
+        return self._get_row_version_id(rows[0])
+
+    def _on_double_click(self, index: QtCore.QModelIndex) -> None:
+        row_dict = self._get_index_row(index)
+        # Double click on a group header expands or collapses it
+        if (row_dict.get("id") or "").startswith("grp:"):
+            return
+        self._trigger_default_action(
+            self._get_row_version_id(row_dict), "double_click"
+        )
+
+    def _trigger_default_action(
+        self,
+        version_id: str | None,
+        trigger: DefaultActionTrigger,
+    ) -> bool:
+        """Run the action set in settings for a double click or space bar.
+
+        Args:
+            version_id: Version the user interacted with, if any.
+            trigger: What the user did.
+
+        Returns:
+            True if an action is set for the trigger and the version.
+        """
+        project_name = self._controller.current_project
+        if not project_name or not version_id:
+            log.debug(
+                "Default action (%s): no version row to run it on.", trigger
+            )
+            return False
+
+        try:
+            return self._controller.trigger_default_action(
+                project_name, version_id, trigger
+            )
+        except Exception:
+            log.warning("Failed to trigger default action", exc_info=True)
+            return False
 
     @staticmethod
     def _is_versions_group_row(row_dict: dict[str, Any]) -> bool:
@@ -269,7 +373,7 @@ class BrowserWidget(AYContainer):
 
     def _get_group_version_ids(
         self, group_rows: list[dict[str, Any]]
-    ) -> set[str] | None:
+    ) -> list[str] | None:
         """Return the version ids listed under group headers.
 
         Groups with all their versions loaded in the table use those,
@@ -284,7 +388,8 @@ class BrowserWidget(AYContainer):
             Version ids of the groups, or ``None`` when cancelled or the
             query failed.
         """
-        version_ids: set[str] = set()
+        # Ordered set
+        version_ids: dict[str, None] = {}
         query_group_ids: list[str] = []
         unknown_count = False
         query_count = 0
@@ -295,7 +400,7 @@ class BrowserWidget(AYContainer):
                 for child_row in child_rows:
                     version_id = self._get_row_version_id(child_row)
                     if version_id:
-                        version_ids.add(version_id)
+                        version_ids[version_id] = None
                 continue
             child_count = row_dict.get("child_count")
             if child_count is None:
@@ -320,9 +425,9 @@ class BrowserWidget(AYContainer):
             )
             try:
                 for group_id in query_group_ids:
-                    version_ids |= self._controller.get_group_version_ids(
-                        group_id
-                    )
+                    version_ids.update(dict.fromkeys(
+                        self._controller.get_group_version_ids(group_id)
+                    ))
             except Exception:
                 log.warning(
                     "Failed to query versions of groups", exc_info=True
@@ -341,7 +446,7 @@ class BrowserWidget(AYContainer):
             and not self._confirm_group_versions(len(version_ids))
         ):
             return None
-        return version_ids
+        return list(version_ids)
 
     def _get_selected_product_ids(self) -> set[str]:
         """Return product IDs of the rows selected in the active view.
@@ -447,7 +552,8 @@ class BrowserWidget(AYContainer):
         project_name = self._controller.current_project
         global_point = self._table.active_view.viewport().mapToGlobal(pos)
 
-        version_ids: set[str] = set()
+        # Ordered set, actions run in the order the view lists the rows
+        version_ids: dict[str, None] = {}
         group_rows: list[dict[str, Any]] = []
         for row_dict in self._get_selected_rows():
             if self._is_versions_group_row(row_dict):
@@ -455,13 +561,13 @@ class BrowserWidget(AYContainer):
                 continue
             version_id = self._get_row_version_id(row_dict)
             if version_id:
-                version_ids.add(version_id)
+                version_ids[version_id] = None
 
         if project_name and group_rows:
             group_version_ids = self._get_group_version_ids(group_rows)
             if group_version_ids is None:
                 return
-            version_ids |= group_version_ids
+            version_ids.update(dict.fromkeys(group_version_ids))
 
         if not version_ids or not project_name:
             log.debug("No version ids or project name")
@@ -469,7 +575,7 @@ class BrowserWidget(AYContainer):
 
         action_items = self._controller.get_action_items(
             project_name,
-            version_ids,
+            list(version_ids),
             "version",
             loaders_grouping=self._controller.loaders_grouping,
         )
@@ -491,7 +597,7 @@ class BrowserWidget(AYContainer):
         self._controller.trigger_action_item(
             identifier=action_item.identifier,
             project_name=project_name,
-            selected_ids=version_ids,
+            selected_ids=list(version_ids),
             selected_entity_type="version",
             data=action_item.data,
             options=options,

@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 class CollectStatus(pyblish.api.InstancePlugin, AYONPyblishPluginMixin):
     """Allow to define version status for published version.
-    It is possible to change setttings so user can set status in publisher UI.
+    It is possible to change settings so user can set status in publisher UI.
     """
 
     order = pyblish.api.CollectorOrder + 0.499
@@ -117,8 +117,8 @@ class CollectStatus(pyblish.api.InstancePlugin, AYONPyblishPluginMixin):
             if status_profile:
                 cls.log.warning(
                     f"Default status '{default_status}' is not available"
-                    f" on project: {project_entity['name']}"
-                    f"Using '{statuses[0]}' instead."
+                    f" on project: {project_entity['name']}."
+                    f" Using '{statuses[0]}' instead."
                 )
             default_status = statuses[0]
 

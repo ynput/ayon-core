@@ -20,6 +20,11 @@ from ayon_core.tools.utils.lib import center_window
 
 from .browser_widget import BrowserWidget
 
+DEFAULT_ACTION_TRIGGER_LABELS = {
+    "double_click": "Double click",
+    "spacebar": "Space bar",
+}
+
 
 class LoadErrorMessageBox(ErrorMessageBox):
     def __init__(self, messages, parent=None):
@@ -87,7 +92,7 @@ class BrowserWindow(AYContainer):
         super().__init__(
             parent,
             layout=AYContainer.Layout.HBox,
-            variant=AYContainer.Variants.High,
+            variant=AYContainer.Variants.Default,
             layout_margin=8,
             layout_spacing=8,
         )
@@ -127,6 +132,10 @@ class BrowserWindow(AYContainer):
         controller.register_event_callback(
             "loader.action.finished",
             self._on_loader_action_finished,
+        )
+        controller.register_event_callback(
+            "default_action.triggered",
+            self._on_default_action_triggered,
         )
         controller.register_event_callback(
             "ayon.connection.opened",
@@ -224,6 +233,19 @@ class BrowserWindow(AYContainer):
 
         box = LoadErrorMessageBox(error_info, self)
         box.show()
+
+    def _on_default_action_triggered(self, event):
+        """Tell the user when no action was available to trigger."""
+        if event["action_label"] is not None:
+            return
+
+        trigger_label = DEFAULT_ACTION_TRIGGER_LABELS[event["trigger"]]
+        names = ", ".join(f"'{name}'" for name in event["action_names"])
+        self._show_toast_message(
+            f"{trigger_label}: no action available for this version"
+            f" (tried {names})",
+            success=False,
+        )
 
     def _on_loader_action_finished(self, event):
         crashed = event["crashed"]

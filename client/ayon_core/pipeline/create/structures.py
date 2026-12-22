@@ -6,7 +6,15 @@ from uuid import uuid4
 from dataclasses import dataclass
 from enum import Enum
 import typing
-from typing import Optional, Dict, List, Any, Iterator, Iterable
+from typing import (
+    Any,
+    Callable,
+    ItemsView,
+    Iterable,
+    Iterator,
+    KeysView,
+    ValuesView,
+)
 
 from ayon_core.lib import TrackDictChangesItem, Logger
 from ayon_core.lib.attribute_definitions import (
@@ -51,7 +59,7 @@ class ParentFlags(IntEnum):
 @dataclass
 class ButtonCallbackInfo:
     """Button callback info passed to button definition callback."""
-    create_context: "CreateContext"
+    create_context: CreateContext
     instance_ids: list[str | None]
 
 
@@ -72,7 +80,7 @@ class ProductTypeItem:
 
     """
     product_type: str
-    label: Optional[str] = None
+    label: str | None = None
 
     @classmethod
     def new(
@@ -80,8 +88,8 @@ class ProductTypeItem:
         *,
         product_type: str,
         label: str,
-        **unknown,
-    ) -> "ProductTypeItem":
+        **unknown: Any,
+    ) -> ProductTypeItem:
         if unknown:
             unknown_keys = ", ".join(f"'{k}'" for k in unknown.keys())
             log.info(
@@ -94,7 +102,7 @@ class ProductTypeItem:
         )
 
     @classmethod
-    def from_data(cls, data: dict[str, Any]) -> "ProductTypeItem":
+    def from_data(cls, data: dict[str, Any]) -> ProductTypeItem:
         return cls.new(**data)
 
 
@@ -106,16 +114,16 @@ class ConvertorItem:
         label (str): Label which will be shown in UI.
     """
 
-    def __init__(self, identifier, label):
+    def __init__(self, identifier: str, label: str) -> None:
         self._id = str(uuid4())
         self.identifier = identifier
         self.label = label
 
     @property
-    def id(self):
+    def id(self) -> str:
         return self._id
 
-    def to_data(self):
+    def to_data(self) -> dict[str, str]:
         return {
             "id": self.id,
             "identifier": self.identifier,
@@ -123,7 +131,7 @@ class ConvertorItem:
         }
 
     @classmethod
-    def from_data(cls, data):
+    def from_data(cls, data: dict[str, str]) -> ConvertorItem:
         obj = cls(data["identifier"], data["label"])
         obj._id = data["id"]
         return obj
@@ -136,15 +144,15 @@ class InstanceMember:
     Implement and use!
     """
 
-    def __init__(self, instance, name):
+    def __init__(self, instance: CreatedInstance, name: str) -> None:
         self.instance = instance
 
-        instance.add_members(self)
+        instance.add_members([self])
 
         self.name = name
-        self._actions = []
+        self._actions: list[dict[str, Any]] = []
 
-    def add_action(self, label, callback):
+    def add_action(self, label: str, callback: Callable[[], Any]) -> None:
         self._actions.append({
             "label": label,
             "callback": callback
@@ -261,15 +269,23 @@ class AttributeValues:
     Has dictionary like methods. Not all of them are allowed all the time.
 
     Args:
-        parent (Union[CreatedInstance, PublishAttributes]): Parent object.
+        parent (CreatedInstance | PublishAttributes): Parent object.
         key (str): Key of attribute values.
-        attr_defs (List[AbstractAttrDef]): Definitions of value type
+        attr_defs (Iterable[AbstractAttrDef]): Definitions of value type
             and properties.
-        values (dict): Values after possible conversion.
-        origin_data (dict): Values loaded from host before conversion.
+        values (dict[str, Any]): Values after possible conversion.
+        origin_data (dict[str, Any] | None): Values loaded from host before
+            conversion.
 
     """
-    def __init__(self, parent, key, attr_defs, values, origin_data=None):
+    def __init__(
+        self,
+        parent: CreatedInstance | PublishAttributes,
+        key: str,
+        attr_defs: Iterable[AbstractAttrDef],
+        values: dict[str, Any],
+        origin_data: dict[str, Any] | None = None,
+    ) -> None:
         self._parent = parent
         self._key = key
         if origin_data is None:
@@ -278,8 +294,8 @@ class AttributeValues:
 
         attr_defs = list(attr_defs)
 
-        attr_defs_by_key = {}
-        button_defs_by_key = {}
+        attr_defs_by_key: dict[str, AbstractAttrDef] = {}
+        button_defs_by_key: dict[str, ButtonDef] = {}
         for attr_def in attr_defs:
             if attr_def.is_value_def:
                 attr_defs_by_key[attr_def.key] = attr_def
@@ -296,7 +312,7 @@ class AttributeValues:
         self._attr_defs_by_key = attr_defs_by_key
         self._button_defs_by_key = button_defs_by_key
 
-        self._data = {}
+        self._data: dict[str, Any] = {}
         for attr_def in attr_defs:
             value = values.get(attr_def.key)
             if value is None:
@@ -306,58 +322,60 @@ class AttributeValues:
             if converted_value == value:
                 self._data[attr_def.key] = value
 
-    def __setitem__(self, key, value):
+    def __setitem__(self, key: str, value: Any) -> None:
         if key not in self._attr_defs_by_key:
             raise KeyError("Key \"{}\" was not found.".format(key))
 
         self.update({key: value})
 
-    def __getitem__(self, key):
+    def __getitem__(self, key: str) -> Any:
         if key not in self._attr_defs_by_key:
             return self._data[key]
         return self._data.get(key, self._attr_defs_by_key[key].default)
 
-    def __contains__(self, key):
+    def __contains__(self, key: str) -> bool:
         return key in self._attr_defs_by_key
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[str]:
         for key in self._attr_defs_by_key:
             yield key
 
-    def get(self, key, default=None):
+    def get(self, key: str, default: Any = None) -> Any:
         if key in self._attr_defs_by_key:
             return self[key]
         return default
 
-    def keys(self):
+    def keys(self) -> KeysView[str]:
         return self._attr_defs_by_key.keys()
 
-    def values(self):
+    def values(self) -> Iterator[Any]:
         for key in self._attr_defs_by_key.keys():
             yield self._data.get(key)
 
-    def items(self):
+    def items(self) -> Iterator[tuple[str, Any]]:
         for key in self._attr_defs_by_key.keys():
             yield key, self._data.get(key)
 
-    def get_attr_def(self, key, default=None):
+    def get_attr_def(
+        self, key: str, default: AbstractAttrDef | None = None
+    ) -> AbstractAttrDef | None:
         button_def = self._button_defs_by_key.get(key)
         if button_def is not None:
             return button_def
         return self._attr_defs_by_key.get(key, default)
 
-    def update(self, value):
+    def update(self, value: dict[str, Any]) -> None:
         changes = self._update(value)
         if changes:
             self._parent.attribute_value_changed(self._key, changes)
 
-    def pop(self, key, default=None):
+    def pop(self, key: str, default: Any = None) -> Any:
         value, changes = self._pop(key, default)
         if changes:
             self._parent.attribute_value_changed(self._key, changes)
         return value
 
-    def set_value(self, value):
+    def set_value(self, value: dict[str, Any]) -> None:
         pop_keys = set(self._data.keys()) - set(value.keys())
         changes = self._update(value)
         for key in pop_keys:
@@ -367,31 +385,31 @@ class AttributeValues:
         if changes:
             self._parent.attribute_value_changed(self._key, changes)
 
-    def reset_values(self):
+    def reset_values(self) -> None:
         self._data = {}
 
-    def mark_as_stored(self):
+    def mark_as_stored(self) -> None:
         self._origin_data = copy.deepcopy(self._data)
 
     @property
-    def attr_defs(self):
+    def attr_defs(self) -> list[AbstractAttrDef]:
         """Pointer to attribute definitions.
 
         Returns:
-            List[AbstractAttrDef]: Attribute definitions.
+            list[AbstractAttrDef]: Attribute definitions.
         """
 
         return list(self._attr_defs)
 
     @property
-    def origin_data(self):
+    def origin_data(self) -> dict[str, Any]:
         return copy.deepcopy(self._origin_data)
 
-    def data_to_store(self):
+    def data_to_store(self) -> dict[str, Any]:
         """Create new dictionary with data to store.
 
         Returns:
-            Dict[str, Any]: Attribute values that should be stored.
+            dict[str, Any]: Attribute values that should be stored.
         """
 
         output = {}
@@ -403,16 +421,16 @@ class AttributeValues:
                 output[key] = attr_def.default
         return output
 
-    def get_serialized_attr_defs(self):
+    def get_serialized_attr_defs(self) -> list[dict[str, Any]]:
         """Serialize attribute definitions to json serializable types.
 
         Returns:
-            List[Dict[str, Any]]: Serialized attribute definitions.
+            list[dict[str, Any]]: Serialized attribute definitions.
         """
 
         return serialize_attr_defs(self._attr_defs)
 
-    def _update(self, value):
+    def _update(self, value: dict[str, Any]) -> dict[str, Any]:
         changes = {}
         for key, key_value in dict(value).items():
             if key in self._data and self._data.get(key) == key_value:
@@ -421,13 +439,13 @@ class AttributeValues:
             changes[key] = key_value
         return changes
 
-    def _pop(self, key, default):
+    def _pop(self, key: str, default: Any) -> tuple[Any, dict[str, Any]]:
         has_key = key in self._data
         value = self._data.pop(key, default)
         # Remove attribute definition if is 'UnknownDef'
         # - gives option to get rid of unknown values
         attr_def = self._attr_defs_by_key.get(key)
-        changes = {}
+        changes: dict[str, Any] = {}
         if isinstance(attr_def, UnknownDef):
             self._attr_defs_by_key.pop(key)
             self._attr_defs.remove(attr_def)
@@ -438,9 +456,10 @@ class AttributeValues:
 
 class CreatorAttributeValues(AttributeValues):
     """Creator specific attribute values of an instance."""
+    _parent: CreatedInstance
 
     @property
-    def instance(self):
+    def instance(self) -> CreatedInstance:
         return self._parent
 
 
@@ -450,9 +469,10 @@ class PublishAttributeValues(AttributeValues):
     Values are for single plugin which can be on `CreatedInstance`
     or context values stored on `CreateContext`.
     """
+    _parent: PublishAttributes
 
     @property
-    def publish_attributes(self):
+    def publish_attributes(self) -> PublishAttributes:
         return self._parent
 
 
@@ -463,21 +483,30 @@ class PublishAttributes:
     Keep information about attribute definitions and their values.
 
     Args:
-        parent(CreatedInstance, CreateContext): Parent for which will be
+        parent (CreatedInstance | CreateContext): Parent for which will be
             data stored and from which are data loaded.
-        origin_data(dict): Loaded data by plugin class name.
+        origin_data (dict[str, dict[str, Any]]): Loaded data by plugin
+            class name.
 
     """
-    def __init__(self, parent, origin_data):
+    def __init__(
+        self,
+        parent: CreatedInstance | CreateContext,
+        origin_data: dict[str, dict[str, Any]],
+    ) -> None:
         self._parent = parent
         self._origin_data = copy.deepcopy(origin_data)
 
-        self._data = copy.deepcopy(origin_data)
+        self._data: dict[str, PublishAttributeValues | dict[str, Any]] = (
+            copy.deepcopy(origin_data)
+        )
 
-    def __getitem__(self, key):
+    def __getitem__(
+        self, key: str
+    ) -> PublishAttributeValues | dict[str, Any]:
         return self._data[key]
 
-    def __setitem__(self, key, value):
+    def __setitem__(self, key: str, value: dict[str, Any]) -> None:
         """Set value for plugin.
 
         Args:
@@ -491,25 +520,29 @@ class PublishAttributes:
         else:
             self._data[key] = value
 
-    def __delitem__(self, key):
+    def __delitem__(self, key: str) -> None:
         self.pop(key)
 
-    def __contains__(self, key):
+    def __contains__(self, key: str) -> bool:
         return key in self._data
 
-    def keys(self):
+    def keys(self) -> KeysView[str]:
         return self._data.keys()
 
-    def values(self):
+    def values(
+        self,
+    ) -> ValuesView[PublishAttributeValues | dict[str, Any]]:
         return self._data.values()
 
-    def items(self):
+    def items(
+        self,
+    ) -> ItemsView[str, PublishAttributeValues | dict[str, Any]]:
         return self._data.items()
 
-    def get(self, key, default=None):
+    def get(self, key: str, default: Any = None) -> Any:
         return self._data.get(key, default)
 
-    def update(self, value):
+    def update(self, value: dict[str, dict[str, Any]]) -> None:
         """Set values for multiple plugins.
 
         Args:
@@ -519,15 +552,20 @@ class PublishAttributes:
         for key, plugin_value in value.items():
             self[key] = plugin_value
 
-    def pop(self, key, default=None):
+    def pop(self, key: str, default: Any = None) -> Any:
         """Remove or reset value for plugin.
 
         Plugin values are reset to defaults if plugin is available but
         data of plugin which was not found are removed.
 
         Args:
-            key(str): Plugin name.
-            default: Default value if plugin was not found.
+            key (str): Plugin name.
+            default (Any): Default value if plugin was not found.
+
+        Returns:
+            Any: Values of the plugin before removal or reset, or 'default'
+                if plugin was not found.
+
         """
 
         if key not in self._data:
@@ -548,10 +586,10 @@ class PublishAttributes:
         )
         return output
 
-    def mark_as_stored(self):
+    def mark_as_stored(self) -> None:
         self._origin_data = copy.deepcopy(self.data_to_store())
 
-    def data_to_store(self):
+    def data_to_store(self) -> dict[str, dict[str, Any]]:
         """Convert attribute values to "data to store"."""
         output = {}
         for key, attr_value in self._data.items():
@@ -562,38 +600,50 @@ class PublishAttributes:
         return output
 
     @property
-    def origin_data(self):
+    def origin_data(self) -> dict[str, dict[str, Any]]:
         return copy.deepcopy(self._origin_data)
 
-    def attribute_value_changed(self, key, changes):
+    def attribute_value_changed(
+        self, key: str, changes: dict[str, Any] | None
+    ) -> None:
         self._parent.publish_attribute_value_changed(key, changes)
 
     def set_publish_plugin_attr_defs(
         self,
         plugin_name: str,
-        attr_defs: List[AbstractAttrDef],
-        value: Optional[Dict[str, Any]] = None
-    ):
+        attr_defs: list[AbstractAttrDef],
+        value: dict[str, Any] | None = None
+    ) -> None:
         """Set attribute definitions for plugin.
 
         Args:
             plugin_name (str): Name of plugin.
-            attr_defs (List[AbstractAttrDef]): Attribute definitions.
-            value (Optional[Dict[str, Any]]): Attribute values.
+            attr_defs (list[AbstractAttrDef]): Attribute definitions.
+            value (dict[str, Any] | None): Attribute values.
 
         """
         # TODO what if 'attr_defs' is 'None'?
+        origin_value = None
         if value is None:
-            value = self._data.get(plugin_name)
+            current_value = self._data.get(plugin_name)
+            # Keep current values and origin data when attribute
+            #   definitions are set again
+            if isinstance(current_value, AttributeValues):
+                origin_value = current_value.origin_data
+                current_value = current_value.data_to_store()
+            value = current_value
 
         if value is None:
             value = {}
 
+        if origin_value is None:
+            origin_value = value
+
         self._data[plugin_name] = PublishAttributeValues(
-            self, plugin_name, attr_defs, value, value
+            self, plugin_name, attr_defs, value, origin_value
         )
 
-    def serialize_attributes(self):
+    def serialize_attributes(self) -> dict[str, dict[str, Any]]:
         attr_defs = {}
         plugin_values = {}
         for plugin_name, attrs_value in self._data.items():
@@ -609,7 +659,9 @@ class PublishAttributes:
             "plugin_values": plugin_values,
         }
 
-    def deserialize_attributes(self, data):
+    def deserialize_attributes(
+        self, data: dict[str, dict[str, Any]]
+    ) -> None:
         origin_data = self._origin_data
         current_data = self._data
         self._data = {}
@@ -638,13 +690,13 @@ class PublishAttributes:
 class InstanceContextInfo:
     def __init__(
         self,
-        folder_path: Optional[str],
-        task_name: Optional[str],
+        folder_path: str | None,
+        task_name: str | None,
         folder_is_valid: bool,
         task_is_valid: bool,
-    ):
-        self.folder_path: Optional[str] = folder_path
-        self.task_name: Optional[str] = task_name
+    ) -> None:
+        self.folder_path: str | None = folder_path
+        self.task_name: str | None = task_name
         self.folder_is_valid: bool = folder_is_valid
         self.task_is_valid: bool = task_is_valid
 
@@ -680,10 +732,12 @@ class CreatedInstance:
     Args:
         product_type (str): Product type that will be created.
         product_name (str): Name of product that will be created.
-        data (Dict[str, Any]): Data used for filling product name or override
+        data (dict[str, Any]): Data used for filling product name or override
             data from already existing instance.
         creator (BaseCreator): Creator responsible for instance.
-        product_base_type (Optional[str]): Product base type that will be
+        transient_data (dict[str, Any] | None): Data stored for lifetime
+            of instance object.
+        product_base_type (str | None): Product base type that will be
             created. If not provided then product base type is taken from
             creator plugin. If creator does not have product base type then
             deprecation warning is raised.
@@ -714,11 +768,11 @@ class CreatedInstance:
         self,
         product_type: str,
         product_name: str,
-        data: Dict[str, Any],
-        creator: "BaseCreator",
-        transient_data: Optional[Dict[str, Any]] = None,
-        product_base_type: Optional[str] = None
-    ):
+        data: dict[str, Any],
+        creator: BaseCreator,
+        transient_data: dict[str, Any] | None = None,
+        product_base_type: str | None = None
+    ) -> None:
         """Initialize CreatedInstance."""
         # fallback to product type for backward compatibility
         if not product_base_type:
@@ -734,14 +788,14 @@ class CreatedInstance:
 
         # Instance members may have actions on them
         # TODO implement members logic
-        self._members = []
+        self._members: list[InstanceMember] = []
 
         # Data that can be used for lifetime of object
         if transient_data is None:
             transient_data = {}
         self._transient_data = transient_data
         self._is_mandatory: bool = False
-        self._parent_instance_id: Optional[str] = None
+        self._parent_instance_id: str | None = None
         self._parent_flags: int = 0
 
         # Create a copy of passed data to avoid changing them on the fly
@@ -768,7 +822,7 @@ class CreatedInstance:
             data["folderPath"] = asset_name
 
         # QUESTION Does it make sense to have data stored as ordered dict?
-        self._data = collections.OrderedDict()
+        self._data: dict[str, Any] = collections.OrderedDict()
         # QUESTION Do we need this "id" information on instance?
         item_id = data.get("id")
         # TODO use only 'AYON_INSTANCE_ID' when all hosts support it
@@ -821,7 +875,7 @@ class CreatedInstance:
             creator_attr_defs, creator_values
         )
 
-    def __str__(self):
+    def __str__(self) -> str:
         return (
             "<CreatedInstance {product[name]}"
             " ({product[type]}[{creator_identifier}])> {data}"
@@ -832,13 +886,13 @@ class CreatedInstance:
         )
 
     # --- Dictionary like methods ---
-    def __getitem__(self, key):
+    def __getitem__(self, key: str) -> Any:
         return self._data[key]
 
-    def __contains__(self, key):
+    def __contains__(self, key: str) -> bool:
         return key in self._data
 
-    def __setitem__(self, key, value):
+    def __setitem__(self, key: str, value: Any) -> None:
         # Validate immutable keys
         if key in self.__immutable_keys:
             if value == self._data.get(key):
@@ -864,10 +918,10 @@ class CreatedInstance:
             self.id, {key: value}
         )
 
-    def get(self, key, default=None):
+    def get(self, key: str, default: Any = None) -> Any:
         return self._data.get(key, default)
 
-    def pop(self, key, *args, **kwargs):
+    def pop(self, key: str, *args: Any, **kwargs: Any) -> Any:
         # Raise exception if is trying to pop key which is immutable
         if key in self.__immutable_keys:
             raise ImmutableKeyError(key)
@@ -882,13 +936,13 @@ class CreatedInstance:
             )
         return output
 
-    def keys(self):
+    def keys(self) -> KeysView[str]:
         return self._data.keys()
 
-    def values(self):
+    def values(self) -> ValuesView[Any]:
         return self._data.values()
 
-    def items(self):
+    def items(self) -> ItemsView[str, Any]:
         return self._data.items()
     # ------
 
@@ -919,7 +973,7 @@ class CreatedInstance:
         return self._group_label
 
     @property
-    def origin_data(self):
+    def origin_data(self) -> dict[str, Any]:
         output = copy.deepcopy(self._orig_data)
         output["creator_attributes"] = self.creator_attributes.origin_data
         output["publish_attributes"] = self.publish_attributes.origin_data
@@ -927,15 +981,15 @@ class CreatedInstance:
         return output
 
     @property
-    def creator_identifier(self):
+    def creator_identifier(self) -> str:
         return self._data["creator_identifier"]
 
     @property
-    def creator_label(self):
+    def creator_label(self) -> str:
         return self._creator.label or self.creator_identifier
 
     @property
-    def id(self):
+    def id(self) -> str:
         """Instance identifier.
 
         Returns:
@@ -945,7 +999,7 @@ class CreatedInstance:
         return self._data["instance_id"]
 
     @property
-    def data(self):
+    def data(self) -> CreatedInstance:
         """Legacy access to data.
 
         Access to data is needed to modify values.
@@ -958,7 +1012,7 @@ class CreatedInstance:
         return self
 
     @property
-    def transient_data(self):
+    def transient_data(self) -> dict[str, Any]:
         """Data stored for lifetime of instance object.
 
         These data are not stored to scene and will be lost on object
@@ -971,7 +1025,7 @@ class CreatedInstance:
         node itself.
 
         Returns:
-            Dict[str, Any]: Dictionary object where you can store data related
+            dict[str, Any]: Dictionary object where you can store data related
                 to instance for lifetime of instance object.
         """
 
@@ -1005,7 +1059,7 @@ class CreatedInstance:
         self._create_context.instance_requirement_changed(self.id)
 
     @property
-    def parent_instance_id(self) -> Optional[str]:
+    def parent_instance_id(self) -> str | None:
         return self._parent_instance_id
 
     @property
@@ -1013,12 +1067,12 @@ class CreatedInstance:
         return self._parent_flags
 
     def set_parent(
-        self, instance_id: Optional[str], flags: int
+        self, instance_id: str | None, flags: int
     ) -> None:
         """Set parent instance id and parenting flags.
 
         Args:
-            instance_id (Optional[str]): Parent instance id.
+            instance_id (str | None): Parent instance id.
             flags (int): Parenting flags.
 
         """
@@ -1037,12 +1091,12 @@ class CreatedInstance:
         if changed:
             self._create_context.instance_parent_changed(self.id)
 
-    def changes(self):
+    def changes(self) -> TrackDictChangesItem:
         """Calculate and return changes."""
 
         return TrackDictChangesItem(self.origin_data, self.data_to_store())
 
-    def mark_as_stored(self):
+    def mark_as_stored(self) -> None:
         """Should be called when instance data are stored.
 
         Origin data are replaced by current data so changes are cleared.
@@ -1099,7 +1153,7 @@ class CreatedInstance:
         """
         return self._transient_data.get("has_promised_context", False)
 
-    def data_to_store(self):
+    def data_to_store(self) -> dict[str, Any]:
         """Collect data that contain json parsable types.
 
         It is possible to recreate the instance using these data.
@@ -1109,7 +1163,7 @@ class CreatedInstance:
                 are not ordered anymore.
 
         Returns:
-            OrderedDict: Ordered dictionary with instance data.
+            dict[str, Any]: Ordered dictionary with instance data.
         """
 
         output = collections.OrderedDict()
@@ -1132,15 +1186,19 @@ class CreatedInstance:
 
         return output
 
-    def set_create_attr_defs(self, attr_defs, value=None):
+    def set_create_attr_defs(
+        self,
+        attr_defs: list[AbstractAttrDef],
+        value: dict[str, Any] | None = None,
+    ) -> None:
         """Create plugin updates create attribute definitions.
 
         Method called by create plugin when attribute definitions should
             be changed.
 
         Args:
-            attr_defs (List[AbstractAttrDef]): Attribute definitions.
-            value (Optional[Dict[str, Any]]): Values of attribute definitions.
+            attr_defs (list[AbstractAttrDef]): Attribute definitions.
+            value (dict[str, Any] | None): Values of attribute definitions.
                 Current values are used if not passed in.
 
         """
@@ -1166,18 +1224,18 @@ class CreatedInstance:
     @classmethod
     def from_existing(
         cls,
-        instance_data: Dict[str, Any],
-        creator: "BaseCreator",
-        transient_data: Optional[Dict[str, Any]] = None,
-    ) -> "CreatedInstance":
+        instance_data: dict[str, Any],
+        creator: BaseCreator,
+        transient_data: dict[str, Any] | None = None,
+    ) -> CreatedInstance:
         """Convert instance data from workfile to CreatedInstance.
 
         Args:
-            instance_data (Dict[str, Any]): Data in a structure ready for
+            instance_data (dict[str, Any]): Data in a structure ready for
                 'CreatedInstance' object.
             creator (BaseCreator): Creator plugin which is creating the
                 instance of for which the instance belongs.
-            transient_data (Optional[dict[str, Any]]): Instance transient
+            transient_data (dict[str, Any] | None): Instance transient
                 data.
 
         Returns:
@@ -1220,22 +1278,26 @@ class CreatedInstance:
             self.id, {"families": families}
         )
 
-    def attribute_value_changed(self, key, changes):
+    def attribute_value_changed(
+        self, key: str, changes: dict[str, Any]
+    ) -> None:
         """A value changed.
 
         Args:
             key (str): Key of attribute values.
-            changes (Dict[str, Any]): Changes in values.
+            changes (dict[str, Any]): Changes in values.
 
         """
         self._create_context.instance_values_changed(self.id, {key: changes})
 
-    def set_publish_plugin_attr_defs(self, plugin_name, attr_defs):
+    def set_publish_plugin_attr_defs(
+        self, plugin_name: str, attr_defs: list[AbstractAttrDef]
+    ) -> None:
         """Set attribute definitions for publish plugin.
 
         Args:
-            plugin_name(str): Name of publish plugin.
-            attr_defs(List[AbstractAttrDef]): Attribute definitions.
+            plugin_name (str): Name of publish plugin.
+            attr_defs (list[AbstractAttrDef]): Attribute definitions.
 
         """
         self.publish_attributes.set_publish_plugin_attr_defs(
@@ -1245,12 +1307,14 @@ class CreatedInstance:
             self.id, plugin_name
         )
 
-    def publish_attribute_value_changed(self, plugin_name, value):
+    def publish_attribute_value_changed(
+        self, plugin_name: str, value: dict[str, Any] | None
+    ) -> None:
         """Method called from PublishAttributes.
 
         Args:
             plugin_name (str): Plugin name.
-            value (Dict[str, Any]): Changes in values for the plugin.
+            value (dict[str, Any] | None): Changes in values for the plugin.
 
         """
         self._create_context.instance_values_changed(
@@ -1262,7 +1326,7 @@ class CreatedInstance:
             },
         )
 
-    def add_members(self, members):
+    def add_members(self, members: Iterable[InstanceMember]) -> None:
         """Currently unused method."""
 
         for member in members:
@@ -1270,7 +1334,7 @@ class CreatedInstance:
                 self._members.append(member)
 
     @property
-    def _create_context(self):
+    def _create_context(self) -> CreateContext:
         """Get create context.
 
         Returns:

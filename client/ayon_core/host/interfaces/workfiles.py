@@ -96,6 +96,51 @@ class OpenWorkfileOptionalData(_WorkfileOptionalData):
     data_version = 1
 
 
+class NewWorkfileOptionalData(_WorkfileOptionalData):
+    """Optional data to start a new workfile."""
+    data_version = 1
+
+    def __init__(
+        self,
+        *,
+        project_entity: Optional[dict[str, Any]] = None,
+        anatomy: Optional["Anatomy"] = None,
+        project_settings: Optional[dict[str, Any]] = None,
+        workdir: Optional[str] = None,
+        **kwargs
+    ):
+        super().__init__(
+            project_entity=project_entity,
+            anatomy=anatomy,
+            project_settings=project_settings,
+            **kwargs
+        )
+        self.workdir = workdir
+
+    def get_workdir(
+        self,
+        project_entity: dict[str, Any],
+        folder_entity: dict[str, Any],
+        task_entity: dict[str, Any],
+        host_name: str,
+        anatomy: "Anatomy",
+        project_settings: dict[str, Any],
+    ) -> str:
+        """Fill workdir if not provided."""
+        from ayon_core.pipeline.workfile.path_resolving import get_workdir
+
+        if self.workdir is not None:
+            return self.workdir
+        return get_workdir(
+            project_entity,
+            folder_entity,
+            task_entity,
+            host_name,
+            anatomy=anatomy,
+            project_settings=project_settings,
+        )
+
+
 class ListWorkfilesOptionalData(_WorkfileOptionalData):
     """Optional data to list workfiles."""
     data_version = 1
@@ -355,6 +400,18 @@ class OpenWorkfileContext:
 
 
 @dataclass
+class NewWorkfileContext:
+    data_version: int
+    project_name: str
+    project_entity: dict[str, Any]
+    folder_entity: dict[str, Any]
+    task_entity: dict[str, Any]
+    anatomy: "Anatomy"
+    project_settings: dict[str, Any]
+    workdir: str
+
+
+@dataclass
 class ListWorkfilesContext:
     data_version: int
     project_name: str
@@ -431,6 +488,38 @@ def get_open_workfile_context(
         project_entity=project_entity,
         anatomy=anatomy,
         project_settings=project_settings,
+    )
+
+
+def get_new_workfile_context(
+    project_name: str,
+    folder_entity: dict[str, Any],
+    task_entity: dict[str, Any],
+    host_name: str,
+    prepared_data: Optional[NewWorkfileOptionalData],
+) -> NewWorkfileContext:
+    if prepared_data is None:
+        prepared_data = NewWorkfileOptionalData()
+    (
+        project_entity, anatomy, project_settings
+    ) = prepared_data.get_project_data(project_name)
+    workdir = prepared_data.get_workdir(
+        project_entity,
+        folder_entity,
+        task_entity,
+        host_name,
+        anatomy,
+        project_settings,
+    )
+    return NewWorkfileContext(
+        data_version=prepared_data.data_version,
+        project_name=project_name,
+        project_entity=project_entity,
+        folder_entity=folder_entity,
+        task_entity=task_entity,
+        anatomy=anatomy,
+        project_settings=project_settings,
+        workdir=workdir,
     )
 
 
@@ -835,9 +924,11 @@ class IWorkfileHost(AbstractHost):
 
     """
     # Can be changed to False if the host integration needs to change context
-    #   after workfile is opened, useful if the integration stores and
-    #   retrieves context to metadata of the file
+    #   after workfile is opened or a new workfile is started, useful if
+    #   the integration stores and retrieves context to metadata of the file
     change_context_before_workfile_open = True
+    # Set to True if the host integration implements 'create_new_workfile'
+    supports_new_workfile = False
 
     @abstractmethod
     def save_workfile(self, dst_path: Optional[str] = None) -> None:
@@ -859,6 +950,34 @@ class IWorkfileHost(AbstractHost):
 
         """
         pass
+
+    def create_new_workfile(
+        self, new_workfile_context: NewWorkfileContext
+    ) -> None:
+        """Start a new empty workfile in the host.
+
+        Implement it and set 'supports_new_workfile' to 'True' to allow
+            starting a new workfile. Called by
+            'create_new_workfile_with_context', which also changes
+            the current context.
+
+        The context can be used to prepare the new workfile, e.g. its
+            resolution. Unsaved changes of the current workfile are
+            discarded.
+
+        The new workfile should stay unsaved. Some DCCs can only work in
+            a file that exists on disk. Then the integration saves
+            the new workfile itself and creates its workfile entity, e.g.
+            with 'save_workfile_with_context'.
+
+        Args:
+            new_workfile_context (NewWorkfileContext): Context of the new
+                workfile.
+
+        """
+        raise NotImplementedError(
+            f"Host '{self.name}' does not support starting a new workfile."
+        )
 
     @abstractmethod
     def get_current_workfile(self) -> Optional[str]:
@@ -1060,6 +1179,69 @@ class IWorkfileHost(AbstractHost):
         self._after_workfile_open(open_workfile_context)
         self._emit_workfile_open_event(event_data)
 
+    def create_new_workfile_with_context(
+        self,
+        folder_entity: dict[str, Any],
+        task_entity: dict[str, Any],
+        *,
+        prepared_data: Optional[NewWorkfileOptionalData] = None,
+    ) -> None:
+        """Start a new empty workfile in the context.
+
+        The current context is changed to the passed context. Unsaved
+            changes of the current workfile are discarded, ask a user to
+            save them before calling this.
+
+        The new workfile is not saved, unless the DCC needs a file on
+            disk. Then the integration saves it and creates the workfile
+            entity, see 'create_new_workfile'.
+
+        Available only if 'supports_new_workfile' is 'True'.
+
+        Args:
+            folder_entity (dict[str, Any]): Folder entity.
+            task_entity (dict[str, Any]): Task entity.
+            prepared_data (Optional[NewWorkfileOptionalData]): Prepared data
+                for speed enhancements.
+
+        """
+        if not self.supports_new_workfile:
+            raise NotImplementedError(
+                f"Host '{self.name}' does not support starting a new"
+                " workfile."
+            )
+
+        new_workfile_context = get_new_workfile_context(
+            self.get_current_project_name(),
+            folder_entity,
+            task_entity,
+            host_name=self.name,
+            prepared_data=prepared_data,
+        )
+
+        # Set 'AYON_WORKDIR' environment variable
+        os.environ["AYON_WORKDIR"] = new_workfile_context.workdir
+
+        if self.change_context_before_workfile_open:
+            self.set_current_context(
+                folder_entity,
+                task_entity,
+                reason=ContextChangeReason.workfile_new,
+                project_entity=new_workfile_context.project_entity,
+                anatomy=new_workfile_context.anatomy,
+            )
+
+        self.create_new_workfile(new_workfile_context)
+
+        if not self.change_context_before_workfile_open:
+            self.set_current_context(
+                folder_entity,
+                task_entity,
+                reason=ContextChangeReason.workfile_new,
+                project_entity=new_workfile_context.project_entity,
+                anatomy=new_workfile_context.anatomy,
+            )
+
     def list_workfiles(
         self,
         project_name: str,
@@ -1121,6 +1303,7 @@ class IWorkfileHost(AbstractHost):
             folder_entity,
             task_entity,
             host_name=self.name,
+            settings=list_workfiles_context.project_settings,
         )
         workdir = get_workdir_with_workdir_data(
             workdir_data,
@@ -1549,6 +1732,11 @@ class IWorkfileHost(AbstractHost):
             copy_workfile_context.dst_path,
             copy_workfile_context.folder_entity,
             copy_workfile_context.task_entity,
+            prepared_data=OpenWorkfileOptionalData(
+                project_entity=copy_workfile_context.project_entity,
+                anatomy=copy_workfile_context.anatomy,
+                project_settings=copy_workfile_context.project_settings,
+            ),
         )
 
     def _save_workfile_entity(
@@ -1630,6 +1818,7 @@ class IWorkfileHost(AbstractHost):
         folder_entity: dict[str, Any],
         task_entity: dict[str, Any],
         workdir: str,
+        project_settings: Optional[dict[str, Any]] = None,
     ) -> None:
         """Create extra folders in the workdir.
 
@@ -1639,6 +1828,8 @@ class IWorkfileHost(AbstractHost):
             folder_entity (dict[str, Any]): Folder entity.
             task_entity (dict[str, Any]): Task entity.
             workdir (str): Workdir where workfile/s will be stored.
+            project_settings (Optional[dict[str, Any]]): Project settings.
+                Queried if not passed.
 
         """
         from ayon_core.pipeline.workfile.path_resolving import (
@@ -1653,7 +1844,8 @@ class IWorkfileHost(AbstractHost):
             self.name,
             task_entity["taskType"],
             task_entity["name"],
-            project_name
+            project_name,
+            project_settings=project_settings,
         )
 
     def _get_workfile_event_data(
@@ -1758,7 +1950,8 @@ class IWorkfileHost(AbstractHost):
         self._create_extra_folders(
             save_workfile_context.folder_entity,
             save_workfile_context.task_entity,
-            workdir
+            workdir,
+            save_workfile_context.project_settings,
         )
 
     def _before_workfile_copy(
@@ -1798,6 +1991,7 @@ class IWorkfileHost(AbstractHost):
             copy_workfile_context.folder_entity,
             copy_workfile_context.task_entity,
             workdir,
+            copy_workfile_context.project_settings,
         )
 
     def _emit_workfile_open_event(

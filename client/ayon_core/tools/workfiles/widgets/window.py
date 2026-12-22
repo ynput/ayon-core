@@ -7,6 +7,7 @@ from ayon_core.pipeline.actions import WorkfileAreaType
 from ayon_core.pipeline.actions.workfile import (
     SAVE_AS_FORM_KEY,
     SAVE_CHANGES_FORM_KEY,
+    TASK_IN_USE_FORM_KEY,
 )
 from ayon_core.tools.attribute_defs import AttributeDefinitionsDialog
 from ayon_core.tools.utils import (
@@ -32,7 +33,11 @@ from ayon_core.ui.components import (
 from .files_widget import FilesWidget
 from .save_as_dialog import SaveAsDialog
 from .side_panel import SidePanelWidget
-from .utils import BaseOverlayFrame, save_changes_prompt
+from .utils import (
+    BaseOverlayFrame,
+    save_changes_prompt,
+    confirm_task_in_use,
+)
 
 WORKFILE_CSS_PATH = Path(__file__).parent / "workfiles_style.css"
 
@@ -81,9 +86,9 @@ class WorkfilesToolWindow(AYContainer):
         super().__init__(
             parent,
             layout=AYContainer.Layout.HBox,
-            variant=AYContainer.Variants.High,
-            layout_margin=16,
-            layout_spacing=16,
+            variant=AYContainer.Variants.Default,
+            layout_margin=8,
+            layout_spacing=8,
         )
         self.setWindowTitle(title)
         icon = QtGui.QIcon(resources.get_ayon_icon_filepath())
@@ -257,7 +262,7 @@ class WorkfilesToolWindow(AYContainer):
         header_widget = QtWidgets.QWidget(col_widget)
 
         files_filter_input = AYLineEdit(
-            placeholder="Filter files..",
+            placeholder="Filter files...",
             variant=AYLineEdit.Variants.Search_Field,
             parent=header_widget,
         )
@@ -460,8 +465,8 @@ class WorkfilesToolWindow(AYContainer):
                 result.message, message_type
             )
 
-        # Action continues when the form, Save As dialog or save changes
-        #   prompt is accepted
+        # Action continues when the form, Save As dialog, save changes
+        #   prompt or task in-use prompt is accepted
         form_values = None
         if result.form is not None:
             form_values = self._exec_action_form(
@@ -477,6 +482,12 @@ class WorkfilesToolWindow(AYContainer):
             save_changes = save_changes_prompt(self)
             if save_changes is not None:
                 form_values = {SAVE_CHANGES_FORM_KEY: save_changes}
+        elif result.show_task_in_use_form is not None:
+            task_in_use_form = result.show_task_in_use_form
+            if confirm_task_in_use(
+                self._controller, task_in_use_form.task_id, self
+            ):
+                form_values = {TASK_IN_USE_FORM_KEY: True}
         else:
             self._apply_action_result(result)
             return

@@ -29,7 +29,6 @@ from typing import Optional
 
 from qtpy import QtWidgets, QtCore, QtGui
 
-from ayon_core.style import get_objected_colors
 
 from ayon_core.pipeline.create import (
     InstanceContextInfo,
@@ -38,7 +37,10 @@ from ayon_core.pipeline.create import (
 from ayon_core.pipeline.publish.report import CONTEXT_ID
 
 
-from ayon_core.tools.utils import NiceCheckbox, BaseClickableFrame
+from ayon_core.tools.utils import BaseClickableFrame
+from ayon_core.ui.components import AYCheckBox, AYLabel
+from ayon_core.ui.style_types import get_ayon_style
+from ayon_core.ui.variants import QFrameVariants
 from ayon_core.tools.utils.lib import html_escape, checkstate_int_to_enum
 from ayon_core.tools.publisher.abstract import AbstractPublisherFrontend
 from ayon_core.tools.publisher.models.create import (
@@ -54,68 +56,67 @@ from ayon_core.tools.publisher.constants import (
     CONVERTOR_ITEM_GROUP,
 )
 
-from .widgets import AbstractInstanceView, InstancesSelection
+from .widgets import (
+    AbstractInstanceView,
+    InstancesSelection,
+    get_instance_context_label,
+    get_instance_group_name,
+    instance_matches_filter_text,
+    matches_filter_text,
+)
 
 
 class ListItemDelegate(QtWidgets.QStyledItemDelegate):
-    """Generic delegate for instance group.
+    """Delegate painting item backgrounds.
 
-    All indexes having `IS_GROUP_ROLE` data set to True will use
-    `group_item_paint` method to draw it's content otherwise default styled
-    item delegate paint method is used.
-
-    Goal is to draw group items with different colors for normal, hover and
-    pressed state.
+    Section headers (`IS_GROUP_ROLE`) and the context item are cards,
+    selection and hover are painted here, so they don't spread over the
+    indentation like the view's own item background.
     """
-    radius_ratio = 0.3
+    radius = 4
 
     def __init__(self, parent):
         super().__init__(parent)
 
-        group_color_info = get_objected_colors("publisher", "list-view-group")
+        # Same colors as cards in card view
+        style_model = get_ayon_style().model
 
-        self._group_colors = {
-            key: value.get_qcolor()
-            for key, value in group_color_info.items()
-        }
+        def card_color(state: str) -> QtGui.QColor:
+            style = style_model.get_style(
+                "QFrame", QFrameVariants.Popover.value, state
+            )
+            return QtGui.QColor(style["background-color"])
+
+        self._card_colors = (card_color("base"), card_color("hover"))
+        self._selected_colors = (
+            card_color("selected"), card_color("selected-hover")
+        )
 
     def paint(self, painter, option, index):
+        hovered = bool(option.state & QtWidgets.QStyle.State_MouseOver)
         if index.data(IS_GROUP_ROLE):
-            self.group_item_paint(painter, option, index)
-        else:
-            super().paint(painter, option, index)
+            self._paint_bg(painter, option, self._card_colors[hovered])
+            return
 
-    def group_item_paint(self, painter, option, index):
-        """Paint group item."""
-        self.initStyleOption(option, index)
+        if option.state & QtWidgets.QStyle.State_Selected:
+            self._paint_bg(painter, option, self._selected_colors[hovered])
+        elif index.data(INSTANCE_ID_ROLE) == CONTEXT_ID:
+            self._paint_bg(painter, option, self._card_colors[hovered])
+        elif hovered:
+            self._paint_bg(painter, option, self._card_colors[0])
+        super().paint(painter, option, index)
 
+    def _paint_bg(self, painter, option, color):
         bg_rect = QtCore.QRectF(
             option.rect.left(), option.rect.top() + 1,
             option.rect.width(), option.rect.height() - 2
         )
-        ratio = bg_rect.height() * self.radius_ratio
-        bg_path = QtGui.QPainterPath()
-        bg_path.addRoundedRect(
-            QtCore.QRectF(bg_rect), ratio, ratio
-        )
 
         painter.save()
-        painter.setRenderHints(
-            QtGui.QPainter.Antialiasing
-            | QtGui.QPainter.SmoothPixmapTransform
-            | QtGui.QPainter.TextAntialiasing
-        )
-
-        # Draw backgrounds
-        painter.fillPath(bg_path, self._group_colors["bg"])
-        selected = option.state & QtWidgets.QStyle.State_Selected
-        hovered = option.state & QtWidgets.QStyle.State_MouseOver
-        if selected and hovered:
-            painter.fillPath(bg_path, self._group_colors["bg-selected-hover"])
-
-        elif hovered:
-            painter.fillPath(bg_path, self._group_colors["bg-hover"])
-
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        painter.setPen(QtCore.Qt.NoPen)
+        painter.setBrush(color)
+        painter.drawRoundedRect(bg_rect, self.radius, self.radius)
         painter.restore()
 
 
@@ -148,18 +149,31 @@ class InstanceListItemWidget(QtWidgets.QWidget):
         product_name_label = QtWidgets.QLabel(instance_label, self)
         product_name_label.setObjectName("ListViewProductName")
 
-        active_checkbox = NiceCheckbox(parent=self)
+        context_label = AYLabel(
+            parent=self,
+            dim=True,
+            rel_text_size=-1,
+            elide_mode=QtCore.Qt.ElideRight,
+        )
+        # Folder and task are aligned in rows under each other
+        context_label.setAlignment(
+            QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter
+        )
+
+        active_checkbox = AYCheckBox(self)
 
         layout = QtWidgets.QHBoxLayout(self)
         layout.setSpacing(6)
-        layout.setContentsMargins(2, 0, 2, 0)
-        layout.addWidget(product_name_label)
-        layout.addStretch(1)
-        layout.addWidget(active_checkbox)
+        # Checkbox and name aligned with the group rows
+        layout.setContentsMargins(4, 4, 6, 4)
+        layout.addWidget(product_name_label, 0)
+        layout.addWidget(context_label, 1)
+        layout.addWidget(active_checkbox, 0)
 
         for widget in (
             self,
             product_name_label,
+            context_label,
             active_checkbox,
         ):
             widget.setAttribute(QtCore.Qt.WA_TranslucentBackground)
@@ -167,7 +181,9 @@ class InstanceListItemWidget(QtWidgets.QWidget):
         active_checkbox.stateChanged.connect(self._on_active_change)
 
         self._instance_label_widget = product_name_label
+        self._context_label = context_label
         self._active_checkbox = active_checkbox
+        self._update_context_label(instance)
 
         # Instance info
         self._has_valid_context = context_info.is_valid
@@ -237,6 +253,7 @@ class InstanceListItemWidget(QtWidgets.QWidget):
         label = instance.label
         if label != self._instance_label_widget.text():
             self._instance_label_widget.setText(html_escape(label))
+        self._update_context_label(instance)
 
         self._is_mandatory = instance.is_mandatory
         self._instance_is_active = instance.is_active
@@ -249,6 +266,10 @@ class InstanceListItemWidget(QtWidgets.QWidget):
 
     def is_parent_active(self) -> bool:
         return self._parent_is_active
+
+    def _update_context_label(self, instance: InstanceItem) -> None:
+        self._context_label.setText(get_instance_context_label(instance))
+        self._context_label.setToolTip(instance.folder_path or "")
 
     def _used_parent_active(self) -> bool:
         parent_enabled = True
@@ -312,11 +333,19 @@ class ListContextWidget(QtWidgets.QFrame):
     def __init__(self, parent):
         super().__init__(parent)
 
-        label_widget = QtWidgets.QLabel(CONTEXT_LABEL, self)
+        label_widget = AYLabel(
+            CONTEXT_LABEL,
+            parent=self,
+            icon="description",
+            icon_size=16,
+            icon_color=get_ayon_style().model.palette()[
+                "--md-sys-color-on-surface-variant-dark"
+            ],
+        )
 
         layout = QtWidgets.QHBoxLayout(self)
         layout.setSpacing(6)
-        layout.setContentsMargins(5, 0, 2, 0)
+        layout.setContentsMargins(5, 4, 2, 4)
         layout.addWidget(
             label_widget, 1, QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter
         )
@@ -345,15 +374,34 @@ class InstanceListGroupWidget(BaseClickableFrame):
 
         self.group_name = group_name
 
-        name_label = QtWidgets.QLabel(group_name, self)
+        palette = get_ayon_style().model.palette()
+        expand_label = AYLabel(
+            parent=self,
+            icon="chevron_right",
+            icon_size=18,
+            icon_color=palette["--md-sys-color-on-surface-variant-dark"],
+        )
+        name_label = AYLabel(group_name, parent=self)
+        count_label = AYLabel(
+            parent=self,
+            rel_text_size=-1,
+            text_color=get_ayon_style().model.palette()[
+                "--md-ref-palette-neutral-variant50"
+            ],
+        )
 
-        toggle_checkbox = NiceCheckbox(parent=self)
+        toggle_checkbox = AYCheckBox(self)
 
         layout = QtWidgets.QHBoxLayout(self)
         layout.setSpacing(6)
-        layout.setContentsMargins(2, 0, 2, 0)
+        layout.setContentsMargins(4, 5, 6, 5)
+        layout.addWidget(expand_label, 0)
         layout.addWidget(
-            name_label, 1, QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter
+            name_label, 0, QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter
+        )
+        layout.addStretch(1)
+        layout.addWidget(
+            count_label, 0, QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter
         )
         layout.addWidget(toggle_checkbox, 0)
 
@@ -366,7 +414,17 @@ class InstanceListGroupWidget(BaseClickableFrame):
         self._expected_checkstate = None
 
         self.name_label = name_label
+        self.count_label = count_label
         self.toggle_checkbox = toggle_checkbox
+        self._expand_label = expand_label
+
+    def set_count(self, active_count: int, count: int) -> None:
+        self.count_label.setText(f"{active_count}/{count}")
+
+    def set_expanded(self, expanded: bool) -> None:
+        self._expand_label.set_icon(
+            "expand_more" if expanded else "chevron_right"
+        )
 
     def set_checkstate(self, state):
         """Change checkstate of "active" checkbox.
@@ -406,9 +464,11 @@ class InstanceTreeView(QtWidgets.QTreeView):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
-        self.setIndentation(20)
+        self.setIndentation(24)
         self.setObjectName("InstanceListView")
         self.setHeaderHidden(True)
+        # Sections show their own expand icon
+        self.setRootIsDecorated(False)
         self.setExpandsOnDoubleClick(False)
         self.setSelectionMode(
             QtWidgets.QAbstractItemView.ExtendedSelection
@@ -485,6 +545,12 @@ class InstanceListView(AbstractInstanceView):
         )
         instance_view.toggle_requested.connect(self._on_toggle_request)
         instance_view.double_clicked.connect(self.double_clicked)
+        instance_view.expanded.connect(
+            lambda index: self._on_view_expand_change(index, True)
+        )
+        instance_view.collapsed.connect(
+            lambda index: self._on_view_expand_change(index, False)
+        )
 
         self._group_items = {}
         self._group_widgets = {}
@@ -502,6 +568,9 @@ class InstanceListView(AbstractInstanceView):
         self._convertor_group_item = None
         self._convertor_group_widget = None
         self._convertor_items_by_id = {}
+
+        self._filter_text: str = ""
+        self._filtered_out_ids: set[str] = set()
 
         self._instance_view = instance_view
         self._instance_delegate = instance_delegate
@@ -529,6 +598,8 @@ class InstanceListView(AbstractInstanceView):
             return
 
         activity = None
+        count = 0
+        active_count = 0
         for (
             instance_id, instance_group_name
         ) in self._group_by_instance_id.items():
@@ -536,16 +607,19 @@ class InstanceListView(AbstractInstanceView):
                 continue
 
             instance_widget = self._widgets_by_id.get(instance_id)
-            if not instance_widget:
+            if not instance_widget or instance_id in self._filtered_out_ids:
                 continue
 
+            count += 1
+            is_active = int(instance_widget.is_active())
+            active_count += is_active
             if activity is None:
-                activity = int(instance_widget.is_active())
+                activity = is_active
 
-            elif activity != instance_widget.is_active():
+            elif activity != is_active:
                 activity = -1
-                break
 
+        widget.set_count(active_count, count)
         if activity is None:
             return
 
@@ -588,7 +662,7 @@ class InstanceListView(AbstractInstanceView):
                 if self._parent_grouping:
                     continue
 
-            group_label = instance.group_label
+            group_label = get_instance_group_name(instance, self.group_by)
             group_names.add(group_label)
             instances_by_group_name[group_label].append(instance)
             self._group_by_instance_id[instance.id] = group_label
@@ -672,7 +746,11 @@ class InstanceListView(AbstractInstanceView):
                         is_orpaned_item,
                     )
 
-                    item.setData(instance.product_name, SORT_VALUE_ROLE)
+                    # Same product names are sorted by their folder
+                    item.setData(
+                        f"{instance.product_name} {instance.folder_path}",
+                        SORT_VALUE_ROLE,
+                    )
                     item.setData(instance.product_name, GROUP_ROLE)
 
                     if not self._parent_grouping:
@@ -695,7 +773,10 @@ class InstanceListView(AbstractInstanceView):
                     else:
                         parent_item = self._items_by_id[parent_id]
 
-                    parent_item.appendRows(items)
+                    # 'appendRows' in Qt 5 doesn't set the model to
+                    #   children of the items
+                    for item in items:
+                        parent_item.appendRow(item)
 
         ids_order = []
         ids_queue = collections.deque()
@@ -791,13 +872,17 @@ class InstanceListView(AbstractInstanceView):
         if sort_at_the_end:
             self._proxy_model.sort(0)
 
+        self._apply_filter()
+
     def _make_sure_context_item_exists(self) -> bool:
         if self._context_item is not None:
             return False
 
         root_item = self._instance_model.invisibleRootItem()
         context_item = QtGui.QStandardItem()
-        context_item.setData(0, SORT_VALUE_ROLE)
+        # Sort values of top level items are strings to compare them
+        #   reliably, context is first, convertors and groups follow
+        context_item.setData("0", SORT_VALUE_ROLE)
         context_item.setData(CONTEXT_ID, INSTANCE_ID_ROLE)
 
         root_item.appendRow(context_item)
@@ -833,7 +918,7 @@ class InstanceListView(AbstractInstanceView):
             created_new_items = True
             group_item = QtGui.QStandardItem()
             group_item.setData(CONVERTOR_ITEM_GROUP, GROUP_ROLE)
-            group_item.setData(1, SORT_VALUE_ROLE)
+            group_item.setData("1", SORT_VALUE_ROLE)
             group_item.setData(True, IS_GROUP_ROLE)
             group_item.setFlags(QtCore.Qt.ItemIsEnabled)
 
@@ -847,6 +932,11 @@ class InstanceListView(AbstractInstanceView):
                 CONVERTOR_ITEM_GROUP, self._instance_view
             )
             widget.toggle_checkbox.setVisible(False)
+            widget.expand_change_requested.connect(
+                lambda: self._toggle_item_expanded(
+                    self._convertor_group_item
+                )
+            )
 
             self._instance_view.setIndexWidget(proxy_index, widget)
 
@@ -888,7 +978,7 @@ class InstanceListView(AbstractInstanceView):
 
             group_item = QtGui.QStandardItem()
             group_item.setData(group_name, GROUP_ROLE)
-            group_item.setData(group_name, SORT_VALUE_ROLE)
+            group_item.setData(f"2{group_name}", SORT_VALUE_ROLE)
             group_item.setData(True, IS_GROUP_ROLE)
             group_item.setFlags(QtCore.Qt.ItemIsEnabled)
             self._group_items[group_name] = group_item
@@ -986,6 +1076,11 @@ class InstanceListView(AbstractInstanceView):
             proxy_index = self._proxy_model.mapFromSource(index)
             widget = InstanceListGroupWidget(label, self._instance_view)
             widget.toggle_checkbox.setVisible(False)
+            widget.expand_change_requested.connect(
+                lambda: self._toggle_item_expanded(
+                    self._missing_parent_item
+                )
+            )
             self._instance_view.setIndexWidget(proxy_index, widget)
         return self._missing_parent_item
 
@@ -1055,8 +1150,69 @@ class InstanceListView(AbstractInstanceView):
                 if children:
                     _queue.append((set(children), widget.is_active()))
 
+        self._apply_filter()
+
+    def set_filter_text(self, text: str) -> None:
+        if text == self._filter_text:
+            return
+        self._filter_text = text
+        self._apply_filter()
+
+    def _apply_filter(self) -> None:
+        filter_text = self._filter_text
+        filtered_out_ids = set()
+        if filter_text:
+            if not matches_filter_text(filter_text, CONTEXT_LABEL):
+                filtered_out_ids.add(CONTEXT_ID)
+            filtered_out_ids.update(
+                instance.id
+                for instance in self._controller.get_instance_items()
+                if not instance_matches_filter_text(filter_text, instance)
+            )
+        self._filtered_out_ids = filtered_out_ids
+
+        hidden_selection = QtCore.QItemSelection()
+        self._update_rows_visibility(QtCore.QModelIndex(), hidden_selection)
+        if not hidden_selection.isEmpty():
+            self._instance_view.selectionModel().select(
+                hidden_selection,
+                QtCore.QItemSelectionModel.Deselect
+                | QtCore.QItemSelectionModel.Rows,
+            )
+
         for group_name in self._group_items:
             self._update_group_checkstate(group_name)
+
+    def _update_rows_visibility(
+        self,
+        parent_index: QtCore.QModelIndex,
+        hidden_selection: QtCore.QItemSelection,
+    ) -> bool:
+        """Hide rows filtered out, parents of visible rows stay visible.
+
+        Parents of visible rows are expanded while filtering.
+
+        Returns:
+            bool: Any row under the parent is visible.
+
+        """
+        selection_model = self._instance_view.selectionModel()
+        any_visible = False
+        for row in range(self._proxy_model.rowCount(parent_index)):
+            index = self._proxy_model.index(row, 0, parent_index)
+            visible = self._update_rows_visibility(index, hidden_selection)
+            if visible and self._filter_text:
+                self._instance_view.expand(index)
+            item_id = index.data(INSTANCE_ID_ROLE)
+            if item_id is None:
+                visible = visible or not self._filter_text
+            elif item_id not in self._filtered_out_ids:
+                visible = True
+            self._instance_view.setRowHidden(row, parent_index, not visible)
+            if not visible and selection_model.isSelected(index):
+                hidden_selection.select(index, index)
+            any_visible = any_visible or visible
+        return any_visible
 
     def _get_root_ids_with_active(self) -> list[tuple[set[str], bool]]:
         """Top level instance ids with their parent active state.
@@ -1140,12 +1296,21 @@ class InstanceListView(AbstractInstanceView):
         self.selection_changed.emit()
 
     def _on_expand_toggle_request(self, group_name: str) -> None:
-        group_item = self._group_items.get(group_name)
-        if not group_item:
+        self._toggle_item_expanded(self._group_items.get(group_name))
+
+    def _toggle_item_expanded(self, item: QtGui.QStandardItem | None) -> None:
+        if item is None:
             return
-        proxy_index = self._proxy_model.mapFromSource(group_item.index())
+        proxy_index = self._proxy_model.mapFromSource(item.index())
         new_state = not self._instance_view.isExpanded(proxy_index)
         self._instance_view.setExpanded(proxy_index, new_state)
+
+    def _on_view_expand_change(
+        self, proxy_index: QtCore.QModelIndex, expanded: bool
+    ) -> None:
+        widget = self._instance_view.indexWidget(proxy_index)
+        if isinstance(widget, InstanceListGroupWidget):
+            widget.set_expanded(expanded)
 
     def _on_group_toggle_request(
         self, group_name: str, state: int | QtCore.Qt.CheckState
@@ -1164,7 +1329,8 @@ class InstanceListView(AbstractInstanceView):
         for row in range(group_item.rowCount()):
             child = group_item.child(row)
             instance_id = child.data(INSTANCE_ID_ROLE)
-            instance_ids.add(instance_id)
+            if instance_id not in self._filtered_out_ids:
+                instance_ids.add(instance_id)
 
         self._toggle_active_state(active, instance_ids=instance_ids)
 
