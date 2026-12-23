@@ -183,23 +183,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         placeholders_widget = PlaceholdersWidget(
             placeholders_panel, show_add_button=False
         )
-        build_status_btn = AYButton(
-            "",
-            parent=placeholders_panel,
-            variant=AYButton.Variants.Text,
-            icon="description",
-        )
-        build_status_btn.setVisible(False)
-        build_progress_bar = QtWidgets.QProgressBar(placeholders_panel)
-        build_progress_bar.setRange(0, 0)
-        build_progress_bar.setTextVisible(False)
-        build_progress_bar.setFixedHeight(3)
-        build_progress_bar.setVisible(False)
         placeholders_panel.add_widget(placeholders_widget, stretch=1)
-        placeholders_panel.layout().addWidget(
-            build_status_btn, 0, QtCore.Qt.AlignLeft
-        )
-        placeholders_panel.layout().addWidget(build_progress_bar)
 
         # --- Editor panel ---
         editor_panel = AYContainer(
@@ -254,10 +238,45 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         view_stack.addWidget(splitter)
         view_stack.addWidget(template_build_page)
 
+        # Shared status footer visible on Create, Settings, and Build pages.
+        status_bar = AYContainer(
+            self,
+            layout=AYContainer.Layout.VBox,
+            layout_margin=0,
+            layout_spacing=4,
+        )
+        status_bar.layout().setContentsMargins(
+            PANEL_MARGIN, 4, PANEL_MARGIN, PANEL_MARGIN
+        )
+        build_status_btn = AYButton(
+            "",
+            parent=status_bar,
+            variant=AYButton.Variants.Text,
+            icon="description",
+        )
+        build_status_btn.setVisible(False)
+        build_progress_bar = QtWidgets.QProgressBar(status_bar)
+        build_progress_bar.setRange(0, 0)
+        build_progress_bar.setTextVisible(False)
+        build_progress_bar.setFixedHeight(3)
+        build_progress_bar.setVisible(False)
+        status_bar.layout().addWidget(
+            build_status_btn, 0, QtCore.Qt.AlignLeft
+        )
+        status_bar.layout().addWidget(build_progress_bar)
+        status_bar.setVisible(False)
+
         self.add_widget(context_bar)
         self.add_widget(divider_widget)
         self.add_widget(view_stack, stretch=1)
+        self.add_widget(status_bar)
 
+        context_bar.context_change_requested.connect(
+            self._on_context_change_request
+        )
+        context_bar.context_reset_requested.connect(
+            self._on_context_reset_request
+        )
         context_bar.execute_build_requested.connect(
             self._on_execute_build_request
         )
@@ -297,9 +316,6 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
             self._on_selection_change
         )
         placeholders_widget.create_requested.connect(self._on_create_request)
-        placeholders_widget.preset_create_requested.connect(
-            self._on_preset_create_request
-        )
         hint_widget.go_to_create_requested.connect(
             lambda: self.set_current_page(CREATE_VIEW_PAGE)
         )
@@ -309,7 +325,6 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         placeholders_widget.run_requested.connect(self._on_run_request)
         placeholders_widget.delete_requested.connect(self._on_remove_request)
         placeholders_widget.refresh_requested.connect(self._on_refresh_request)
-        pages_widget.currentChanged.connect(self._update_add_highlight)
         pages_widget.currentChanged.connect(self._update_preview_pane)
         editor_widget.create_requested.connect(self._on_create_confirmed)
         editor_widget.save_requested.connect(self._on_save_confirmed)
@@ -346,6 +361,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         self._splitter = splitter
         self._view_stack = view_stack
         self._template_build_page = template_build_page
+        self._status_bar = status_bar
         self._build_status_btn = build_status_btn
         self._build_progress_bar = build_progress_bar
 
@@ -458,6 +474,22 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
             BUILD_VIEW_PAGE,
         ):
             return
+        current_page = self._view_stack.currentIndex()
+        if (
+            current_page == SETTINGS_VIEW_PAGE
+            and page_index != SETTINGS_VIEW_PAGE
+        ):
+            if not self._confirm_discard_changes():
+                self._context_bar.set_current_page(SETTINGS_VIEW_PAGE)
+                return
+            if self._pages_widget.currentIndex() == EDITOR_PAGE:
+                if self._editor_widget.is_create_mode():
+                    self._editor_widget.revert_to_original()
+                    self._editor_widget.stop_dynamic_timer()
+                    self._show_hint_page()
+                elif self._editor_widget.has_unsaved_changes():
+                    self._editor_widget.revert_to_original()
+                    self._editor_widget.stop_dynamic_timer()
         self._view_stack.setCurrentIndex(page_index)
         self._context_bar.set_current_page(page_index)
 
@@ -507,6 +539,8 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
     def _update_build_context(self):
         context_item = self._controller.get_build_context()
         builder_available = self._controller.is_builder_available()
+        self._context_bar.set_build_context(context_item)
+        self._context_bar.set_context_enabled(builder_available)
         self._template_build_page.set_build_context(context_item)
         self._template_build_page.set_context_enabled(builder_available)
         self._editor_widget.set_build_context_label(context_item.label)
@@ -650,14 +684,6 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
             return
 
         self._hint_widget.set_guide(bool(self._placeholder_items_by_id))
-        self._update_add_highlight()
-
-    def _update_add_highlight(self):
-        """Highlight "Add" while the guide points at it."""
-        self._placeholders_widget.set_add_highlighted(
-            self._pages_widget.currentIndex() == HINT_PAGE
-            and not self._placeholder_items_by_id
-        )
 
     def _update_preview_pane(self, _index=None):
         """Show the preview pane only while editing a placeholder."""
@@ -760,6 +786,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
             except (RuntimeError, TypeError):
                 pass
             self._preset_worker = None
+        self._create_page.set_presets_loading(False)
 
     def _sync_create_page_presets(self) -> None:
         """Merge context-discovered presets with host-supported defaults."""
@@ -777,12 +804,27 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
             )
             for item in combined
         }
+        context_current_pbts = {
+            (item.plugin_identifier, item.data.get("product_base_type"))
+            for item in combined
+            if (
+                item.data.get("builder_type") == "context_folder"
+                and item.data.get("product_base_type")
+            )
+        }
         for item in self._controller.get_default_preset_items():
+            pbt = item.data.get("product_base_type")
+            if (
+                item.data.get("builder_type") == "context_folder"
+                and pbt
+                and (item.plugin_identifier, pbt) in context_current_pbts
+            ):
+                continue
             key = (
                 item.plugin_identifier,
                 item.data.get("builder_type"),
                 item.data.get("link_type"),
-                item.data.get("product_base_type"),
+                pbt,
                 item.data.get("representation"),
             )
             if key not in seen:
@@ -794,10 +836,11 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         self._stop_preset_worker()
         self._context_preset_items = []
         if not self._controller.is_builder_available():
-            self._placeholders_widget.set_preset_items([])
+            self._create_page.set_presets_loading(False)
             self._create_page.set_preset_items([])
             return
         self._sync_create_page_presets()
+        self._create_page.set_presets_loading(True)
         worker = create_preset_worker(
             self._controller, self._preset_generation
         )
@@ -809,8 +852,8 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         self._preset_worker = None
         if generation != self._preset_generation:
             return
+        self._create_page.set_presets_loading(False)
         self._context_preset_items = list(preset_items)
-        self._placeholders_widget.set_preset_items(preset_items)
         self._sync_create_page_presets()
 
     def _show_create_page(
@@ -934,10 +977,19 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
             self._build_status_btn.setText(text)
             self._build_status_btn.setVisible(visible)
             self._update_build_state()
+        self._update_status_bar_visibility()
+
+    def _update_status_bar_visibility(self) -> None:
+        visible = (
+            not self._build_status_btn.isHidden()
+            or not self._build_progress_bar.isHidden()
+        )
+        self._status_bar.setVisible(visible)
 
     def _set_status_text(self, text: str) -> None:
         self._build_status_btn.setText(text)
         self._build_status_btn.setVisible(bool(text))
+        self._update_status_bar_visibility()
 
     def _on_build_progress(self, count: int, event_data: dict) -> None:
         """Show progress between populated placeholders."""

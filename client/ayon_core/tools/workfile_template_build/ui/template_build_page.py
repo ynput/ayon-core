@@ -34,6 +34,7 @@ class TemplateBuildPage(AYContainer):
             layout_margin=0,
             layout_spacing=16,
         )
+        card.setMinimumWidth(560)
         card.setMaximumWidth(680)
 
         header_row = AYContainer(
@@ -46,6 +47,10 @@ class TemplateBuildPage(AYContainer):
             header_row,
             layout=AYContainer.Layout.VBox,
             layout_spacing=4,
+        )
+        header_text.setSizePolicy(
+            QtWidgets.QSizePolicy.Expanding,
+            QtWidgets.QSizePolicy.Minimum,
         )
         title_label = AYLabel(
             "Workfile Template Build",
@@ -62,6 +67,10 @@ class TemplateBuildPage(AYContainer):
             dim=True,
         )
         subtitle_label.setWordWrap(True)
+        subtitle_label.setSizePolicy(
+            QtWidgets.QSizePolicy.Expanding,
+            QtWidgets.QSizePolicy.Minimum,
+        )
         header_text.add_widget(title_label)
         header_text.add_widget(subtitle_label)
         header_row.add_widget(header_icon, alignment=QtCore.Qt.AlignTop)
@@ -169,8 +178,18 @@ class TemplateBuildPage(AYContainer):
         card.add_widget(details)
         card.add_widget(actions_row)
 
+        center_row = AYContainer(
+            self,
+            layout=AYContainer.Layout.HBox,
+            layout_margin=0,
+            layout_spacing=0,
+        )
+        center_row.addStretch(1)
+        center_row.add_widget(card, stretch=1)
+        center_row.addStretch(1)
+
         self.layout().addStretch(1)
-        self.layout().addWidget(card, 0, QtCore.Qt.AlignHCenter)
+        self.add_widget(center_row)
         self.layout().addStretch(2)
 
         change_context_btn.clicked.connect(self.context_change_requested)

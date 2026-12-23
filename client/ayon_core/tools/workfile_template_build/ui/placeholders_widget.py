@@ -20,7 +20,6 @@ from ayon_core.ui.style_types import get_ayon_style
 from ..abstract import (
     PlaceholderItemInfo,
     PlaceholderPluginItem,
-    PlaceholderPresetItem,
 )
 from .utils import (
     CELL_PADDING,  # noqa: F401
@@ -71,7 +70,6 @@ class AddPlaceholderButton(AYButton):
     """Button that starts creation of a placeholder."""
 
     create_requested = QtCore.Signal(str)
-    preset_create_requested = QtCore.Signal(object)
 
     def __init__(
         self,
@@ -88,7 +86,6 @@ class AddPlaceholderButton(AYButton):
         )
         self._default_variant = variant
         self._plugin_items: list[PlaceholderPluginItem] = []
-        self._preset_items: list[PlaceholderPresetItem] = []
         self._highlighted = False
         self.setEnabled(False)
         self.clicked.connect(self._on_click)
@@ -99,12 +96,6 @@ class AddPlaceholderButton(AYButton):
         self._plugin_items = list(plugin_items)
         self.setEnabled(bool(self._plugin_items))
         self._update_variant()
-
-    def set_preset_items(
-        self, preset_items: list[PlaceholderPresetItem]
-    ) -> None:
-        """Set default placeholder presets available for current folder."""
-        self._preset_items = list(preset_items)
 
     def set_highlighted(self, highlighted: bool) -> None:
         self._highlighted = highlighted
@@ -123,7 +114,7 @@ class AddPlaceholderButton(AYButton):
     def _on_click(self) -> None:
         if not self._plugin_items:
             return
-        if len(self._plugin_items) == 1 and not self._preset_items:
+        if len(self._plugin_items) == 1:
             self.create_requested.emit(self._plugin_items[0].identifier)
             return
 
@@ -131,34 +122,16 @@ class AddPlaceholderButton(AYButton):
         menu.setToolTipsVisible(True)
         for plugin_item in self._plugin_items:
             action = menu.addAction(plugin_item.label)
-            action.setData(("plugin", plugin_item.identifier))
+            action.setData(plugin_item.identifier)
             icon = get_placeholder_icon(plugin_item.icon)
             if icon is not None:
                 action.setIcon(icon)
 
-        if self._preset_items:
-            menu.addSeparator()
-            presets_menu = menu.addMenu("Current folder presets")
-            presets_menu.setToolTipsVisible(True)
-            for preset_item in self._preset_items:
-                action = presets_menu.addAction(preset_item.label)
-                action.setData(("preset", preset_item))
-                if preset_item.description:
-                    action.setToolTip(preset_item.description)
-                icon = get_placeholder_icon(preset_item.icon)
-                if icon is not None:
-                    action.setIcon(icon)
-
         action = menu.exec_(
             self.mapToGlobal(QtCore.QPoint(0, self.height()))
         )
-        if action is None:
-            return
-        kind, payload = action.data()
-        if kind == "preset":
-            self.preset_create_requested.emit(payload)
-        else:
-            self.create_requested.emit(payload)
+        if action is not None:
+            self.create_requested.emit(action.data())
 
 
 class PlaceholdersWidget(AYContainer):
@@ -179,7 +152,6 @@ class PlaceholdersWidget(AYContainer):
     """
     selection_changed = QtCore.Signal()
     create_requested = QtCore.Signal(str)
-    preset_create_requested = QtCore.Signal(object)
     select_in_scene_requested = QtCore.Signal(str)
     run_requested = QtCore.Signal(str)
     delete_requested = QtCore.Signal(str)
@@ -385,9 +357,6 @@ class PlaceholdersWidget(AYContainer):
         view.doubleClicked.connect(self._on_double_click)
         view.customContextMenuRequested.connect(self._on_context_menu)
         create_btn.create_requested.connect(self.create_requested)
-        create_btn.preset_create_requested.connect(
-            self.preset_create_requested
-        )
         refresh_btn.clicked.connect(self.refresh_requested)
         error_retry_btn.clicked.connect(self.refresh_requested)
 
@@ -657,12 +626,6 @@ class PlaceholdersWidget(AYContainer):
             plugin_item.identifier: plugin_item.delete_supported
             for plugin_item in plugin_items
         }
-
-    def set_preset_items(
-        self, preset_items: list[PlaceholderPresetItem]
-    ) -> None:
-        """Pass current-folder presets to the Add button."""
-        self._create_btn.set_preset_items(preset_items)
 
     def get_selected_plugin_identifier(self) -> Optional[str]:
         """Plugin identifier of selected placeholder.

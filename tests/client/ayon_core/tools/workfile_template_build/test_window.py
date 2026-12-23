@@ -450,7 +450,8 @@ class TestContextAndPages:
             lambda: ("/shots/sh010", "animation"),
         )
         window._on_context_change_request()
-        assert not hasattr(window._context_bar, "_context_btn")
+        assert "/shots/sh010" in window._context_bar._context_btn._full_text
+        assert not window._context_bar._reset_btn.isHidden()
         bp = window._template_build_page
         assert "/shots/sh010" in bp._context_value_label.text()
         assert not bp._reset_context_btn.isHidden()
@@ -459,6 +460,7 @@ class TestContextAndPages:
 
         window._on_context_reset_request()
         assert not window._controller.get_build_context().is_override
+        assert window._context_bar._reset_btn.isHidden()
         assert bp._reset_context_btn.isHidden()
 
     def test_page_navigation_and_template_actions(
@@ -743,17 +745,12 @@ class TestCurrentFolderPresets:
                 for item in window._context_preset_items
             )
         )
-        assert cp._presets_model.item(0, 0).text() == "model (abc)"
-        assert window._placeholders_widget._create_btn._preset_items == [
-            PlaceholderPresetItem(
-                plugin_identifier="fake",
-                plugin_label="Fake",
-                label="model (abc)",
-                data={"name": "preset_model"},
-                description="AbcLoader · 1 product",
-                icon=_Plugin.icon,
-            )
-        ]
+        assert cp._presets_model.item(0, 0).text() == "Custom Fake..."
+        assert cp._presets_model.item(0, 1).text() == "Custom"
+        assert cp._presets_model.item(1, 0).text() == "model (abc)"
+        assert not hasattr(
+            window._placeholders_widget._create_btn, "_preset_items"
+        )
 
         cp._configure_btn.click()
 
@@ -782,7 +779,8 @@ class TestCurrentFolderPresets:
 
         cp = window._create_page
         qtbot.waitUntil(lambda: len(window._context_preset_items) == 1)
-        assert cp._presets_model.item(0, 0).text() == "rig (ma)"
+        assert cp._presets_model.item(0, 0).text() == "Custom Fake..."
+        assert cp._presets_model.item(1, 0).text() == "rig (ma)"
 
 
 class TestAutoSwitchRepresentation:
@@ -1075,8 +1073,10 @@ class TestThreePageUI:
         qtbot.waitUntil(lambda: len(window._context_preset_items) == 1)
 
         assert cp._cat_model.rowCount() == 1
-        assert cp._presets_model.item(0, 0).text() == "camera (abc)"
-        assert cp._presets_model.item(0, 1).text() == "Current folder"
+        assert cp._presets_model.item(0, 0).text() == "Custom Fake..."
+        assert cp._presets_model.item(0, 1).text() == "Custom"
+        assert cp._presets_model.item(1, 0).text() == "camera (abc)"
+        assert cp._presets_model.item(1, 1).text() == "Current folder"
 
         # Clicking Create creates immediately without leaving Create page.
         cp._create_btn.click()
@@ -1127,3 +1127,201 @@ class TestThreePageUI:
         answers.queue.append(QtWidgets.QMessageBox.Yes)
         bp._remove_loaded_btn.click()
         assert removed == [True]
+
+    def test_custom_row_opens_blank_editor_and_disables_configure(
+        self, window, qtbot, monkeypatch
+    ):
+        from ayon_core.tools.workfile_template_build.ui.constants import (
+            SETTINGS_VIEW_PAGE,
+        )
+
+        monkeypatch.setattr(
+            _Plugin, "get_placeholder_presets", lambda self: []
+        )
+        window._controller._preset_items_cache = None
+        window._update_presets()
+        qtbot.waitUntil(lambda: window._preset_worker is None)
+
+        cp = window._create_page
+        # Plugin with a blank Default preset (data={}) must not get a
+        # redundant Custom row (e.g. Run Python Script / Set Context Settings).
+        assert cp._presets_model.rowCount() == 1
+        assert cp._presets_model.item(0, 0).text() == "Fake"
+        assert cp._presets_model.item(0, 1).text() == "Default"
+
+        # Category without a blank Default preset (e.g. Load with pre-filled
+        # presets or no defaults) gets the trailing Custom row.
+        monkeypatch.setattr(
+            window._controller, "get_default_preset_items", lambda: []
+        )
+        window._update_presets()
+        qtbot.waitUntil(lambda: window._preset_worker is None)
+        assert cp._presets_model.rowCount() == 1
+        assert cp._presets_model.item(0, 0).text() == "Custom Fake..."
+        assert cp._presets_model.item(0, 1).text() == "Custom"
+        assert cp._create_btn.isEnabled()
+        assert cp._create_btn.text() == "Create custom..."
+        assert not cp._configure_btn.isEnabled()
+
+        cp._create_btn.click()
+        assert window._view_stack.currentIndex() == SETTINGS_VIEW_PAGE
+        assert window._pages_widget.currentIndex() == EDITOR_PAGE
+        assert window._editor_widget.is_create_mode()
+
+    def test_shared_status_bar_visible_across_all_pages(self, window):
+        from ayon_core.tools.workfile_template_build.ui.constants import (
+            BUILD_VIEW_PAGE,
+            CREATE_VIEW_PAGE,
+            SETTINGS_VIEW_PAGE,
+        )
+
+        assert window._status_bar.parent() is window
+        assert window._status_bar.isHidden()
+
+        window._set_status_text("Created 'model (abc)'")
+        for page in (CREATE_VIEW_PAGE, SETTINGS_VIEW_PAGE, BUILD_VIEW_PAGE):
+            window.set_current_page(page)
+            assert not window._status_bar.isHidden()
+            assert not window._build_status_btn.isHidden()
+
+        window._set_busy(True, "Working...")
+        assert not window._status_bar.isHidden()
+        assert not window._build_progress_bar.isHidden()
+        window._set_busy(False)
+        assert window._build_progress_bar.isHidden()
+        assert not window._status_bar.isHidden()
+
+    def test_context_bar_hidden_on_build_page_and_synced(self, window):
+        from ayon_core.tools.workfile_template_build.ui.constants import (
+            BUILD_VIEW_PAGE,
+            CREATE_VIEW_PAGE,
+            SETTINGS_VIEW_PAGE,
+        )
+
+        window.set_current_page(CREATE_VIEW_PAGE)
+        assert not window._context_bar._context_btn.isHidden()
+        window.set_current_page(SETTINGS_VIEW_PAGE)
+        assert not window._context_bar._context_btn.isHidden()
+        window.set_current_page(BUILD_VIEW_PAGE)
+        assert window._context_bar._context_btn.isHidden()
+        assert window._context_bar._reset_btn.isHidden()
+
+        window._controller.set_build_context("/shots/sh020", "lighting")
+        assert window._context_bar._reset_btn.isHidden()
+        window.set_current_page(CREATE_VIEW_PAGE)
+        assert not window._context_bar._context_btn.isHidden()
+        assert not window._context_bar._reset_btn.isHidden()
+
+    def test_default_presets_deduped_and_selection_preserved_on_async_load(
+        self, window, qtbot, monkeypatch
+    ):
+        context_presets = [
+            PlaceholderPresetItem(
+                plugin_identifier="fake",
+                plugin_label="Fake",
+                label="model (abc)",
+                data={
+                    "builder_type": "context_folder",
+                    "product_base_type": "model",
+                    "representation": "abc",
+                },
+                group="Current folder",
+            ),
+            PlaceholderPresetItem(
+                plugin_identifier="fake",
+                plugin_label="Fake",
+                label="rig (ma)",
+                data={
+                    "builder_type": "context_folder",
+                    "product_base_type": "rig",
+                    "representation": "ma",
+                },
+                group="Current folder",
+            ),
+        ]
+        default_presets = [
+            PlaceholderPresetItem(
+                plugin_identifier="fake",
+                plugin_label="Fake",
+                label="model (Current folder)",
+                data={
+                    "builder_type": "context_folder",
+                    "product_base_type": "model",
+                    "representation": "",
+                },
+                group="Default",
+            ),
+            PlaceholderPresetItem(
+                plugin_identifier="fake",
+                plugin_label="Fake",
+                label="camera (Current folder)",
+                data={
+                    "builder_type": "context_folder",
+                    "product_base_type": "camera",
+                    "representation": "",
+                },
+                group="Default",
+            ),
+        ]
+        monkeypatch.setattr(
+            window._controller,
+            "get_default_preset_items",
+            lambda: list(default_presets),
+        )
+        cp = window._create_page
+        window._context_preset_items = []
+        window._sync_create_page_presets()
+        # Select "camera (Current folder)" before async presets arrive.
+        cam_idx = cp._presets_proxy.index(2, 0)
+        assert cp._presets_proxy.index(0, 0).data() == "Custom Fake..."
+        assert cam_idx.data() == "camera (Current folder)"
+        cp._presets_view.setCurrentIndex(cam_idx)
+
+        window._create_page.set_presets_loading(True)
+        assert not cp._presets_loading_label.isHidden()
+        window._on_presets_loaded(window._preset_generation, context_presets)
+        assert cp._presets_loading_label.isHidden()
+
+        labels = [
+            cp._presets_model.item(r, 0).text()
+            for r in range(cp._presets_model.rowCount())
+        ]
+        # model fallback is skipped because context-discovered model (abc)
+        # exists; camera fallback stays; selected camera remains selected.
+        assert "model (abc)" in labels
+        assert "rig (ma)" in labels
+        assert "model (Current folder)" not in labels
+        assert "camera (Current folder)" in labels
+        assert labels[0] == "Custom Fake..."
+        assert (
+            cp._presets_view.currentIndex().data() == "camera (Current folder)"
+        )
+
+    def test_switching_page_guards_unsaved_changes_and_pending_create(
+        self, window, answers
+    ):
+        from ayon_core.tools.workfile_template_build.ui.constants import (
+            CREATE_VIEW_PAGE,
+            SETTINGS_VIEW_PAGE,
+        )
+
+        window._on_create_request("fake")
+        assert window._view_stack.currentIndex() == SETTINGS_VIEW_PAGE
+        assert window._editor_widget.is_create_mode()
+        window._editor_widget._attrs_widget.set_value({"name": "draft"})
+        assert window._editor_widget.has_unsaved_changes()
+
+        # Cancel keeps user on Settings with pending draft intact.
+        answers.queue.append(QtWidgets.QMessageBox.Cancel)
+        window.set_current_page(CREATE_VIEW_PAGE)
+        assert window._view_stack.currentIndex() == SETTINGS_VIEW_PAGE
+        assert window._context_bar._settings_page_btn.isChecked()
+        assert window._editor_widget.is_create_mode()
+
+        # Discard switches to Create and clears pending create mode.
+        answers.queue.append(QtWidgets.QMessageBox.Discard)
+        window.set_current_page(CREATE_VIEW_PAGE)
+        assert window._view_stack.currentIndex() == CREATE_VIEW_PAGE
+        assert window._pages_widget.currentIndex() == HINT_PAGE
+        assert not window._editor_widget.has_unsaved_changes()
+        assert window._placeholders_widget._pending_plugin_item is None

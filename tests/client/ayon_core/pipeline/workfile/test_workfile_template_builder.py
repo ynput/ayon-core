@@ -1131,8 +1131,8 @@ class TestLoadPlaceholderPresets:
 
         defaults = load_plugin.get_default_placeholder_presets()
         assert [(d.label, d.group) for d in defaults] == [
-            ("animation (Current folder)", "Current folder"),
-            ("model (Current folder)", "Current folder"),
+            ("animation (Current folder)", "Default"),
+            ("model (Current folder)", "Default"),
         ]
 
         create_plugin = _CreatePlugin(_Builder(None))

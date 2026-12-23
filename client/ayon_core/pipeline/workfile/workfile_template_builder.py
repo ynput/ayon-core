@@ -15,6 +15,7 @@ import os
 import re
 import ast
 import time
+import threading
 import collections
 import copy
 from abc import ABC, abstractmethod
@@ -243,6 +244,7 @@ class AbstractTemplateBuilder(ABC):
 
         # Shared data across placeholder plugins
         self._shared_data = {}
+        self._shared_data_lock = threading.RLock()
         self._shared_populate_data = {}
         # When set, plugins see an empty scene-scan cache and rebuild it.
         #   The existing cache is replaced instead of cleared.
@@ -552,6 +554,14 @@ class AbstractTemplateBuilder(ABC):
 
         return self._creators_by_name
 
+    def _get_shared_data_lock(self):
+        """Return lock protecting ``_shared_data`` across background reads."""
+        lock = getattr(self, "_shared_data_lock", None)
+        if lock is None:
+            lock = threading.RLock()
+            self._shared_data_lock = lock
+        return lock
+
     def get_shared_data(self, key):
         """Receive shared data across plugins and placeholders.
 
@@ -566,7 +576,8 @@ class AbstractTemplateBuilder(ABC):
             Union[None, Any]: None if key was not set.
         """
 
-        return self._shared_data.get(key)
+        with self._get_shared_data_lock():
+            return self._shared_data.get(key)
 
     def set_shared_data(self, key, value):
         """Store share data across plugins and placeholders.
@@ -584,7 +595,8 @@ class AbstractTemplateBuilder(ABC):
             value (Any): Value that should be stored under the key.
         """
 
-        self._shared_data[key] = value
+        with self._get_shared_data_lock():
+            self._shared_data[key] = value
 
     def clear_shared_data(self):
         """Clear shared data.
@@ -592,7 +604,8 @@ class AbstractTemplateBuilder(ABC):
         Method only clear shared data to default state.
         """
 
-        self._shared_data = {}
+        with self._get_shared_data_lock():
+            self._shared_data = {}
 
     def clear_shared_populate_data(self):
         """Receive shared data across plugins and placeholders.
@@ -3498,8 +3511,8 @@ class PlaceholderLoadMixin(object):
             presets.append(
                 PlaceholderPreset(
                 label=f"{pbt} (Current folder)",
-                description=f"{loader_label} \u00b7 Current folder",
-                group="Current folder",
+                description=f"{loader_label} \u00b7 Host default",
+                group="Default",
                 data={
                     "builder_type": "context_folder",
                     "product_base_type": pbt,

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 
 from qtpy import QtCore, QtGui, QtWidgets
 
@@ -142,9 +142,14 @@ class CreatePlaceholdersPage(AYContainer):
             "Default Presets", parent=presets_header, bold=True
         )
         presets_count = AYLabel(parent=presets_header, dim=True)
+        presets_loading_label = AYLabel(
+            "Loading...", parent=presets_header, dim=True
+        )
+        presets_loading_label.setVisible(False)
         presets_header.add_widget(presets_title)
         presets_header.add_widget(presets_count)
         presets_header.addStretch(1)
+        presets_header.add_widget(presets_loading_label)
 
         presets_filter = AYLineEdit(
             presets_panel,
@@ -277,6 +282,7 @@ class CreatePlaceholdersPage(AYContainer):
         self._presets_proxy = presets_proxy
         self._presets_view = presets_view
         self._presets_count_label = presets_count
+        self._presets_loading_label = presets_loading_label
         self._presets_filter = presets_filter
         self._preset_desc_label = preset_desc_label
         self._configure_btn = configure_btn
@@ -289,6 +295,8 @@ class CreatePlaceholdersPage(AYContainer):
         self._preset_items: list[PlaceholderPresetItem] = []
         self._selected_plugin_id: Optional[str] = None
         self._builder_available = True
+        self._user_selected_preset = False
+        self._restoring_preset_selection = False
 
     def set_plugin_items(
         self, plugin_items: list[PlaceholderPluginItem]
@@ -325,6 +333,10 @@ class CreatePlaceholdersPage(AYContainer):
         """Set discovered and default presets displayed in middle column."""
         self._preset_items = list(preset_items)
         self._populate_presets()
+
+    def set_presets_loading(self, loading: bool) -> None:
+        """Show or hide subtle loading indicator while discovering presets."""
+        self._presets_loading_label.setVisible(loading)
 
     def set_placeholder_items(
         self, placeholder_items: list[PlaceholderItemInfo]
@@ -369,55 +381,124 @@ class CreatePlaceholdersPage(AYContainer):
 
     def _on_category_changed(self, *_args) -> None:
         self._selected_plugin_id = self.get_selected_category()
+        self._user_selected_preset = False
         self._populate_presets()
 
     def _populate_presets(self) -> None:
+        was_user_selected = self._user_selected_preset
+        prev_preset, prev_is_custom = self._selected_preset_payload()
+        if prev_preset is not None:
+            prev_key: Any = (
+                "preset",
+                prev_preset.plugin_identifier,
+                prev_preset.label,
+                prev_preset.group,
+            )
+        elif prev_is_custom:
+            prev_key = ("custom",)
+        else:
+            prev_key = None
+
         category_id = self.get_selected_category()
         plugin_item = next(
             (p for p in self._plugin_items if p.identifier == category_id),
             None,
         )
-        self._presets_model.invisibleRootItem().removeRows(
-            0, self._presets_model.rowCount()
-        )
-        if plugin_item is None:
-            self._presets_count_label.setText("")
-            self._update_action_state()
-            return
-
-        matching = [
-            preset
-            for preset in self._preset_items
-            if preset.plugin_identifier == category_id
-        ]
-        scopes = ["Scope"]
-        for preset in matching:
-            scope = preset.group or "Default"
-            scopes.append(scope)
-            name_item = QtGui.QStandardItem(preset.label)
-            scope_item = QtGui.QStandardItem(scope)
-            icon = get_placeholder_icon(preset.icon)
-            if icon is not None:
-                name_item.setIcon(icon)
-            tooltip = preset.label
-            if preset.description:
-                tooltip = f"{preset.label}\n{preset.description}"
-            for item in (name_item, scope_item):
-                item.setEditable(False)
-                item.setToolTip(tooltip)
-                item.setData(preset, PRESET_ITEM_ROLE)
-                item.setData(False, IS_CUSTOM_ROLE)
-            self._presets_model.appendRow([name_item, scope_item])
-
-        metrics = self._presets_view.fontMetrics()
-        scope_width = max(metrics.horizontalAdvance(s) for s in scopes)
-        self._presets_view.header().resizeSection(
-            1, max(120, scope_width + COLUMN_PADDING)
-        )
-        if self._presets_proxy.rowCount() > 0:
-            self._presets_view.setCurrentIndex(
-                self._presets_proxy.index(0, 0)
+        self._restoring_preset_selection = True
+        try:
+            self._presets_model.invisibleRootItem().removeRows(
+                0, self._presets_model.rowCount()
             )
+            if plugin_item is None:
+                self._presets_count_label.setText("")
+                self._update_action_state()
+                return
+
+            matching = [
+                preset
+                for preset in self._preset_items
+                if preset.plugin_identifier == category_id
+            ]
+            has_blank_default = any(not preset.data for preset in matching)
+            scopes = ["Scope"] if has_blank_default else ["Scope", "Custom"]
+            # Append a blank/custom entry at the top only when the category has
+            # no blank default preset (for example Load plugins with pre-filled
+            # presets or plugins exposing no presets).
+            if not has_blank_default:
+                custom_name_item = QtGui.QStandardItem(
+                    f"Custom {plugin_item.label}..."
+                )
+                custom_scope_item = QtGui.QStandardItem("Custom")
+                custom_icon = get_placeholder_icon(plugin_item.icon)
+                if custom_icon is not None:
+                    custom_name_item.setIcon(custom_icon)
+                custom_tooltip = (
+                    "Create a custom placeholder and configure all options."
+                )
+                for item in (custom_name_item, custom_scope_item):
+                    item.setEditable(False)
+                    item.setToolTip(custom_tooltip)
+                    item.setData(None, PRESET_ITEM_ROLE)
+                    item.setData(True, IS_CUSTOM_ROLE)
+                self._presets_model.appendRow(
+                    [custom_name_item, custom_scope_item]
+                )
+
+            for preset in matching:
+                scope = preset.group or "Default"
+                scopes.append(scope)
+                name_item = QtGui.QStandardItem(preset.label)
+                scope_item = QtGui.QStandardItem(scope)
+                icon = get_placeholder_icon(preset.icon)
+                if icon is not None:
+                    name_item.setIcon(icon)
+                tooltip = preset.label
+                if preset.description:
+                    tooltip = f"{preset.label}\n{preset.description}"
+                for item in (name_item, scope_item):
+                    item.setEditable(False)
+                    item.setToolTip(tooltip)
+                    item.setData(preset, PRESET_ITEM_ROLE)
+                    item.setData(False, IS_CUSTOM_ROLE)
+                self._presets_model.appendRow([name_item, scope_item])
+
+            metrics = self._presets_view.fontMetrics()
+            scope_width = max(metrics.horizontalAdvance(s) for s in scopes)
+            self._presets_view.header().resizeSection(
+                1, max(120, scope_width + COLUMN_PADDING)
+            )
+            restored_index = None
+            if was_user_selected and prev_key is not None:
+                for row in range(self._presets_proxy.rowCount()):
+                    idx = self._presets_proxy.index(row, 0)
+                    row_preset = idx.data(PRESET_ITEM_ROLE)
+                    row_is_custom = bool(idx.data(IS_CUSTOM_ROLE))
+                    if row_preset is not None:
+                        row_key: Any = (
+                            "preset",
+                            row_preset.plugin_identifier,
+                            row_preset.label,
+                            row_preset.group,
+                        )
+                    elif row_is_custom:
+                        row_key = ("custom",)
+                    else:
+                        row_key = None
+                    if row_key == prev_key:
+                        restored_index = idx
+                        break
+            if restored_index is not None:
+                self._presets_view.setCurrentIndex(restored_index)
+            elif self._presets_proxy.rowCount() > 0:
+                default_index = self._presets_proxy.index(0, 0)
+                for row in range(self._presets_proxy.rowCount()):
+                    idx = self._presets_proxy.index(row, 0)
+                    if not idx.data(IS_CUSTOM_ROLE):
+                        default_index = idx
+                        break
+                self._presets_view.setCurrentIndex(default_index)
+        finally:
+            self._restoring_preset_selection = False
         self._update_presets_count()
         self._update_action_state()
 
@@ -448,22 +529,28 @@ class CreatePlaceholdersPage(AYContainer):
         )
 
     def _on_preset_selection_changed(self, *_args) -> None:
+        if not self._restoring_preset_selection:
+            self._user_selected_preset = True
         self._update_action_state()
 
     def _update_action_state(self) -> None:
         preset, is_custom = self._selected_preset_payload()
-        has_selection = self._builder_available and (
-            preset is not None or is_custom
-        )
-        self._create_btn.setEnabled(has_selection)
-        self._configure_btn.setEnabled(has_selection)
-        if preset is not None:
-            self._preset_desc_label.setText(preset.description)
-        elif is_custom:
+        if is_custom:
+            self._create_btn.setText("Create custom...")
+            self._create_btn.setEnabled(self._builder_available)
+            self._configure_btn.setEnabled(False)
             self._preset_desc_label.setText(
                 "Create a custom placeholder and configure all options."
             )
+        elif preset is not None:
+            self._create_btn.setText("Create")
+            self._create_btn.setEnabled(self._builder_available)
+            self._configure_btn.setEnabled(self._builder_available)
+            self._preset_desc_label.setText(preset.description)
         else:
+            self._create_btn.setText("Create")
+            self._create_btn.setEnabled(False)
+            self._configure_btn.setEnabled(False)
             self._preset_desc_label.setText("")
 
     def _on_create_clicked(self) -> None:

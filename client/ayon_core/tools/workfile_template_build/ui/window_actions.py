@@ -175,6 +175,7 @@ class WindowActionsMixin:
         steps = self._controller.get_build_steps()
         if not steps:
             self._build_status_btn.setVisible(False)
+            self._update_status_bar_visibility()
             return
 
         failed = [step for step in steps if step.status == "failed"]
@@ -212,6 +213,7 @@ class WindowActionsMixin:
         self._build_status_btn.set_icon(icon)
         self._build_status_btn.setToolTip("\n".join(details))
         self._build_status_btn.setVisible(True)
+        self._update_status_bar_visibility()
 
     def _on_context_change_request(self):
         context = self._ask_for_build_context()
