@@ -17,6 +17,7 @@ from .help_widget import HelpDialog
 from .publish_frame import PublishFrame
 from .overview_widget import OverviewWidget
 from .report_page import ReportPageWidget
+from .debug_page import PublishDebugWidget, is_publish_debugger_enabled
 
 
 __all__ = (
@@ -39,4 +40,6 @@ __all__ = (
 
     "OverviewWidget",
     "ReportPageWidget",
+    "PublishDebugWidget",
+    "is_publish_debugger_enabled",
 )
