@@ -240,6 +240,7 @@ def _create_container_row(
         "project_name": container_item.project_name,
         "_is_container": True,
         "_item_id": container_item.item_id,
+        "_parent_item_id": container_item.parent_item_id,
         "_representation_id": container_item.representation_id,
         "_version_locked": container_item.version_locked,
         "_is_valid": repre_info.is_valid,
@@ -514,18 +515,48 @@ def _dim_shared_values(
     return output
 
 
+def _nest_containers(
+    container_rows: list[dict[str, Any]],
+) -> tuple[
+    list[dict[str, Any]], dict[Optional[str], list[dict[str, Any]]]
+]:
+    """Top level container rows, and child rows by parent row id."""
+    rows_by_item_id = {row["_item_id"]: row for row in container_rows}
+    counts = collections.Counter(
+        row["_parent_item_id"] for row in container_rows
+    )
+    top_rows = []
+    children_by_item_id = collections.defaultdict(list)
+    for row in container_rows:
+        count = counts[row["_item_id"]]
+        if count:
+            row = {**row, "has_children": True, "count": count}
+        parent_item_id = row["_parent_item_id"]
+        if parent_item_id in rows_by_item_id:
+            children_by_item_id[parent_item_id].append(row)
+        else:
+            top_rows.append(row)
+    return top_rows, {
+        item_id: _dim_shared_values(rows_by_item_id[item_id], children)
+        for item_id, children in children_by_item_id.items()
+    }
+
+
 def group_rows(
     container_rows: list[dict[str, Any]],
     group_by: str,
 ) -> dict[Optional[str], list[dict[str, Any]]]:
     """Rows by parent row id, None is the root.
 
-    Containers without a value for the grouped field stay ungrouped at
-    the root.
+    Containers are listed under their parent container when it is in the
+    scene, only the other containers are grouped. Containers without a
+    value for the grouped field stay ungrouped at the root.
 
     """
+    container_rows, output = _nest_containers(container_rows)
     if group_by == GROUP_BY_NONE:
-        return {None: list(container_rows)}
+        output[None] = container_rows
+        return output
 
     root_rows = []
     group_values = {}
@@ -539,7 +570,6 @@ def group_rows(
         group_values.setdefault(group_id, group_value)
         children_by_group_id[group_id].append(row)
 
-    output = {}
     for group_id, children in children_by_group_id.items():
         group_row = _create_group_row(
             group_by, group_values[group_id], children

@@ -134,3 +134,66 @@ def test_refresh_keeps_selected_container_visible(qtbot):
     assert view.isExpanded(_index(view, "grp:v2"))
     assert view.isExpanded(_index(view, "grp:v1"))
     assert not view.isExpanded(_index(view, "grp:other"))
+
+
+def _set_children(view, child_ids_by_item_id):
+    """Containers with child containers in one group."""
+    def container(item_id, **kwargs):
+        return {
+            "id": item_id,
+            "label": item_id,
+            "_is_container": True,
+            "_item_id": item_id,
+            **kwargs,
+        }
+
+    view.model().sourceModel().set_rows({
+        None: [{"id": "grp", "label": "grp", "has_children": True}],
+        "grp": [
+            container(item_id, has_children=True)
+            for item_id in child_ids_by_item_id
+        ],
+        **{
+            item_id: [container(child_id) for child_id in child_ids]
+            for item_id, child_ids in child_ids_by_item_id.items()
+        },
+    })
+
+
+def test_parent_container_is_selected_without_its_children(qtbot):
+    view = _view(qtbot)
+    _set_children(view, {"media": ["clip_a", "clip_b"]})
+
+    view.setCurrentIndex(_index(view, "media"))
+    assert view.get_selected_item_ids() == {"media"}
+    view.setCurrentIndex(_index(view, "clip_a"))
+    assert view.get_selected_item_ids() == {"clip_a"}
+    view.setCurrentIndex(_index(view, "grp"))
+    assert view.get_selected_item_ids() == {"media"}
+
+
+def test_refresh_keeps_child_selected_under_new_parent(qtbot):
+    view = _view(qtbot)
+    _set_children(view, {"media_v1": ["clip_a", "clip_b"], "other": ["c"]})
+    view.expand(_index(view, "grp"))
+    view.expand(_index(view, "media_v1"))
+    view.setCurrentIndex(_index(view, "clip_a"))
+
+    # Version update of one clip: it moves to another media pool item
+    _set_children(
+        view, {"media_v1": ["clip_b"], "media_v2": ["clip_a"], "other": ["c"]}
+    )
+    assert _selected_ids(view) == {"clip_a"}
+    assert view.isExpanded(_index(view, "media_v1"))
+    assert view.isExpanded(_index(view, "media_v2"))
+    assert not view.isExpanded(_index(view, "other"))
+
+
+def test_refresh_keeps_child_rows_collapsed(qtbot):
+    view = _view(qtbot)
+    _set_children(view, {"media": ["clip_a"]})
+    view.expand(_index(view, "grp"))
+
+    _set_children(view, {"media": ["clip_a"]})
+    assert view.isExpanded(_index(view, "grp"))
+    assert not view.isExpanded(_index(view, "media"))

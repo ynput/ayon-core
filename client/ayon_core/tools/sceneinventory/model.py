@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import collections
 import sys
 from typing import Any, Optional
 
@@ -17,8 +18,8 @@ class InventoryModel(PaginatedTableModel):
     """Table model of the containers in the scene.
 
     The rows are local, so they are loaded synchronously in one page,
-    and the containers of every group are loaded right away so filters
-    can match them while the groups are collapsed.
+    and the children of every row are loaded right away so filters can
+    match them while their parents are collapsed.
     """
 
     rows_reset = QtCore.Signal()
@@ -46,10 +47,15 @@ class InventoryModel(PaginatedTableModel):
 
     def reset_data(self) -> None:
         super().reset_data()
-        for row in range(self.rowCount()):
-            index = self.index(row, 0)
-            if self.canFetchMore(index):
+        indexes = collections.deque([QtCore.QModelIndex()])
+        while indexes:
+            index = indexes.popleft()
+            if index.isValid() and self.canFetchMore(index):
                 self.fetch_more(index)
+            indexes.extend(
+                self.index(row, 0, index)
+                for row in range(self.rowCount(index))
+            )
         self.rows_reset.emit()
 
     def get_container_rows(self) -> list[dict[str, Any]]:

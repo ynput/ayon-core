@@ -171,6 +171,7 @@ class SceneInventoryView(AYTableView):
         self._selected_item_ids = set()
         self._current_row_id = None
         self._current_item_ids = set()
+        self._expanded_row_ids = set()
         self._expanded_item_ids = set()
         self._auto_hidden_keys = set()
         self._visible_by_key = {}
@@ -234,10 +235,18 @@ class SceneInventoryView(AYTableView):
         self._current_item_ids = self._get_item_ids_from_indexes(
             [current] if current.isValid() else []
         )
-        self._expanded_item_ids = self._get_item_ids_from_indexes([
+        expanded = [
             index
             for index in iter_model_rows(self.model())
             if self.isExpanded(index)
+        ]
+        self._expanded_row_ids = {
+            _row_data(index).get("id") for index in expanded
+        }
+        self._expanded_item_ids = self._get_item_ids_from_indexes([
+            index
+            for index in expanded
+            if not _row_data(index).get("_is_container")
         ])
 
     def _on_rows_reset(self):
@@ -251,7 +260,7 @@ class SceneInventoryView(AYTableView):
         if not (
             self._selected_item_ids
             or self._current_item_ids
-            or self._expanded_item_ids
+            or self._expanded_row_ids
         ):
             return
         rows = [
@@ -287,14 +296,17 @@ class SceneInventoryView(AYTableView):
         )
 
         for index, row, item_ids in rows:
-            if (
-                not row.get("_is_container")
-                and item_ids & self._expanded_item_ids
-            ):
+            if row.get("_is_container"):
+                was_expanded = row["id"] in self._expanded_row_ids
+            else:
+                was_expanded = item_ids & self._expanded_item_ids
+            if was_expanded:
                 self.expand(index)
         for index in selected:
-            if index.parent().isValid():
-                self.expand(index.parent())
+            parent = index.parent()
+            while parent.isValid():
+                self.expand(parent)
+                parent = parent.parent()
 
         selection_model = self.selectionModel()
         if current is not None:

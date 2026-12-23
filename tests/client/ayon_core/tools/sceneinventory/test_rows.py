@@ -14,6 +14,7 @@ from ayon_core.tools.sceneinventory.rows import (
     GROUP_BY_FOLDER,
     GROUP_BY_NONE,
     GROUP_BY_PRODUCT_GROUP,
+    GROUP_BY_PRODUCT_TYPE,
     GROUP_BY_REPRESENTATION,
     OUTDATED_COLOR,
     get_container_rows,
@@ -100,7 +101,7 @@ def _representation(
     )
 
 
-def _container(item_id, repre_id, locked=False):
+def _container(item_id, repre_id, locked=False, parent_id=None):
     return ContainerItem(
         representation_id=repre_id,
         loader_name="AbcLoader",
@@ -109,6 +110,7 @@ def _container(item_id, repre_id, locked=False):
         item_id=item_id,
         project_name=PROJECT_NAME,
         version_locked=locked,
+        parent_item_id=parent_id,
     )
 
 
@@ -306,3 +308,48 @@ def test_outdated_item_ids_skip_latest_and_missing(container_rows):
     assert sorted(
         get_outdated_item_ids(list(container_rows.values()))
     ) == ["hero_01", "hero_02"]
+
+
+def test_containers_are_listed_under_their_parent():
+    representations = {
+        "repre_v1": _representation("hero", "modelMain", "model", "v1"),
+        "repre_rig": _representation("villain", "rigMain", "rig", "rig1"),
+    }
+    versions = [
+        VersionItem("v1", "hero_modelMain", 1, "Approved", True, True),
+        VersionItem("rig1", "villain_rigMain", 1, "Approved", True, True),
+    ]
+    scene = [
+        _container("use_01", "repre_v1", parent_id="hero"),
+        _container("hero", "repre_v1"),
+        _container("rig", "repre_rig", parent_id="hero"),
+        _container("rig_use", "repre_rig", parent_id="rig"),
+        _container("orphan", "repre_rig", parent_id="not_in_scene"),
+    ]
+    rows = get_container_rows(
+        FakeController(scene, representations, versions)
+    )
+
+    ungrouped = group_rows(rows, GROUP_BY_NONE)
+    assert {
+        parent_id: [row["id"] for row in children]
+        for parent_id, children in ungrouped.items()
+    } == {
+        None: ["hero", "orphan"],
+        "hero": ["use_01", "rig"],
+        "rig": ["rig_use"],
+    }
+    hero = ungrouped[None][0]
+    assert (hero["has_children"], hero["count"]) == (True, 2)
+    use, rig = ungrouped["hero"]
+    assert use["version__dimmed"] is True
+    assert "productName__dimmed" not in rig
+    assert rig["count"] == 1
+
+    # A child stays under its parent, only the parent is grouped
+    grouped = group_rows(rows, GROUP_BY_PRODUCT_TYPE)
+    assert {
+        row["label"]: [child["id"] for child in grouped[row["id"]]]
+        for row in grouped[None]
+    } == {"model": ["hero"], "rig": ["orphan"]}
+    assert [row["id"] for row in grouped["hero"]] == ["use_01", "rig"]

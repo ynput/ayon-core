@@ -126,6 +126,7 @@ class ContainerItem:
         item_id,
         project_name,
         version_locked,
+        parent_item_id=None,
     ):
         self.representation_id = representation_id
         self.loader_name = loader_name
@@ -134,6 +135,7 @@ class ContainerItem:
         self.item_id = item_id
         self.project_name = project_name
         self.version_locked = version_locked
+        self.parent_item_id = parent_item_id
 
     @classmethod
     def from_load_container(cls, container):
@@ -145,6 +147,7 @@ class ContainerItem:
             item_id=container.id,
             project_name=container.project_name,
             version_locked=container.version_locked,
+            parent_item_id=container.parent_scene_identifier,
         )
 
 

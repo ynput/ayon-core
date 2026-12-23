@@ -528,9 +528,7 @@ class SceneInventoryWindow(AYContainer):
         )
         self._outdated_btn.set_label(f"Outdated ({outdated_count})")
         self._update_button_labels()
-        self._model.set_rows(
-            group_rows(self._container_rows, self._group_by)
-        )
+        self._update_rows()
         self._set_refresh_needed(False)
 
     def _on_scene_event(self) -> None:
@@ -593,11 +591,18 @@ class SceneInventoryWindow(AYContainer):
     def _set_group_by(self, group_by: str) -> None:
         self._group_by = group_by
         self._view_bindings._last_grouping.group_by = group_by
-        self._model.set_tree_mode(group_by != GROUP_BY_NONE, False)
-        self._view.set_auto_hidden_columns(
-            GROUP_COLUMNS if group_by == GROUP_BY_NONE else set()
+        self._update_rows()
+
+    def _update_rows(self) -> None:
+        rows_by_parent_id = group_rows(self._container_rows, self._group_by)
+        has_parents = (
+            self._group_by != GROUP_BY_NONE or len(rows_by_parent_id) > 1
         )
-        self._model.set_rows(group_rows(self._container_rows, group_by))
+        self._model.set_tree_mode(has_parents, False)
+        self._view.set_auto_hidden_columns(
+            set() if has_parents else GROUP_COLUMNS
+        )
+        self._model.set_rows(rows_by_parent_id)
 
     # --- Filters ---
     def _on_filters_changed(self, criteria: list[FilterCriterion]) -> None:
