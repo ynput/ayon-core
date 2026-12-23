@@ -1,0 +1,959 @@
+"""Tests for the workfile template builder tool window."""
+from __future__ import annotations
+
+import time
+
+import pytest
+from qtpy import QtCore, QtWidgets
+
+from ayon_core.lib import attribute_definitions
+from ayon_core.pipeline.workfile import (
+    workfile_template_builder as wtb,
+)
+from ayon_core.pipeline.workfile.workfile_template_builder import (
+    AbstractTemplateBuilder,
+    PlaceholderItem,
+    PlaceholderPlugin,
+    PlaceholderPreview,
+    PlaceholderPreviewItem,
+)
+from ayon_core.tools.workfile_template_build import (
+    ActionResult,
+    WorkfileTemplateBuilderController,
+    WorkfileTemplateBuilderWindow,
+)
+from ayon_core.tools.workfile_template_build.abstract import (
+    BuildStep,
+    PlaceholderDynamicData,
+)
+from ayon_core.tools.workfile_template_build.ui.build_report import (
+    BuildReportDialog,
+)
+from ayon_core.tools.workfile_template_build.ui.constants import (
+    PLACEHOLDERS_VIEW_PAGE,
+    TEMPLATE_BUILD_VIEW_PAGE,
+)
+from ayon_core.tools.workfile_template_build.ui.placeholders_widget import (
+    LABEL_COLUMN,
+    UNSAVED_MARK,
+)
+
+HINT_PAGE = 0
+EDITOR_PAGE = 1
+
+
+@pytest.fixture(autouse=True)
+def _fake_context_entities(monkeypatch):
+    """Resolve folder/task lookups in controller context validation."""
+
+    def get_folder_by_path(project_name, folder_path):
+        if not folder_path:
+            return None
+        return {
+            "id": "folder-1",
+            "path": folder_path,
+            "name": folder_path.rsplit("/", 1)[-1],
+        }
+
+    def get_task_by_name(project_name, folder_id, task_name):
+        if not task_name:
+            return None
+        return {
+            "id": "task-1",
+            "name": task_name,
+            "taskType": "animation",
+        }
+
+    monkeypatch.setattr(wtb, "get_folder_by_path", get_folder_by_path)
+    monkeypatch.setattr(wtb, "get_task_by_name", get_task_by_name)
+
+
+class _Plugin(PlaceholderPlugin):
+    label = "Fake"
+    identifier = "fake"
+    icon = {"type": "material-symbols", "name": "download", "color": "#fff"}
+    fail_on = None
+
+    def __init__(self, builder):
+        super().__init__(builder)
+        self.nodes = builder.nodes
+
+    def get_placeholder_options(self, options=None):
+        if self.fail_on == "options":
+            raise RuntimeError("options boom")
+        options = options or {}
+        return [
+            attribute_definitions.TextDef(
+                "name", label="Name", default=options.get("name")
+            ),
+        ]
+
+    def get_placeholder_label(self, placeholder_item):
+        return placeholder_item.data.get("name") or "<unnamed>"
+
+    def get_placeholder_preview(self, placeholder_data):
+        return PlaceholderPreview(
+            title="Would load 1 representation",
+            items=[PlaceholderPreviewItem("/assets/bob", "v001 - ma")],
+        )
+
+    def get_placeholder_completions(self, placeholder_data):
+        if self.fail_on == "completions":
+            raise RuntimeError("completions boom")
+        return {"name": ["one", "two"]}
+
+    def create_placeholder(self, placeholder_data):
+        identifier = "node_{}".format(len(self.nodes) + 1)
+        self.nodes[identifier] = dict(placeholder_data)
+
+    def update_placeholder(self, placeholder_item, placeholder_data):
+        self.nodes[placeholder_item.scene_identifier] = dict(
+            placeholder_data
+        )
+
+    def collect_placeholders(self):
+        if self.fail_on == "collect":
+            raise RuntimeError("collect boom")
+        return [
+            PlaceholderItem(identifier, dict(data), self)
+            for identifier, data in self.nodes.items()
+        ]
+
+    def populate_placeholder(self, placeholder):
+        pass
+
+    def delete_placeholder(self, placeholder_item):
+        self.nodes.pop(placeholder_item.scene_identifier, None)
+
+    def repopulate_placeholder(self, placeholder):
+        if self.fail_on == "run":
+            raise RuntimeError("run boom")
+        self.builder.runs.append(placeholder.scene_identifier)
+
+
+class _Builder(AbstractTemplateBuilder):
+    def __init__(self, host=None):
+        super().__init__(host)
+        self.nodes = {}
+        self.runs = []
+
+    def get_placeholder_plugin_classes(self):
+        return [_Plugin]
+
+    def import_template(self, path):
+        return True
+
+
+class _Answers:
+    """Queue of answers for 'QMessageBox.question'."""
+
+    def __init__(self):
+        self.queue = []
+
+    def question(self, *args, **kwargs):
+        if not self.queue:
+            return QtWidgets.QMessageBox.Discard
+        return self.queue.pop(0)
+
+
+@pytest.fixture(autouse=True)
+def _close_without_prompt(monkeypatch):
+    monkeypatch.setattr(
+        QtWidgets.QMessageBox,
+        "question",
+        staticmethod(
+            lambda *args, **kwargs: QtWidgets.QMessageBox.Discard
+        ),
+    )
+
+
+@pytest.fixture
+def answers(monkeypatch):
+    output = _Answers()
+    monkeypatch.setattr(
+        QtWidgets.QMessageBox, "question", staticmethod(output.question)
+    )
+    return output
+
+
+@pytest.fixture
+def builder():
+    return _Builder(None)
+
+
+@pytest.fixture
+def window(qtbot, builder):
+    controller = WorkfileTemplateBuilderController(builder)
+    output = WorkfileTemplateBuilderWindow(controller)
+    qtbot.addWidget(output)
+    output.show()
+    qtbot.waitExposed(output)
+    return output
+
+
+def _name_input(window):
+    attrs_widget = window._editor_widget._attrs_widget
+    return attrs_widget._widgets_by_key["name"]._input_widget
+
+
+def _wait_for_dynamic_preview(qtbot, editor, timeout=5000):
+    qtbot.waitUntil(
+        lambda: (
+            editor._preview_worker is None
+            and not editor._dynamic_timer.isActive()
+        ),
+        timeout=timeout,
+    )
+
+
+def _list_labels(window):
+    model = window._placeholders_widget._model
+    return sorted(
+        model.item(row, LABEL_COLUMN).text()
+        for row in range(model.rowCount())
+    )
+
+
+def _create_placeholders(window, *names):
+    for name in names:
+        window._on_create_request()
+        window._on_create_confirmed("fake", {"name": name})
+
+
+class TestFirstShow:
+    def test_empty_window_shows_hint_and_empty_message(self, window):
+        pw = window._placeholders_widget
+        assert window._pages_widget.currentIndex() == HINT_PAGE
+        assert pw._create_btn.isEnabled()
+        assert pw._view.isHidden()
+        assert not pw._empty_widget.isHidden()
+
+    def test_host_without_builder_cannot_create(self, qtbot):
+        ctrl = WorkfileTemplateBuilderController(None)
+        win = WorkfileTemplateBuilderWindow(ctrl)
+        qtbot.addWidget(win)
+        win.show()
+        qtbot.waitExposed(win)
+
+        win._on_create_request()
+
+        assert win._pages_widget.currentIndex() == HINT_PAGE
+        assert not win._placeholders_widget._create_btn.isEnabled()
+        assert not win._context_bar._context_btn.isEnabled()
+
+
+class TestCreate:
+    def test_create_lists_and_selects_placeholder(self, window, builder):
+        window._on_create_request("fake")
+        assert window._pages_widget.currentIndex() == EDITOR_PAGE
+
+        window._editor_widget._on_confirm_click()
+
+        assert list(builder.nodes) == ["node_1"]
+        assert window._pages_widget.currentIndex() == EDITOR_PAGE
+        assert window._current_identifier == "node_1"
+        assert (
+            window._placeholders_widget.get_selected_identifier() == "node_1"
+        )
+        assert not window._placeholders_widget._view.isHidden()
+
+    def test_unknown_type_and_cancel(self, window, builder):
+        window._on_create_request("unknown")
+        assert window._pages_widget.currentIndex() == HINT_PAGE
+
+        window._on_create_request()
+        window._on_create_cancelled()
+        assert window._pages_widget.currentIndex() == HINT_PAGE
+        assert builder.nodes == {}
+
+
+class TestEdit:
+    @pytest.fixture(autouse=True)
+    def _placeholders(self, window):
+        _create_placeholders(window, "one", "two")
+        window._select_silently("node_1")
+        window._show_editor_page("node_1")
+
+    def test_preview_and_completions_are_shown(self, window, qtbot):
+        editor = window._editor_widget
+        editor._on_dynamic_timer()
+        _wait_for_dynamic_preview(qtbot, editor)
+
+        preview = editor._preview_widget
+        assert preview._title_label.text() == "Would load 1 representation"
+        assert preview._items_model.rowCount() == 1
+        completer = _name_input(window).completer()
+        assert completer.model().stringList() == ["one", "two"]
+
+    def test_save_and_discard_switching(self, window, builder, answers):
+        window._on_save_confirmed("node_1", {"name": "renamed"})
+        assert builder.nodes["node_1"] == {"name": "renamed"}
+
+        _name_input(window).setText("changed")
+        assert window._editor_widget.has_unsaved_changes()
+
+        answers.queue.append(QtWidgets.QMessageBox.Cancel)
+        window._placeholders_widget.select_identifier("node_2")
+        assert window._current_identifier == "node_1"
+
+        answers.queue.append(QtWidgets.QMessageBox.Discard)
+        window._placeholders_widget.select_identifier("node_2")
+        assert window._current_identifier == "node_2"
+        assert builder.nodes["node_1"] == {"name": "renamed"}
+
+    def test_unsaved_mark_and_revert(self, window):
+        editor = window._editor_widget
+        _name_input(window).setText("changed")
+
+        assert not editor._unsaved_label.isHidden()
+        assert _list_labels(window) == sorted([UNSAVED_MARK + "one", "two"])
+
+        editor._on_cancel_click()
+        assert editor._unsaved_label.isHidden()
+        assert _name_input(window).text() == "one"
+        assert _list_labels(window) == ["one", "two"]
+
+    def test_remove_asks_for_confirmation(self, window, builder, answers):
+        answers.queue.append(QtWidgets.QMessageBox.No)
+        window._on_remove_request()
+        assert "node_1" in builder.nodes
+        assert window._pages_widget.currentIndex() == EDITOR_PAGE
+
+        answers.queue.append(QtWidgets.QMessageBox.Yes)
+        window._editor_widget._remove_btn.click()
+        assert "node_1" not in builder.nodes
+        assert window._pages_widget.currentIndex() == HINT_PAGE
+
+    def test_run_button_runs_placeholder(self, window, builder):
+        window._editor_widget._run_btn.click()
+        assert builder.runs == ["node_1"]
+
+    def test_order_and_filter(self, window, builder):
+        builder.nodes["node_1"]["order"] = 20
+        builder.nodes["node_2"]["order"] = 10
+        window.refresh()
+
+        pw = window._placeholders_widget
+        assert [
+            pw._proxy_model.index(row, 1).data()
+            for row in range(pw._proxy_model.rowCount())
+        ] == ["two", "one"]
+
+        pw._filter_input.setText("two")
+        assert pw._proxy_model.rowCount() == 1
+        assert pw._count_label.text() == "1 of 2"
+        pw._filter_input.setText("nothing")
+        assert pw._proxy_model.rowCount() == 0
+
+
+class TestHostSelectionSync:
+    def test_follows_host_selection_once(self, window, monkeypatch):
+        _create_placeholders(window, "one", "two")
+        window._show_hint_page()
+
+        monkeypatch.setattr(
+            window._controller,
+            "get_selected_placeholder_identifiers",
+            lambda: ["node_1"],
+        )
+        window._sync_host_selection()
+        assert window._current_identifier == "node_1"
+        assert window._pages_widget.currentIndex() == EDITOR_PAGE
+
+        # Same host selection does not override local browsing
+        window._placeholders_widget.select_identifier("node_2")
+        window._sync_host_selection()
+        assert window._current_identifier == "node_2"
+
+
+class TestBuild:
+    def test_execute_applies_unsaved_and_reports_status(
+        self, window, builder
+    ):
+        assert not window._context_bar._execute_build_btn.isEnabled()
+        _create_placeholders(window, "one")
+        assert window._context_bar._execute_build_btn.isEnabled()
+
+        _name_input(window).setText("changed")
+        window._on_execute_build_request()
+
+        assert builder.nodes["node_1"]["name"] == "changed"
+        assert builder.runs == ["node_1"]
+        assert window._build_status_btn.text() == "1 populated"
+        assert "[OK]" in window._build_status_btn.toolTip()
+
+        window._on_show_build_report()
+        dialog = getattr(window, "_build_report_dialog", None)
+        assert dialog is not None
+        assert dialog._model.item(0, 1).text() == "changed"
+        assert dialog._model.item(0, 2).text() == "OK"
+        dialog.close()
+
+    def test_failed_build_status_and_report(self, window, monkeypatch):
+        _create_placeholders(window, "one")
+        monkeypatch.setattr(_Plugin, "fail_on", "run")
+
+        window._on_execute_build_request()
+        assert window._build_status_btn.text() == "1 of 1 failed"
+        assert "run boom" in window._build_status_btn.toolTip()
+
+        dialog = BuildReportDialog(window._controller, parent=window)
+        try:
+            assert dialog._model.item(0, 2).text() == "FAILED"
+            assert "run boom" in dialog.get_report_text()
+        finally:
+            dialog.close()
+
+    def test_build_from_template_closes_after_report(
+        self, window, qtbot, monkeypatch, answers
+    ):
+        controller = window._controller
+        monkeypatch.setattr(
+            controller, "get_template_path", lambda: "/templates/shot.ma"
+        )
+        monkeypatch.setattr(
+            controller,
+            "build_template",
+            lambda **kwargs: ActionResult(success=True),
+        )
+        monkeypatch.setattr(
+            controller,
+            "get_build_steps",
+            lambda: [BuildStep("node_1", "one", 0, "succeeded")],
+        )
+        answers.queue.append(QtWidgets.QMessageBox.Yes)
+
+        window._on_build_from_template_request()
+        dialog = getattr(window, "_build_report_dialog", None)
+        assert dialog is not None
+        dialog.close()
+        qtbot.wait(50)
+
+        assert not window.isVisible()
+
+
+class TestContextAndPages:
+    def test_context_override_reset_and_preview_recalc(
+        self, window, qtbot, monkeypatch
+    ):
+        _create_placeholders(window, "one")
+        editor = window._editor_widget
+        editor._on_dynamic_timer()
+        _wait_for_dynamic_preview(qtbot, editor)
+        assert editor._last_dynamic_values is not None
+
+        monkeypatch.setattr(
+            window,
+            "_ask_for_build_context",
+            lambda: ("/shots/sh010", "animation"),
+        )
+        window._on_context_change_request()
+        assert "/shots/sh010" in window._context_bar._context_btn.toolTip()
+        assert not window._context_bar._reset_btn.isHidden()
+        assert editor._last_dynamic_values is None
+        assert editor._dynamic_timer.isActive()
+
+        window._on_context_reset_request()
+        assert not window._controller.get_build_context().is_override
+        assert window._context_bar._reset_btn.isHidden()
+
+    def test_page_navigation_and_template_actions(
+        self, window, monkeypatch, answers
+    ):
+        tp = window._template_build_page
+        assert not any(a.isEnabled() for a in tp._template_actions)
+
+        calls = []
+        ctrl = window._controller
+        monkeypatch.setattr(
+            ctrl, "get_template_path", lambda: "/templates/shot.ma"
+        )
+        for name in ("open_template", "build_template"):
+            monkeypatch.setattr(
+                ctrl,
+                name,
+                lambda name=name, **kw: (
+                    calls.append(name) or ActionResult(success=True)
+                ),
+            )
+        window._update_template_path()
+
+        assert all(a.isEnabled() for a in tp._template_actions)
+        window._context_bar._template_page_btn.click()
+        assert window._view_stack.currentIndex() == TEMPLATE_BUILD_VIEW_PAGE
+        assert window._context_bar._execute_build_btn.isHidden()
+
+        answers.queue.extend([
+            QtWidgets.QMessageBox.No, QtWidgets.QMessageBox.Yes
+        ])
+        window._on_open_template_request()
+        assert calls == []
+        window._on_open_template_request()
+        assert calls == ["open_template"]
+
+        _create_placeholders(window, "one")
+        window.set_current_page(TEMPLATE_BUILD_VIEW_PAGE)
+        assert window.select_placeholder("node_1")
+        assert window._view_stack.currentIndex() == PLACEHOLDERS_VIEW_PAGE
+        assert window._pages_widget.currentIndex() == EDITOR_PAGE
+
+
+class TestErrors:
+    def test_options_error_and_retry(self, window, monkeypatch):
+        monkeypatch.setattr(_Plugin, "fail_on", "options")
+        window._on_create_request("fake")
+        editor = window._editor_widget
+        assert not editor._options_error_widget.isHidden()
+        assert not editor._confirm_btn.isEnabled()
+        assert "options boom" in editor._options_error_label.text()
+
+        monkeypatch.setattr(_Plugin, "fail_on", None)
+        editor._on_options_retry()
+        assert editor._options_error_widget.isHidden()
+        assert editor._attrs_widget is not None
+        assert editor._confirm_btn.isEnabled()
+
+    def test_collection_error_and_refresh_clears(self, window, monkeypatch):
+        monkeypatch.setattr(_Plugin, "fail_on", "collect")
+        window.refresh()
+        pw = window._placeholders_widget
+        assert not pw._error_widget.isHidden()
+        assert "collect boom" in pw._error_label.text()
+        assert window._pages_widget.currentIndex() == HINT_PAGE
+
+        monkeypatch.setattr(_Plugin, "fail_on", None)
+        window.refresh()
+        assert pw._error_widget.isHidden()
+        assert not pw._empty_widget.isHidden()
+
+
+class TestUnsavedChangeGuards:
+    def test_close_and_create_cancel_guards(self, window, answers):
+        _create_placeholders(window, "one")
+        _name_input(window).setText("changed")
+
+        answers.queue.append(QtWidgets.QMessageBox.Cancel)
+        window.close()
+        assert window.isVisible()
+        answers.queue.append(QtWidgets.QMessageBox.Discard)
+        window.close()
+        assert window.isHidden()
+
+        window.show()
+        window._on_create_request()
+        _name_input(window).setText("draft")
+        answers.queue.append(QtWidgets.QMessageBox.Cancel)
+        window._on_create_cancelled()
+        assert window._pages_widget.currentIndex() == EDITOR_PAGE
+        answers.queue.append(QtWidgets.QMessageBox.Discard)
+        window._on_create_cancelled()
+        assert window._pages_widget.currentIndex() == HINT_PAGE
+
+    def test_refresh_and_removed_placeholder_guards(
+        self, window, builder, answers
+    ):
+        _create_placeholders(window, "one")
+        _name_input(window).setText("changed")
+
+        answers.queue.append(QtWidgets.QMessageBox.Discard)
+        window._on_refresh_request()
+        assert _name_input(window).text() == "one"
+        assert not window._editor_widget.has_unsaved_changes()
+
+        _name_input(window).setText("dirty")
+        builder.nodes.pop("node_1")
+        window.refresh()
+        assert window._pages_widget.currentIndex() == EDITOR_PAGE
+        assert _name_input(window).text() == "dirty"
+
+
+class TestRenamedPlaceholder:
+    def test_save_keeps_renamed_placeholder_and_host_event_refreshes(
+        self, window, builder, monkeypatch
+    ):
+        from ayon_core.lib import emit_event
+
+        _create_placeholders(window, "one")
+
+        def rename_update(plugin, item, data):
+            plugin.nodes.pop(item.scene_identifier)
+            plugin.nodes["renamed"] = dict(data)
+
+        monkeypatch.setattr(_Plugin, "update_placeholder", rename_update)
+        window._on_save_confirmed("node_1", {"name": "renamed"})
+        assert window._current_identifier == "renamed"
+        assert (
+            window._placeholders_widget.get_selected_identifier() == "renamed"
+        )
+
+        builder.nodes["renamed"]["name"] = "changed outside"
+        emit_event("taskChanged", {})
+        assert _name_input(window).text() == "changed outside"
+
+
+class TestAsyncPreview:
+    def test_stale_result_is_dropped(self, window, qtbot, monkeypatch):
+        _create_placeholders(window, "one")
+        editor = window._editor_widget
+        calls = []
+
+        def fake_dynamic_data(plugin_identifier, values):
+            name = values.get("name")
+            calls.append(name)
+            time.sleep(0.2 if name == "one" else 0.02)
+            return PlaceholderDynamicData(
+                preview=PlaceholderPreview(title="Preview {}".format(name))
+            )
+
+        monkeypatch.setattr(
+            window._controller,
+            "get_placeholder_dynamic_data",
+            fake_dynamic_data,
+        )
+        editor._last_dynamic_values = None
+        editor._on_dynamic_timer()
+        qtbot.wait(50)
+        _name_input(window).setText("two")
+        editor._on_dynamic_timer()
+        _wait_for_dynamic_preview(qtbot, editor)
+
+        assert editor._preview_widget._title_label.text() == "Preview two"
+        assert "one" in calls and calls[-1] == "two"
+
+
+class TestWindowSingleton:
+    @pytest.fixture(autouse=True)
+    def _reset_window_ref(self):
+        from ayon_core.tools.workfile_template_build import lib
+
+        lib._WINDOW_REF = None
+        yield
+        lib._WINDOW_REF = None
+
+    def test_window_is_reused_and_recreated_after_close(self, qtbot, builder):
+        from ayon_core.tools.workfile_template_build import (
+            show_workfile_template_builder,
+        )
+
+        first = show_workfile_template_builder(builder)
+        assert show_workfile_template_builder(builder) is first
+        assert first.testAttribute(QtCore.Qt.WA_DeleteOnClose)
+        first.close()
+        qtbot.wait(100)
+
+        second = show_workfile_template_builder(builder)
+        assert second is not first
+        second.close()
+        qtbot.wait(100)
+
+
+class TestDynamicEnumItems:
+    def test_editor_and_enum_widget_sync_dynamic_items(
+        self, window, qtbot, monkeypatch
+    ):
+        from ayon_core.tools.attribute_defs import AttributeDefinitionsWidget
+
+        widget = AttributeDefinitionsWidget([
+            attribute_definitions.EnumDef(
+                "representation",
+                label="Representation name",
+                default="ma",
+                items=[
+                    {"label": "<Any>", "value": ""},
+                    {"label": "abc", "value": "abc"},
+                    {"label": "ma", "value": "ma"},
+                ],
+            )
+        ])
+        qtbot.addWidget(widget)
+        widget.set_enum_items({
+            "representation": [
+                {"label": "<Any>", "value": ""},
+                {"label": "ma", "value": "ma"},
+                {"label": "usd", "value": "usd"},
+            ]
+        })
+        assert widget.current_value()["representation"] == "ma"
+
+        widget.set_enum_items({
+            "representation": [
+                {"label": "<Any>", "value": ""},
+                {"label": "usd", "value": "usd"},
+            ]
+        })
+        assert widget.current_value()["representation"] == ""
+
+        monkeypatch.setattr(
+            _Plugin,
+            "get_placeholder_options",
+            lambda self, options=None: [
+                attribute_definitions.EnumDef(
+                    "representation",
+                    label="Representation name",
+                    default="",
+                    items=[{"label": "<Any>", "value": ""}],
+                ),
+            ],
+        )
+        window._on_create_request()
+        editor = window._editor_widget
+        editor._apply_dynamic_data(
+            PlaceholderDynamicData(
+                enum_items={
+                    "representation": [
+                        {"label": "<Any>", "value": ""},
+                        {"label": "abc", "value": "abc"},
+                    ]
+                }
+            )
+        )
+        combo = (
+            editor._attrs_widget._widgets_by_key["representation"]._input_widget
+        )
+        assert [combo.itemData(i) for i in range(combo.count())] == ["", "abc"]
+
+    def test_switching_product_base_type_switches_representation(
+        self, window, qtbot, monkeypatch
+    ):
+        repres_by_type = {
+            "model": ["abc"],
+            "render": ["beauty"],
+            "shared": ["beauty", "exr"],
+            "empty": [],
+        }
+
+        def get_options(self, options=None):
+            options = options or {}
+            base_type = options.get("product_base_type", "model")
+            repres = repres_by_type.get(base_type, [])
+            return [
+                attribute_definitions.EnumDef(
+                    "product_base_type",
+                    label="Product base type",
+                    default=base_type,
+                    items=["model", "render", "shared", "empty"],
+                ),
+                attribute_definitions.EnumDef(
+                    "representation",
+                    label="Representation name",
+                    default=options.get("representation") or "abc",
+                    items=[{"label": "<Any>", "value": ""}]
+                    + [{"label": r, "value": r} for r in repres],
+                ),
+                attribute_definitions.EnumDef(
+                    "loader",
+                    label="Loader",
+                    default="abc_loader",
+                    items=["abc_loader", "exr_loader"],
+                ),
+            ]
+
+        def get_enum_items(self, data, reset_invalid_representation=False):
+            base_type = data.get("product_base_type") or "model"
+            repres = repres_by_type.get(base_type, [])
+            items = [{"label": "<Any>", "value": ""}] + [
+                {"label": r, "value": r} for r in repres
+            ]
+            selected = data.get("representation") or ""
+            if not reset_invalid_representation and selected and (
+                selected not in repres
+            ):
+                items.append({"label": selected, "value": selected})
+            eff = selected if selected in repres else ""
+            if eff in ("beauty", "exr"):
+                loaders = [{"label": "exr_loader", "value": "exr_loader"}]
+            elif eff == "abc":
+                loaders = [{"label": "abc_loader", "value": "abc_loader"}]
+            else:
+                loaders = [
+                    {"label": "abc_loader", "value": "abc_loader"},
+                    {"label": "exr_loader", "value": "exr_loader"},
+                ]
+            return {"representation": items, "loader": loaders}
+
+        monkeypatch.setattr(_Plugin, "get_placeholder_options", get_options)
+        monkeypatch.setattr(
+            _Plugin, "get_placeholder_enum_items", get_enum_items
+        )
+        monkeypatch.setattr(
+            _Plugin,
+            "get_placeholder_preview",
+            lambda self, data: PlaceholderPreview(
+                title="Preview {}".format(
+                    data.get("representation") or "<Any>"
+                )
+            ),
+        )
+
+        window._on_create_request()
+        editor = window._editor_widget
+        assert editor._attrs_widget.current_value()["representation"] == "abc"
+
+        # Switching to "render" drops invalid "abc" and defaults to <Any>.
+        editor._attrs_widget.set_value({"product_base_type": "render"})
+        editor._on_dynamic_timer()
+        _wait_for_dynamic_preview(qtbot, editor)
+        assert editor._attrs_widget.current_value()["representation"] == ""
+        repre_combo = (
+            editor._attrs_widget.get_attr_widget("representation")._input_widget
+        )
+        assert [
+            repre_combo.itemData(i) for i in range(repre_combo.count())
+        ] == ["", "beauty"]
+        assert editor._preview_widget._title_label.text() == "Preview <Any>"
+
+        # Selecting "beauty" and switching to "shared" keeps valid "beauty".
+        editor._attrs_widget.set_value({"representation": "beauty"})
+        editor._attrs_widget.set_value({"product_base_type": "shared"})
+        editor._on_dynamic_timer()
+        _wait_for_dynamic_preview(qtbot, editor)
+        assert (
+            editor._attrs_widget.current_value()["representation"] == "beauty"
+        )
+        assert (
+            editor._attrs_widget.current_value()["loader"] == "exr_loader"
+        )
+        assert editor._preview_widget._title_label.text() == "Preview beauty"
+
+        # Switching to "empty" resets invalid "beauty" back to "<Any>" ("").
+        editor._attrs_widget.set_value({"product_base_type": "empty"})
+        editor._on_dynamic_timer()
+        _wait_for_dynamic_preview(qtbot, editor)
+        assert editor._attrs_widget.current_value()["representation"] == ""
+        assert editor._preview_widget._title_label.text() == "Preview <Any>"
+
+
+class TestDynamicLoaderOptions:
+    def test_editor_toggles_and_updates_loader_args_dropdown(
+        self, window, builder, qtbot, monkeypatch
+    ):
+        loader_items = {
+            "NoOptsLoader": [{"label": "<No options>", "value": ""}],
+            "RichLoader": [
+                {"label": "<Default>", "value": ""},
+                {
+                    "label": "Texture Mode: Texture",
+                    "value": "{'mode': 'texture'}",
+                },
+                {
+                    "label": "Texture Mode: Projection",
+                    "value": "{'mode': 'projection'}",
+                },
+                {
+                    "label": "Clean import: True",
+                    "value": "{'clean_import': True}",
+                },
+            ],
+        }
+
+        def get_args_items(self, data, preserve_existing=False):
+            loader_name = data.get("loader") or "NoOptsLoader"
+            items = list(loader_items.get(loader_name, []))
+            existing = data.get("loader_args") if preserve_existing else ""
+            if existing and not any(i["value"] == existing for i in items):
+                items.append({"label": existing, "value": existing})
+            return items
+
+        def get_options(self, options=None):
+            options = options or {}
+            loader_name = options.get("loader") or "NoOptsLoader"
+            items = get_args_items(self, options, preserve_existing=True)
+            has_opts = any(i["value"] for i in items)
+            return [
+                attribute_definitions.EnumDef(
+                    "loader",
+                    label="Loader",
+                    default=loader_name,
+                    items=[
+                        {"label": "No Opts", "value": "NoOptsLoader"},
+                        {"label": "Rich", "value": "RichLoader"},
+                    ],
+                ),
+                attribute_definitions.EnumDef(
+                    "loader_args",
+                    label="Loader Arguments",
+                    default=options.get("loader_args") or "",
+                    items=items,
+                    enabled=has_opts,
+                ),
+            ]
+
+        monkeypatch.setattr(_Plugin, "get_placeholder_options", get_options)
+        monkeypatch.setattr(
+            _Plugin, "get_placeholder_loader_args_items", get_args_items
+        )
+
+        # 1. Loader with cls.options = [] disables loader_args dropdown/label.
+        window._on_create_request()
+        editor = window._editor_widget
+        args_widget = editor._attrs_widget.get_attr_widget("loader_args")
+        args_label = editor._attrs_widget._labels_by_id[
+            args_widget.attr_def.id
+        ]
+        combo = args_widget._input_widget
+        assert not args_widget.isEnabled()
+        assert not args_label.isEnabled()
+        assert [combo.itemText(i) for i in range(combo.count())] == [
+            "<No options>"
+        ]
+
+        # 2. Switching to a loader with options populates & enables dropdown.
+        editor._attrs_widget.set_value({"loader": "RichLoader"})
+        assert args_widget.isEnabled()
+        assert args_label.isEnabled()
+        assert [combo.itemData(i) for i in range(combo.count())] == [
+            "",
+            "{'mode': 'texture'}",
+            "{'mode': 'projection'}",
+            "{'clean_import': True}",
+        ]
+
+        editor._attrs_widget.set_value(
+            {"loader_args": "{'mode': 'projection'}"}
+        )
+        assert editor.has_unsaved_changes()
+        assert (
+            wtb.PlaceholderLoadMixin.parse_loader_args(
+                None, editor._attrs_widget.current_value()["loader_args"]
+            )
+            == {"mode": "projection"}
+        )
+
+        # Switching back to NoOptsLoader resets & disables dropdown.
+        editor._attrs_widget.set_value({"loader": "NoOptsLoader"})
+        assert not args_widget.isEnabled()
+        assert not args_label.isEnabled()
+        assert editor._attrs_widget.current_value()["loader_args"] == ""
+        assert [combo.itemText(i) for i in range(combo.count())] == [
+            "<No options>"
+        ]
+
+        # 3. Saved placeholder opens on its option and reverts cleanly.
+        builder.nodes["node_saved"] = {
+            "loader": "RichLoader",
+            "loader_args": "{'mode': 'projection'}",
+        }
+        window.refresh()
+        window._placeholders_widget.select_identifier("node_saved")
+        args_widget = editor._attrs_widget.get_attr_widget("loader_args")
+        args_label = editor._attrs_widget._labels_by_id[
+            args_widget.attr_def.id
+        ]
+        assert args_widget.isEnabled()
+        assert args_label.isEnabled()
+        assert not editor.has_unsaved_changes()
+        assert (
+            editor._attrs_widget.current_value()["loader_args"]
+            == "{'mode': 'projection'}"
+        )
+
+        editor._attrs_widget.set_value({"loader": "NoOptsLoader"})
+        assert not args_widget.isEnabled()
+        assert editor.has_unsaved_changes()
+        editor.revert_to_original()
+        assert not editor.has_unsaved_changes()
+        assert args_widget.isEnabled()
+        assert editor._attrs_widget.current_value() == {
+            "loader": "RichLoader",
+            "loader_args": "{'mode': 'projection'}",
+        }
