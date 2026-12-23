@@ -708,7 +708,7 @@
                         "background-color": "--color-table-row-hover"
                     },
                     "selected": {
-                        "background-color": "--color-table-row-selected"
+                        "background-color": "--md-sys-color-primary-container-dark"
                     }
                 },
                 "high": {
@@ -1128,11 +1128,11 @@
                         "background-color": "--color-table-row-hover"
                     },
                     "selected": {
-                        "background-color": "--color-table-row-selected",
+                        "background-color": "--md-sys-color-primary-container-dark",
                         "color": "--md-sys-color-on-primary-container-dark"
                     },
                     "selected-hover": {
-                        "background-color": "--color-table-row-selected-hover",
+                        "background-color": "--md-sys-color-primary-container-dark-hover",
                         "color": "--md-sys-color-on-primary-container-dark"
                     },
                     "disabled": {
@@ -1472,8 +1472,6 @@
         "--color-table-row": "#191c22",
         "--color-table-row-high": "#20242b",
         "--color-table-row-hover": "#272d35",
-        "--color-table-row-selected": "#394956",
-        "--color-table-row-selected-hover": "#3d5262",
         "--color-table-text": "#dedede",
         "qt-active-window": "--md-sys-color-background-dark",
         "qt-active-window-text": "--md-sys-color-on-surface-dark",
