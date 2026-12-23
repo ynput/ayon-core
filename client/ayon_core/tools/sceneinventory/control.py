@@ -150,6 +150,10 @@ class SceneInventoryController:
     def get_container_items(self):
         return self._containers_model.get_container_items()
 
+    def have_containers_changed(self) -> bool:
+        """Whether the scene has other containers than the listed ones."""
+        return self._containers_model.have_containers_changed()
+
     def get_container_items_by_id(self, item_ids):
         return self._containers_model.get_container_items_by_id(item_ids)
 
@@ -274,11 +278,7 @@ class SceneInventoryController:
 
     def _get_load_containers(self, item_ids):
         """Load containers by item id, None when not found."""
-        load_context = self.get_load_context()
-        return {
-            item_id: load_context.get_container_by_id(item_id)
-            for item_id in item_ids
-        }
+        return self._containers_model.get_load_containers(item_ids)
 
     def get_representation_info_items(self, project_name, representation_ids):
         return self._containers_model.get_representation_info_items(

@@ -13,6 +13,7 @@ from typing import Any, Callable, Iterable, Union
 import ayon_api
 
 from ayon_core.lib import Logger
+from ayon_core.lib.events import emit_event
 from ayon_core.settings import get_project_settings
 from ayon_core.pipeline.anatomy import Anatomy
 from ayon_core.pipeline.plugin_discover import discover_with_report
@@ -229,7 +230,8 @@ class LoadContext:
 
         Plugin scopes entered during the operation are left when it
             finishes, see '_enter_plugin_scope'. Nested calls run in the
-            outermost operation.
+            outermost operation. Emits 'containers.changed' at the end, so
+            tools that show containers know they may be out of date.
         """
         if self._operation_shared_data is not None:
             yield
@@ -246,6 +248,7 @@ class LoadContext:
             self._operation = None
             self._operation_stack = None
             self._operation_scopes = set()
+            emit_event("containers.changed", {"operation": operation})
 
     def _enter_plugin_scope(self, plugin: LoadPlugin) -> None:
         """Enter the plugin's 'operation_scope' once per operation.

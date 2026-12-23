@@ -7,6 +7,7 @@ from qtpy import QtWidgets, QtCore, QtGui, shiboken
 
 from ayon_core import resources
 from ayon_core.lib import Logger, get_ayon_username
+from ayon_core.lib.events import register_event_callback
 from ayon_core.tools.utils import ConnectionOverlay
 from ayon_core.tools.browser.ui._browser_cell_delegates import (
     BooleanCheckboxDelegate,
@@ -87,6 +88,11 @@ DEFAULT_VISIBLE_COLUMNS = {
     "activeSite",
     "remoteSite",
 }
+# Events after which the scene may have other containers. 'new' and 'open'
+#   are emitted by hosts, 'containers.changed' by 'LoadContext'.
+SCENE_CHANGE_TOPICS = (
+    "new", "open", "workfile.opened", "containers.changed"
+)
 # Shown only when grouping
 GROUP_COLUMNS = {"count"}
 OUTDATED_FILTER_KEY = "outdated"
@@ -402,7 +408,15 @@ class SceneInventoryWindow(AYContainer):
             "ayon.connection.opened",
             self._on_server_connection_opened,
         )
+        # The scene is not ready yet when the events are emitted
+        check_timer = QtCore.QTimer(self)
+        check_timer.setInterval(0)
+        check_timer.setSingleShot(True)
+        check_timer.timeout.connect(self._check_scene_changes)
+        for topic in SCENE_CHANGE_TOPICS:
+            register_event_callback(topic, self._on_scene_event)
 
+        self._check_timer = check_timer
         self._show_timer = show_timer
         self._show_counter = 0
         self._controller = controller
@@ -412,6 +426,7 @@ class SceneInventoryWindow(AYContainer):
         self._add_column_btn = add_column_btn
         self._outdated_btn = outdated_btn
         self._update_all_btn = update_all_btn
+        self._refresh_btn = refresh_btn
         self._empty_placeholder = empty_placeholder
         self._group_by_menu = group_by_menu
         self._customize_btn = customize_btn
@@ -470,6 +485,15 @@ class SceneInventoryWindow(AYContainer):
         self._show_counter = 0
         self._show_timer.start()
 
+    def event(self, event):
+        # Hosts don't tell about each change, e.g. deleted nodes or another
+        #   active comp, so also check when the user turns to the window.
+        if event.type() in (
+            QtCore.QEvent.Enter, QtCore.QEvent.WindowActivate
+        ):
+            self._check_timer.start()
+        return super().event(event)
+
     def keyPressEvent(self, event):
         """Custom keyPressEvent.
 
@@ -506,6 +530,27 @@ class SceneInventoryWindow(AYContainer):
         self._update_button_labels()
         self._model.set_rows(
             group_rows(self._container_rows, self._group_by)
+        )
+        self._set_refresh_needed(False)
+
+    def _on_scene_event(self) -> None:
+        self._check_timer.start()
+
+    def _check_scene_changes(self) -> None:
+        """Highlight the refresh button when the scene has changed."""
+        if self._refreshed and self.isVisible():
+            self._set_refresh_needed(
+                self._controller.have_containers_changed()
+            )
+
+    def _set_refresh_needed(self, needed: bool) -> None:
+        variants = AYButton.Variants
+        self._refresh_btn.set_variant(
+            variants.Filled if needed else variants.Surface
+        )
+        self._refresh_btn.setToolTip(
+            "Refresh, the loaded content in the scene has changed"
+            if needed else "Refresh"
         )
 
     def _on_refresh_request(self):

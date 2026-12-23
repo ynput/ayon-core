@@ -250,6 +250,7 @@ class ContainersModel:
         self._controller = controller
         self._items_cache = None
         self._containers_by_id = {}
+        self._containers_state = {}
         self._container_items_by_id = {}
         self._version_items_by_product_id = {}
         self._repre_info_by_id = {}
@@ -286,6 +287,44 @@ class ContainersModel:
             if record is not None:
                 output[item_id] = record
         return output
+
+    def get_load_containers(self, item_ids):
+        """Listed containers by item id, None when not found."""
+        self._update_cache()
+        return {
+            item_id: self._containers_by_id.get(item_id)
+            for item_id in item_ids
+        }
+
+    def have_containers_changed(self) -> bool:
+        """Whether the scene has other containers than the listed ones.
+
+        Lists the scene, without server queries. The listed containers are
+            kept when the scene has others, so an action on a row still
+            applies to the container the row shows.
+        """
+        load_context = self._controller.get_load_context()
+        load_context.reset_containers()
+        containers = load_context.get_containers()
+        if self._get_containers_state(containers) != self._containers_state:
+            return True
+        # Same containers, but maybe other nodes: the scene was reopened
+        self._containers_by_id = dict(containers)
+        return False
+
+    @staticmethod
+    def _get_containers_state(containers):
+        """What the inventory shows of containers from the scene."""
+        return {
+            container_id: (
+                container.label,
+                container.load_plugin_identifier,
+                container.project_name,
+                container.representation_id,
+                container.version_locked,
+            )
+            for container_id, container in containers.items()
+        }
 
     def get_container_items(self):
         self._update_cache()
@@ -515,5 +554,6 @@ class ContainersModel:
             container_items.append(item)
 
         self._containers_by_id = containers_by_id
+        self._containers_state = self._get_containers_state(containers_by_id)
         self._container_items_by_id = container_items_by_id
         self._items_cache = container_items
