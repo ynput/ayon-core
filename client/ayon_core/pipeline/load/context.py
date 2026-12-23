@@ -347,7 +347,7 @@ class LoadContext:
             if isinstance(item, RepresentationContext):
                 item = LoadItem(item, options=dict(options or {}))
 
-            error = self._get_compatibility_error(plugin, item.context)
+            error = self.get_compatibility_error(plugin, item.context)
             if error:
                 results.append(LoadItemResult(item, error=error))
                 continue
@@ -391,7 +391,7 @@ class LoadContext:
             plugin = self.get_plugin(container.load_plugin_identifier)
             error = None
             if plugin is not None:
-                error = self._get_compatibility_error(plugin, context)
+                error = self.get_compatibility_error(plugin, context)
             if error:
                 results.append(LoadItemResult(item, error=error))
                 continue
@@ -401,9 +401,10 @@ class LoadContext:
         return LoadResult(_fill_results(results, update_results))
 
     @staticmethod
-    def _get_compatibility_error(
+    def get_compatibility_error(
         plugin: LoadPlugin, context: RepresentationContext
     ) -> str | None:
+        """Why the plugin can't load the representation, None if it can."""
         if plugin.is_representation_compatible(context):
             return None
         return (

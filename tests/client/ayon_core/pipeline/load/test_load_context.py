@@ -953,21 +953,9 @@ class ReloadPlugin(HostRecordLoadPlugin):
         )
 
 
-def test_remove_and_load_action_reloads_load_plugin_containers(
-    load_context_factory, monkeypatch
-):
+def _remove_and_load(monkeypatch, host, records, contexts):
     from ayon_core.plugins.inventory import remove_and_load
 
-    records = [make_record("ReloadPlugin"), make_record("ReloadPlugin")]
-    missing = make_record("ReloadPlugin")
-    kept = make_record("ReloadPlugin")
-    host = FakeHost([*records, missing, kept])
-    load_context_factory([ReloadPlugin], host=host)
-    contexts = {}
-    for record in records:
-        context = make_context()
-        context.representation_entity["id"] = record["representation"]
-        contexts[record["representation"]] = context
     monkeypatch.setattr(remove_and_load, "registered_host", lambda: host)
     monkeypatch.setattr(
         LoadContext,
@@ -979,7 +967,29 @@ def test_remove_and_load_action_reloads_load_plugin_containers(
         },
     )
 
-    remove_and_load.RemoveAndLoad().process([*records, missing])
+    remove_and_load.RemoveAndLoad().process(records)
+
+
+def _record_context(record, **kwargs):
+    context = make_context(**kwargs)
+    context.representation_entity["id"] = record["representation"]
+    return context
+
+
+def test_remove_and_load_action_reloads_load_plugin_containers(
+    load_context_factory, monkeypatch
+):
+    records = [make_record("ReloadPlugin"), make_record("ReloadPlugin")]
+    missing = make_record("ReloadPlugin")
+    kept = make_record("ReloadPlugin")
+    host = FakeHost([*records, missing, kept])
+    load_context_factory([ReloadPlugin], host=host)
+    contexts = {
+        record["representation"]: _record_context(record)
+        for record in records
+    }
+
+    _remove_and_load(monkeypatch, host, [*records, missing], contexts)
 
     # Without its representation a container can't be loaded again
     assert host.records[:2] == [missing, kept]
@@ -987,3 +997,20 @@ def test_remove_and_load_action_reloads_load_plugin_containers(
         record["representation"] for record in records
     ]
     assert not any(record in host.records for record in records)
+
+
+def test_remove_and_load_action_keeps_what_it_cannot_load(
+    load_context_factory, monkeypatch
+):
+    record = make_record("ReloadPlugin")
+    host = FakeHost([record])
+    load_context_factory([ReloadPlugin], host=host)
+    # E.g. the settings of the plugin changed since it was loaded
+    context = _record_context(record, repre_name="usd")
+
+    with pytest.raises(RuntimeError, match="can't load 'usd'"):
+        _remove_and_load(
+            monkeypatch, host, [record], {record["representation"]: context}
+        )
+
+    assert host.records == [record]

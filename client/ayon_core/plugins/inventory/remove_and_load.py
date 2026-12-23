@@ -31,17 +31,24 @@ class RemoveAndLoad(InventoryAction):
                 repre_ids, project_name
             ))
 
+        errors = []
         items_by_plugin_id = collections.defaultdict(list)
         for item in items:
-            if item.representation_id not in contexts:
+            context = contexts.get(item.representation_id)
+            if context is None:
                 self.log.warning(
                     "Skipping remove and load because representation id is not"
                     f" found in database: '{item.representation_id}'"
                 )
                 continue
-            items_by_plugin_id[item.load_plugin_identifier].append(item)
+            # Don't remove what can't be loaded again
+            plugin = load_context.get_plugin(item.load_plugin_identifier)
+            error = load_context.get_compatibility_error(plugin, context)
+            if error:
+                errors.append(error)
+                continue
+            items_by_plugin_id[plugin.identifier].append(item)
 
-        errors = []
         for plugin_id, plugin_items in items_by_plugin_id.items():
             remove_result = load_context.remove_containers(plugin_items)
             load_result = load_context.load_representations(plugin_id, [
@@ -49,9 +56,12 @@ class RemoveAndLoad(InventoryAction):
                 for item_result in remove_result.items
                 if item_result.success
             ])
-            errors.extend(remove_result.errors + load_result.errors)
+            errors.extend(
+                item_result.error
+                for item_result in remove_result.errors + load_result.errors
+            )
         if errors:
             raise RuntimeError(
                 "Failed to remove and load containers: "
-                + ", ".join(error.error for error in errors)
+                + ", ".join(errors)
             )
