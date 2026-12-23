@@ -338,6 +338,7 @@ class ContainersModel:
                 container.project_name,
                 container.representation_id,
                 container.version_locked,
+                container.parent_scene_identifier,
             )
             for container_id, container in containers.items()
         }

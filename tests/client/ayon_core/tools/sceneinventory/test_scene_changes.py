@@ -79,6 +79,7 @@ def test_same_containers_are_not_a_change(scene, model):
     lambda records: records.pop(),
     lambda records: records[0].update(representation_id=uuid.uuid4().hex),
     lambda records: records[0].update(label="hero"),
+    lambda records: records[0].update(parent_scene_identifier="Read2"),
 ])
 def test_changed_scene(scene, model, change):
     change(scene.scene)
