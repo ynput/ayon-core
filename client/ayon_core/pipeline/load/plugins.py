@@ -25,6 +25,8 @@ from .structures import (
     RepresentationContext,
     ContainerItem,
     LoadItem,
+    UpdateItem,
+    RemoveItem,
     LoadItemResult,
 )
 from .utils import LoadError, get_representation_path_from_context
@@ -474,6 +476,13 @@ class LoadPlugin(ABC):
         whole selection matters, e.g. to place clips on one timeline track.
         '_run_per_item' captures errors per item in such an override.
 
+    A container may list its uses in the scene as load instances, e.g.
+        the timeline clips of a media pool item. An update or remove that
+        names load instances calls '_update_load_instances' or
+        '_remove_load_instances' instead, the plugin decides what that
+        means, e.g. load the new version as another container and move
+        the clips to it. Plugins without load instances implement neither.
+
     Plugin instances live as long as their 'LoadContext'. Keep state of
         a call in local variables, not on the plugin, and data shared
         during one operation in 'LoadContext.operation_shared_data'.
@@ -759,6 +768,54 @@ class LoadPlugin(ABC):
             f"'{self.identifier}' does not implement '_remove_container'"
         )
 
+    def _update_load_instances(
+        self,
+        container: ContainerItem,
+        context: RepresentationContext,
+        load_instance_ids: list[str],
+    ) -> list[ContainerItem]:
+        """Update some load instances of a container.
+
+        E.g. load the representation as another container and move the
+            load instances to it. The container keeps its representation,
+            'LoadContext' lists the scene again after the update.
+
+        Args:
+            container (ContainerItem): Container of the load instances.
+            context (RepresentationContext): Representation to update to.
+            load_instance_ids (list[str]): Load instances to update, ids
+                of load instances of 'container'.
+
+        Returns:
+            list[ContainerItem]: Containers that hold the updated load
+                instances.
+
+        """
+        raise NotImplementedError(
+            f"'{self.identifier}' does not implement '_update_load_instances'"
+        )
+
+    def _remove_load_instances(
+        self,
+        container: ContainerItem,
+        load_instance_ids: list[str],
+    ) -> None:
+        """Remove some load instances of a container from the scene.
+
+        Whether the container stays when it has no load instances left
+            is up to the plugin. 'LoadContext' lists the scene again after
+            the remove.
+
+        Args:
+            container (ContainerItem): Container of the load instances.
+            load_instance_ids (list[str]): Load instances to remove, ids
+                of load instances of 'container'.
+
+        """
+        raise NotImplementedError(
+            f"'{self.identifier}' does not implement '_remove_load_instances'"
+        )
+
     def load(self, items: list[LoadItem]) -> list[LoadItemResult]:
         """Load representations.
 
@@ -776,47 +833,49 @@ class LoadPlugin(ABC):
             ),
         )
 
-    def update(
-        self,
-        items: list[tuple[ContainerItem, RepresentationContext]],
-    ) -> list[LoadItemResult]:
+    def update(self, items: list[UpdateItem]) -> list[LoadItemResult]:
         """Update containers to other representations.
 
         Args:
-            items (list[tuple[ContainerItem, RepresentationContext]]):
-                Containers with the representation to update to.
+            items (list[UpdateItem]): Containers with the representation
+                to update to.
 
         Returns:
             list[LoadItemResult]: Result per item, in order of items.
 
         """
         def _update(item):
-            container, context = item
-            containers = self._update_container(container, context)
+            if item.load_instance_ids:
+                return LoadItemResult(item, self._update_load_instances(
+                    item.container, item.context, item.load_instance_ids
+                ))
+            containers = self._update_container(item.container, item.context)
             if containers is None:
-                containers = [container]
+                containers = [item.container]
             return LoadItemResult(item, containers)
 
         return self._run_per_item(items, _update)
 
-    def remove(
-        self, containers: list[ContainerItem]
-    ) -> list[LoadItemResult]:
+    def remove(self, items: list[RemoveItem]) -> list[LoadItemResult]:
         """Remove containers.
 
         Args:
-            containers (list[ContainerItem]): Containers to remove.
+            items (list[RemoveItem]): Containers to remove.
 
         Returns:
-            list[LoadItemResult]: Result per container, in order of
-                containers.
+            list[LoadItemResult]: Result per item, in order of items.
 
         """
-        def _remove(container):
-            self._remove_container(container)
-            return LoadItemResult(container)
+        def _remove(item):
+            if item.load_instance_ids:
+                self._remove_load_instances(
+                    item.container, item.load_instance_ids
+                )
+            else:
+                self._remove_container(item.container)
+            return LoadItemResult(item)
 
-        return self._run_per_item(containers, _remove)
+        return self._run_per_item(items, _remove)
 
     def _run_per_item(
         self,

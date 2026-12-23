@@ -30,6 +30,8 @@ from .structures import (
     RepresentationContext,
     ContainerItem,
     LoadItem,
+    UpdateItem,
+    RemoveItem,
     LoadItemResult,
     LoadResult,
 )
@@ -74,6 +76,20 @@ def _fill_results(
         next(batch_results) if result is None else result
         for result in results
     ]
+
+
+def _get_load_instance_ids(
+    load_instance_ids: list[list[str]] | None, count: int
+) -> list[list[str]]:
+    """Load instance ids per container, empty lists when not passed."""
+    if load_instance_ids is None:
+        return [[] for _ in range(count)]
+    if len(load_instance_ids) != count:
+        raise ValueError(
+            f"Got {len(load_instance_ids)} load instance id lists"
+            f" for {count} containers"
+        )
+    return [list(ids) for ids in load_instance_ids]
 
 
 class LoadContext:
@@ -363,13 +379,20 @@ class LoadContext:
 
         batch_results = self._call_batch(plugin, plugin.load, load_items)
         result = LoadResult(_fill_results(results, batch_results))
-        self._add_containers(result.containers)
+        if self._containers is not None and any(
+            self._containers.setdefault(container.id, container)
+            is not container
+            for container in result.containers
+        ):
+            # A plugin returned a container that exists already and got
+            #   another load instance, list the scene again
+            self.reset_containers()
         return result
 
     @_operation("update")
     def change_representations(
         self,
-        items: Iterable[tuple[ContainerItem, RepresentationContext]],
+        items: Iterable[UpdateItem],
     ) -> LoadResult:
         """Update containers to other representations.
 
@@ -377,8 +400,8 @@ class LoadContext:
             representation the plugin can't load fail.
 
         Args:
-            items (Iterable[tuple[ContainerItem, RepresentationContext]]):
-                Containers with the representation to update to.
+            items (Iterable[UpdateItem]): Containers with the
+                representation to update to.
 
         Returns:
             LoadResult: Result per item, in order of items.
@@ -387,11 +410,10 @@ class LoadContext:
         results = []
         update_items = []
         for item in items:
-            container, context = item
-            plugin = self.get_plugin(container.load_plugin_identifier)
+            plugin = self.get_plugin(item.container.load_plugin_identifier)
             error = None
             if plugin is not None:
-                error = self.get_compatibility_error(plugin, context)
+                error = self.get_compatibility_error(plugin, item.context)
             if error:
                 results.append(LoadItemResult(item, error=error))
                 continue
@@ -413,7 +435,7 @@ class LoadContext:
         )
 
     def _update_representations(
-        self, items: list[tuple[ContainerItem, RepresentationContext]]
+        self, items: list[UpdateItem]
     ) -> list[LoadItemResult]:
         """Update containers without checking if the plugin is compatible.
 
@@ -428,17 +450,24 @@ class LoadContext:
             for batch_result in batch_results:
                 if not batch_result.success:
                     continue
-                container, context = batch_result.item
-                if container in batch_result.containers:
-                    container.project_name = context.project_name
-                    container.representation_id = context.representation_id
+                item = batch_result.item
+                container = item.container
+                if (
+                    not item.load_instance_ids
+                    and container in batch_result.containers
+                ):
+                    container.project_name = item.context.project_name
+                    container.representation_id = (
+                        item.context.representation_id
+                    )
                 else:
                     replaced = True
             return batch_results
 
-        result = self._run_per_plugin(items, lambda item: item[0], _update)
+        result = self._run_per_plugin(items, _update)
         if replaced:
-            # Updates replaced containers, list the scene again
+            # Updates replaced containers or moved load instances to other
+            #   containers, list the scene again
             self.reset_containers()
         return result.items
 
@@ -447,6 +476,7 @@ class LoadContext:
         self,
         containers: Iterable[ContainerItem],
         version: VersionSpec | list[VersionSpec] = -1,
+        load_instance_ids: list[list[str]] | None = None,
     ) -> LoadResult:
         """Update containers to another version of their product.
 
@@ -459,6 +489,9 @@ class LoadContext:
             version (VersionSpec | list[VersionSpec]): '-1' for the latest
                 version, 'HeroVersionType' for the hero version or a version
                 number. A list sets the version per container.
+            load_instance_ids (list[list[str]] | None): Load instances to
+                update per container. An empty list updates the whole
+                container.
 
         Returns:
             LoadResult: Result per container, in order of containers. The
@@ -466,6 +499,9 @@ class LoadContext:
 
         """
         containers = list(containers)
+        load_instance_ids = _get_load_instance_ids(
+            load_instance_ids, len(containers)
+        )
         if isinstance(version, list):
             versions = version
             if len(versions) != len(containers):
@@ -496,7 +532,9 @@ class LoadContext:
                 results.append(LoadItemResult(container, error=context))
                 continue
             results.append(None)
-            update_items.append((container, context))
+            update_items.append(
+                UpdateItem(container, context, load_instance_ids[index])
+            )
 
         update_results = self._update_representations(update_items)
         return LoadResult([
@@ -699,6 +737,7 @@ class LoadContext:
     def remove_containers(
         self,
         containers: Iterable[ContainerItem],
+        load_instance_ids: list[list[str]] | None = None,
     ) -> LoadResult:
         """Remove containers with their content from the scene.
 
@@ -706,35 +745,69 @@ class LoadContext:
 
         Args:
             containers (Iterable[ContainerItem]): Containers to remove.
+            load_instance_ids (list[list[str]] | None): Load instances to
+                remove per container. An empty list removes the whole
+                container.
 
         Returns:
             LoadResult: Result per container, in order of containers.
 
         """
+        containers = list(containers)
+        load_instance_ids = _get_load_instance_ids(
+            load_instance_ids, len(containers)
+        )
         result = self._run_per_plugin(
-            list(containers),
-            lambda container: container,
+            [
+                RemoveItem(container, ids)
+                for container, ids in zip(containers, load_instance_ids)
+            ],
             lambda plugin, plugin_items: plugin.remove(plugin_items),
         )
-        if self._containers is not None:
-            for item_result in result.items:
+        if any(load_instance_ids):
+            # The plugin may have kept or removed the containers
+            self.reset_containers()
+        elif self._containers is not None:
+            for container, item_result in zip(containers, result.items):
                 if item_result.success:
-                    self._containers.pop(item_result.item.id, None)
-        return result
+                    self._containers.pop(container.id, None)
+        return LoadResult([
+            dataclasses.replace(item_result, item=container)
+            for container, item_result in zip(containers, result.items)
+        ])
 
     def _run_per_plugin(
         self,
-        items: list[Any],
-        get_container: Callable[[Any], ContainerItem],
+        items: list[UpdateItem | RemoveItem],
         run_batch: Callable[[LoadPlugin, list[Any]], list[LoadItemResult]],
     ) -> LoadResult:
-        """Call a batch method once per plugin that owns the containers."""
+        """Call a batch method once per plugin that owns the containers.
+
+        Items that name load instances the container does not have fail
+            without calling the plugin.
+        """
+        results = [None] * len(items)
         items_by_plugin_id = collections.defaultdict(list)
         for index, item in enumerate(items):
-            plugin_id = get_container(item).load_plugin_identifier
+            container = item.container
+            missing_ids = set(item.load_instance_ids)
+            if missing_ids:
+                missing_ids -= {
+                    load_instance.id
+                    for load_instance in container.load_instances
+                }
+            if missing_ids:
+                results[index] = LoadItemResult(
+                    item,
+                    error=(
+                        f"Container '{container.label}' has no load instances"
+                        f" {', '.join(sorted(missing_ids))}"
+                    ),
+                )
+                continue
+            plugin_id = container.load_plugin_identifier
             items_by_plugin_id[plugin_id].append((index, item))
 
-        results = [None] * len(items)
         for plugin_id, indexed_items in items_by_plugin_id.items():
             plugin = self.get_plugin(plugin_id)
             if plugin is None:

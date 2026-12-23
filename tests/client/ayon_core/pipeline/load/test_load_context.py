@@ -22,8 +22,10 @@ from ayon_core.pipeline.load.plugins import (
 from ayon_core.pipeline.load.structures import (
     ContainerItem,
     LoadItem,
+    LoadInstance,
     LoadItemResult,
     RepresentationContext,
+    UpdateItem,
 )
 
 PROJECT_NAME = "test_project"
@@ -246,7 +248,7 @@ def test_change_representation_points_container_to_new_one(
     new_context = make_context()
 
     result = load_context.change_representations(
-        [(container, new_context)]
+        [UpdateItem(container, new_context)]
     )
 
     assert result.success
@@ -263,7 +265,7 @@ def test_change_to_incompatible_representation_fails(load_context_factory):
     repre_id = container.representation_id
 
     result = load_context.change_representations(
-        [(container, make_context(product_base_type="audio"))]
+        [UpdateItem(container, make_context(product_base_type="audio"))]
     )
 
     assert "can't load" in result.items[0].error
@@ -775,7 +777,9 @@ def test_operation_scope_wraps_nested_calls(load_context_factory):
     with pytest.raises(UnavailableSharedData):
         load_context.operation_shared_data
 
-    result = load_context.change_representations([(layout, make_context())])
+    result = load_context.change_representations(
+        [UpdateItem(layout, make_context())]
+    )
     assert result.success, result.errors
     assert ScopedPlugin.scopes == ["load", "exit", "update", "exit"]
 
@@ -814,7 +818,7 @@ def test_update_that_replaces_container_relists(load_context_factory):
     load_context.get_containers()
     context = make_context()
 
-    result = load_context.change_representations([(old, context)])
+    result = load_context.change_representations([UpdateItem(old, context)])
 
     assert result.success, result.errors
     renamed = result.containers[0]
@@ -928,7 +932,9 @@ def test_legacy_loaders_get_host_record_unchanged(load_context_factory):
     container = load_context.get_container_by_id(record["objectName"])
     context = make_context()
 
-    result = load_context.change_representations([(container, context)])
+    result = load_context.change_representations(
+        [UpdateItem(container, context)]
+    )
 
     assert result.success, result.errors
     assert container.transient_data["host_record"] is record
@@ -1014,3 +1020,264 @@ def test_remove_and_load_action_keeps_what_it_cannot_load(
         )
 
     assert host.records == [record]
+
+
+class TimelineClip:
+    """Clip on a timeline that uses a media pool item."""
+
+    def __init__(self, name, media_id):
+        self.id = uuid.uuid4().hex
+        self.name = name
+        self.media_id = media_id
+
+
+class MediaPoolPlugin(LoadPlugin):
+    """Shaped like Resolve: a container per media pool item.
+
+    The timeline clips that use a media pool item are the load instances
+    of its container.
+    """
+    product_base_types = {"plate"}
+    representations = {"exr"}
+    extensions = {"exr"}
+
+    def initialize(self):
+        self.media = {}
+        self.clips = []
+
+    def add_clips(self, media_id, *names):
+        clips = [TimelineClip(name, media_id) for name in names]
+        self.clips.extend(clips)
+        return clips
+
+    def collect_containers(self):
+        return [self._container(media_id) for media_id in self.media]
+
+    def _load_representation(self, item):
+        media_id = f"media_{len(self.media)}"
+        self.media[media_id] = item.context.representation_id
+        return [self._container(media_id)]
+
+    def _update_container(self, container, context):
+        self.media[container.id] = context.representation_id
+
+    def _update_load_instances(self, container, context, load_instance_ids):
+        new_containers = self._load_representation(LoadItem(context))
+        for load_instance in container.load_instances:
+            if load_instance.id in load_instance_ids:
+                clip = load_instance.transient_data["clip"]
+                clip.media_id = new_containers[0].id
+        return new_containers
+
+    def _remove_container(self, container):
+        del self.media[container.id]
+        self.clips = [c for c in self.clips if c.media_id != container.id]
+
+    def _remove_load_instances(self, container, load_instance_ids):
+        self.clips = [c for c in self.clips if c.id not in load_instance_ids]
+
+    def _container(self, media_id):
+        return ContainerItem(
+            load_plugin_identifier=self.identifier,
+            scene_identifier=media_id,
+            project_name=PROJECT_NAME,
+            representation_id=self.media[media_id],
+            label=media_id,
+            namespace=media_id,
+            load_instances=[
+                LoadInstance(clip.id, clip.name, {"clip": clip})
+                for clip in self.clips
+                if clip.media_id == media_id
+            ],
+        )
+
+
+def make_plate_context():
+    return make_context("plate", "exr", "exr", "plateMain")
+
+
+def _media_with_clips(load_context, repre_id=None):
+    """Media pool item used by three clips, listed by the load context."""
+    plugin = load_context.get_plugin("MediaPoolPlugin")
+    context = make_plate_context()
+    if repre_id is not None:
+        context.representation_entity["id"] = repre_id
+    media_id = load_context.load_representations(
+        "MediaPoolPlugin", [context]
+    ).containers[0].id
+    clips = plugin.add_clips(media_id, "sh010", "sh020", "sh030")
+    load_context.reset_containers()
+    return plugin, load_context.get_container_by_id(media_id), clips
+
+
+def _clip_ids_by_container(load_context):
+    return {
+        container.id: [li.id for li in container.load_instances]
+        for container in load_context.get_containers().values()
+    }
+
+
+def test_containers_list_their_load_instances(load_context_factory):
+    load_context = load_context_factory([MediaPoolPlugin])
+    plugin, container, clips = _media_with_clips(load_context)
+    unused = load_context.load_representations(
+        "MediaPoolPlugin", [make_plate_context()]
+    ).containers[0]
+    load_context.reset_containers()
+
+    containers = load_context.get_containers()
+
+    load_instances = containers[container.id].load_instances
+    assert [li.label for li in load_instances] == ["sh010", "sh020", "sh030"]
+    assert [li.id for li in load_instances] == [clip.id for clip in clips]
+    assert load_instances[0].transient_data["clip"] is clips[0]
+    assert containers[unused.id].load_instances == []
+
+
+def test_update_whole_container_keeps_its_load_instances(
+    load_context_factory
+):
+    load_context = load_context_factory([MediaPoolPlugin])
+    _, container, clips = _media_with_clips(load_context)
+    context = make_plate_context()
+
+    result = load_context.change_representations(
+        [UpdateItem(container, context)]
+    )
+
+    assert result.success, result.errors
+    assert load_context.get_container_by_id(container.id) is container
+    assert container.representation_id == context.representation_id
+    assert _clip_ids_by_container(load_context) == {
+        container.id: [clip.id for clip in clips]
+    }
+
+
+def test_update_one_load_instance_moves_it_to_new_container(
+    load_context_factory
+):
+    load_context = load_context_factory([MediaPoolPlugin])
+    _, container, clips = _media_with_clips(load_context)
+    old_repre_id = container.representation_id
+    context = make_plate_context()
+
+    result = load_context.change_representations(
+        [UpdateItem(container, context, [clips[1].id])]
+    )
+
+    assert result.success, result.errors
+    new_container = result.containers[0]
+    assert _clip_ids_by_container(load_context) == {
+        container.id: [clips[0].id, clips[2].id],
+        new_container.id: [clips[1].id],
+    }
+    containers = load_context.get_containers()
+    assert container.representation_id == old_repre_id
+    assert containers[container.id].representation_id == old_repre_id
+    assert (
+        containers[new_container.id].representation_id
+        == context.representation_id
+    )
+
+
+def test_update_load_instance_to_latest_version(
+    load_context_factory, fake_server
+):
+    server = fake_server(1)
+    load_context = load_context_factory([MediaPoolPlugin])
+    _, container, clips = _media_with_clips(
+        load_context, server.repre_id(0, 1)
+    )
+
+    result = load_context.update_containers(
+        [container], -1, [[clips[0].id]]
+    )
+
+    assert result.success, result.errors
+    new_container = result.containers[0]
+    assert new_container.representation_id == server.repre_id(0, 3)
+    assert _clip_ids_by_container(load_context) == {
+        container.id: [clips[1].id, clips[2].id],
+        new_container.id: [clips[0].id],
+    }
+
+
+def test_remove_load_instances_keeps_container(load_context_factory):
+    load_context = load_context_factory([MediaPoolPlugin])
+    plugin, container, clips = _media_with_clips(load_context)
+
+    result = load_context.remove_containers([container], [[clips[0].id]])
+
+    assert result.success, result.errors
+    assert _clip_ids_by_container(load_context) == {
+        container.id: [clips[1].id, clips[2].id]
+    }
+
+    container = load_context.get_container_by_id(container.id)
+    result = load_context.remove_containers([container])
+
+    assert result.success, result.errors
+    assert load_context.get_containers() == {}
+    assert plugin.clips == []
+
+
+def test_unknown_load_instances_fail_without_plugin_call(
+    load_context_factory
+):
+    load_context = load_context_factory([MediaPoolPlugin, SceneLoadPlugin])
+    plugin, container, clips = _media_with_clips(load_context)
+    scene_plugin = load_context.get_plugin("SceneLoadPlugin")
+    model = load_context.load_representations(
+        "SceneLoadPlugin", [make_context()]
+    ).containers[0]
+
+    result = load_context.remove_containers(
+        [container, model], [["missing"], [clips[0].id]]
+    )
+
+    assert [item.error for item in result.items] == [
+        "Container 'media_0' has no load instances missing",
+        f"Container 'modelMain' has no load instances {clips[0].id}",
+    ]
+    assert len(plugin.clips) == 3
+    assert scene_plugin.removed == []
+
+
+def test_containers_without_load_instances_are_unchanged(
+    load_context_factory
+):
+    load_context = load_context_factory([SceneLoadPlugin])
+    plugin = load_context.get_plugin("SceneLoadPlugin")
+    container = load_context.load_representations(
+        "SceneLoadPlugin", [make_context()]
+    ).containers[0]
+    load_context.get_containers()
+    context = make_context()
+
+    result = load_context.change_representations(
+        [UpdateItem(container, context)]
+    )
+
+    assert result.success, result.errors
+    assert container.load_instances == []
+    assert plugin.updated == [(container.id, context.representation_id)]
+    # Updated in place, the collected containers are kept
+    assert load_context.get_container_by_id(container.id) is container
+
+
+def test_load_another_use_of_loaded_media(load_context_factory, monkeypatch):
+    load_context = load_context_factory([MediaPoolPlugin])
+    plugin, container, _ = _media_with_clips(load_context)
+    media_id = container.id
+
+    def load_clip(item):
+        plugin.add_clips(media_id, "sh040")
+        return [plugin._container(media_id)]
+
+    monkeypatch.setattr(plugin, "_load_representation", load_clip)
+    load_context.load_representations(
+        "MediaPoolPlugin", [make_plate_context()]
+    )
+
+    container = load_context.get_container_by_id(media_id)
+    assert len(container.load_instances) == 4

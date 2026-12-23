@@ -117,6 +117,12 @@ def get_representations_hierarchy(project_name, representation_ids):
 
 
 class ContainerItem:
+    """Item of a container or of one of its load instances.
+
+    Load instance items have their own item id, 'container_id' and
+        'load_instance_id' point to the load instance. They show the
+        version of their container.
+    """
     def __init__(
         self,
         representation_id,
@@ -127,6 +133,7 @@ class ContainerItem:
         project_name,
         version_locked,
         parent_item_id=None,
+        load_instance_id=None,
     ):
         self.representation_id = representation_id
         self.loader_name = loader_name
@@ -136,6 +143,7 @@ class ContainerItem:
         self.project_name = project_name
         self.version_locked = version_locked
         self.parent_item_id = parent_item_id
+        self.load_instance_id = load_instance_id
 
     @classmethod
     def from_load_container(cls, container):
@@ -149,6 +157,32 @@ class ContainerItem:
             version_locked=container.version_locked,
             parent_item_id=container.parent_scene_identifier,
         )
+
+    @classmethod
+    def from_load_instance(cls, container_item, load_instance):
+        """Item of a load instance of a container.
+
+        The version lock belongs to the container. Updating a load instance
+            is explicit, so its item is never locked.
+        """
+        return cls(
+            representation_id=container_item.representation_id,
+            loader_name=container_item.loader_name,
+            label=load_instance.label,
+            object_name=load_instance.id,
+            item_id=f"{container_item.item_id}|{load_instance.id}",
+            project_name=container_item.project_name,
+            version_locked=False,
+            parent_item_id=container_item.item_id,
+            load_instance_id=load_instance.id,
+        )
+
+    @property
+    def container_id(self):
+        """Id of the container the item changes."""
+        if self.load_instance_id is None:
+            return self.item_id
+        return self.parent_item_id
 
 
 class RepresentationInfo:
@@ -283,7 +317,8 @@ class ContainersModel:
         """Host records by item id, items without a record are skipped."""
         output = {}
         for item_id, container in self.get_load_containers(item_ids).items():
-            if container is None:
+            # Actions of a load instance would change its whole container
+            if container is None or container.id != item_id:
                 continue
             record = container.transient_data.get("host_record")
             if record is not None:
@@ -302,9 +337,11 @@ class ContainersModel:
         state = self._get_containers_state(containers)
         output = {}
         for item_id in item_ids:
-            container = containers.get(item_id)
+            item = self._container_items_by_id.get(item_id)
+            container = containers.get(item.container_id) if item else None
             if (
                 container is None
+                or item_id not in state
                 or state[item_id] != self._containers_state.get(item_id)
             ):
                 self._log.warning(
@@ -330,8 +367,8 @@ class ContainersModel:
 
     @staticmethod
     def _get_containers_state(containers):
-        """What the inventory shows of containers from the scene."""
-        return {
+        """What the inventory shows of the scene, by item id."""
+        state = {
             container_id: (
                 container.label,
                 container.load_plugin_identifier,
@@ -342,12 +379,20 @@ class ContainersModel:
             )
             for container_id, container in containers.items()
         }
+        for container in containers.values():
+            for load_instance in container.load_instances:
+                item_id = f"{container.id}|{load_instance.id}"
+                state[item_id] = (
+                    load_instance.label, container.representation_id
+                )
+        return state
 
     def get_container_items(self):
         self._update_cache()
         return list(self._items_cache)
 
     def get_container_items_by_id(self, item_ids):
+        self._update_cache()
         return {
             item_id: self._container_items_by_id.get(item_id)
             for item_id in item_ids
@@ -574,6 +619,10 @@ class ContainersModel:
                     item.representation_id = invalid_ids_mapping.setdefault(
                         repre_id, uuid.uuid4().hex
                     )
+                load_instance_items = [
+                    ContainerItem.from_load_instance(item, load_instance)
+                    for load_instance in container.load_instances
+                ]
 
             except Exception:
                 # skip item if required data are missing
@@ -582,8 +631,9 @@ class ContainersModel:
                 )
                 continue
 
-            container_items_by_id[item.item_id] = item
-            container_items.append(item)
+            for container_item in (item, *load_instance_items):
+                container_items_by_id[container_item.item_id] = container_item
+                container_items.append(container_item)
 
         self._break_parent_cycles(container_items_by_id)
         self._containers_state = self._get_containers_state(containers)

@@ -8,7 +8,11 @@ from ayon_core.pipeline import (
     registered_host,
     get_current_context,
 )
-from ayon_core.pipeline.load import LoadContext
+from ayon_core.pipeline.load import (
+    HeroVersionType,
+    LoadContext,
+    UpdateItem,
+)
 from ayon_core.tools.common_models import (
     HierarchyModel,
     ProjectsModel,
@@ -19,6 +23,10 @@ from ayon_core.tools.common_models import (
 from .models import SiteSyncModel, ContainersModel
 
 CONTAINER_CHANGED_ERROR = "Changed in the scene since the last refresh"
+
+
+def _get_version_key(version):
+    return isinstance(version, HeroVersionType), int(version)
 
 
 class SceneInventoryController:
@@ -163,10 +171,11 @@ class SceneInventoryController:
         """Update containers to versions, one version per item.
 
         Entities are queried for all containers together and load plugins
-            are discovered once.
+            are discovered once. Version locked containers are skipped,
+            load instance items update their load instances.
 
         Args:
-            item_ids (list[str]): Container item ids.
+            item_ids (list[str]): Container or load instance item ids.
             versions (list[Union[int, HeroVersionType]]): Version per item.
 
         Returns:
@@ -174,59 +183,91 @@ class SceneInventoryController:
                 of items that failed.
 
         """
-        containers_by_id = self._get_load_containers(item_ids)
-        errors = []
+        items_by_id = self.get_container_items_by_id(item_ids)
         update_item_ids = []
         update_versions = []
-        containers = []
         for item_id, version in zip(item_ids, versions):
-            container = containers_by_id[item_id]
-            if container is None:
-                errors.append((item_id, version, CONTAINER_CHANGED_ERROR))
-                continue
-            if container.version_locked:
+            item = items_by_id.get(item_id)
+            if item is not None and item.version_locked:
                 continue
             update_item_ids.append(item_id)
             update_versions.append(version)
+
+        errors = []
+        containers = []
+        container_versions = []
+        load_instance_ids = []
+        update_indexes = []
+        for container, ids, indexes in self._get_load_items(
+            update_item_ids,
+            [_get_version_key(version) for version in update_versions],
+        ):
+            if container is None:
+                errors.extend(
+                    (
+                        update_item_ids[index],
+                        update_versions[index],
+                        CONTAINER_CHANGED_ERROR,
+                    )
+                    for index in indexes
+                )
+                continue
             containers.append(container)
+            container_versions.append(update_versions[indexes[0]])
+            load_instance_ids.append(ids)
+            update_indexes.append(indexes)
 
         result = self.get_load_context().update_containers(
-            containers, update_versions
+            containers, container_versions, load_instance_ids
         )
-        for item_id, version, item_result in zip(
-            update_item_ids, update_versions, result.items
-        ):
+        for indexes, item_result in zip(update_indexes, result.items):
             if not item_result.success:
-                errors.append((item_id, version, item_result.error))
+                errors.extend(
+                    (
+                        update_item_ids[index],
+                        update_versions[index],
+                        item_result.error,
+                    )
+                    for index in indexes
+                )
         return errors
 
     def remove_containers(self, item_ids):
-        """Remove containers with their content from the scene.
+        """Remove containers or load instances from the scene.
 
         Args:
-            item_ids (list[str]): Container item ids.
+            item_ids (list[str]): Container or load instance item ids.
 
         Returns:
             list[tuple[str, str]]: Item id and error message of items that
                 failed.
 
         """
-        containers_by_id = self._get_load_containers(item_ids)
         errors = []
-        remove_item_ids = []
         containers = []
-        for item_id in item_ids:
-            container = containers_by_id[item_id]
+        load_instance_ids = []
+        remove_indexes = []
+        for container, ids, indexes in self._get_load_items(
+            item_ids, [None] * len(item_ids)
+        ):
             if container is None:
-                errors.append((item_id, CONTAINER_CHANGED_ERROR))
+                errors.extend(
+                    (item_ids[index], CONTAINER_CHANGED_ERROR)
+                    for index in indexes
+                )
                 continue
-            remove_item_ids.append(item_id)
             containers.append(container)
+            load_instance_ids.append(ids)
+            remove_indexes.append(indexes)
 
-        result = self.get_load_context().remove_containers(containers)
-        for item_id, item_result in zip(remove_item_ids, result.items):
+        result = self.get_load_context().remove_containers(
+            containers, load_instance_ids
+        )
+        for indexes, item_result in zip(remove_indexes, result.items):
             if not item_result.success:
-                errors.append((item_id, item_result.error))
+                errors.extend(
+                    (item_ids[index], item_result.error) for index in indexes
+                )
         return errors
 
     def change_representations(
@@ -240,7 +281,7 @@ class SceneInventoryController:
 
         Args:
             project_name (str): Project of the representations.
-            item_ids (list[str]): Container item ids.
+            item_ids (list[str]): Container or load instance item ids.
             representation_ids (list[str]): Representation id per item.
 
         Returns:
@@ -252,28 +293,31 @@ class SceneInventoryController:
         contexts = load_context.get_representation_contexts(
             representation_ids, project_name
         )
-        containers_by_id = self._get_load_containers(item_ids)
         errors = []
-        update_item_ids = []
+        update_indexes = []
         items = []
-        for item_id, repre_id in zip(item_ids, representation_ids):
-            container = containers_by_id[item_id]
+        for container, ids, indexes in self._get_load_items(
+            item_ids, representation_ids
+        ):
+            repre_id = representation_ids[indexes[0]]
             context = contexts.get(repre_id)
+            error = None
             if container is None:
-                errors.append((item_id, CONTAINER_CHANGED_ERROR))
+                error = CONTAINER_CHANGED_ERROR
+            elif context is None:
+                error = f"Representation '{repre_id}' not found"
+            if error:
+                errors.extend((item_ids[index], error) for index in indexes)
                 continue
-            if context is None:
-                errors.append((
-                    item_id, f"Representation '{repre_id}' not found"
-                ))
-                continue
-            update_item_ids.append(item_id)
-            items.append((container, context))
+            update_indexes.append(indexes)
+            items.append(UpdateItem(container, context, ids))
 
         result = load_context.change_representations(items)
-        for item_id, item_result in zip(update_item_ids, result.items):
+        for indexes, item_result in zip(update_indexes, result.items):
             if not item_result.success:
-                errors.append((item_id, item_result.error))
+                errors.extend(
+                    (item_ids[index], item_result.error) for index in indexes
+                )
         return errors
 
     def get_load_context(self) -> LoadContext:
@@ -281,9 +325,46 @@ class SceneInventoryController:
             self._load_context = LoadContext(self._host)
         return self._load_context
 
-    def _get_load_containers(self, item_ids):
-        """Load containers by item id, None when changed in the scene."""
-        return self._containers_model.get_load_containers(item_ids)
+    def _get_load_items(self, item_ids, keys):
+        """Containers and load instance ids to change, per container and key.
+
+        Load instance items of one container with the same key are merged
+            into one change of their load instances. A container item with
+            the same key changes the whole container.
+
+        Args:
+            item_ids (list[str]): Container or load instance item ids.
+            keys (list[Hashable]): Target per item, e.g. a version.
+
+        Returns:
+            list[tuple[Optional[ContainerItem], list[str], list[int]]]:
+                Load container, load instance ids and indexes of the items,
+                in order of the items. The container is None when it changed
+                in the scene.
+
+        """
+        containers_by_item_id = self._containers_model.get_load_containers(
+            item_ids
+        )
+        items_by_id = self.get_container_items_by_id(item_ids)
+        output = []
+        merged = {}
+        for index, (item_id, key) in enumerate(zip(item_ids, keys)):
+            container = containers_by_item_id[item_id]
+            if container is None:
+                output.append((None, [], [index]))
+                continue
+            _, indexes, load_instance_ids = merged.setdefault(
+                (container.id, key), (container, [], [])
+            )
+            indexes.append(index)
+            load_instance_ids.append(items_by_id[item_id].load_instance_id)
+
+        for container, indexes, load_instance_ids in merged.values():
+            if None in load_instance_ids:
+                load_instance_ids = []
+            output.append((container, load_instance_ids, indexes))
+        return output
 
     def get_representation_info_items(self, project_name, representation_ids):
         return self._containers_model.get_representation_info_items(

@@ -76,6 +76,29 @@ class RepresentationContext:
         )
 
 
+@dataclass
+class LoadInstance:
+    """One use of a container in the scene, e.g. a clip on a timeline.
+
+    Some hosts use one loaded item many times, e.g. a media pool item in
+        Resolve that is on several timelines. The container is the loaded
+        item, each use is a load instance. Project, representation and
+        load plugin are those of the container.
+
+    Attributes:
+        id (str): Unique within its container. Prefer an id that stays the
+            same between collections, e.g. the clip's unique id, so a
+            selection in UI survives a refresh.
+        label (str): Label shown in UI.
+        transient_data (dict[str, Any]): Live scene objects of the load
+            instance, e.g. the clip. Never copied.
+
+    """
+    id: str
+    label: str
+    transient_data: dict[str, Any] = field(default_factory=dict)
+
+
 @dataclass(eq=False)
 class ContainerItem:
     """Container item of loaded content.
@@ -96,6 +119,9 @@ class ContainerItem:
             the last version checks.
         parent_scene_identifier (str | None): Parent container id. For visual
             purposes.
+        load_instances (list[LoadInstance]): Uses of the container in the
+            scene. Most hosts have none, a container that is loaded but not
+            used anywhere has none too.
         transient_data (dict[str, Any]): Data for the load plugin, e.g. the
             live scene node. Never copied or stored. Tools that still work
             with 'host.get_containers()' records, e.g. inventory actions,
@@ -110,6 +136,7 @@ class ContainerItem:
     namespace: str
     version_locked: bool = False
     parent_scene_identifier: str | None = None
+    load_instances: list[LoadInstance] = field(default_factory=list)
     transient_data: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -132,16 +159,46 @@ class LoadItem:
 
 
 @dataclass
+class UpdateItem:
+    """Container to update to another representation.
+
+    Attributes:
+        container (ContainerItem): Container to update.
+        context (RepresentationContext): Representation to update to.
+        load_instance_ids (list[str]): Load instances of the container to
+            update. Empty updates the whole container.
+
+    """
+    container: ContainerItem
+    context: RepresentationContext
+    load_instance_ids: list[str] = field(default_factory=list)
+
+
+@dataclass
+class RemoveItem:
+    """Container to remove.
+
+    Attributes:
+        container (ContainerItem): Container to remove.
+        load_instance_ids (list[str]): Load instances of the container to
+            remove. Empty removes the whole container.
+
+    """
+    container: ContainerItem
+    load_instance_ids: list[str] = field(default_factory=list)
+
+
+@dataclass
 class LoadItemResult:
     """Result of one input item of a batch call.
 
     Results of a batch call are in the same order as its input items.
 
     Attributes:
-        item (Any): The input item. 'LoadItem' for load,
-            '(ContainerItem, RepresentationContext)' for a changed
-            representation and 'ContainerItem' for a version update and
-            remove.
+        item (Any): The input item. 'LoadItem' for load, 'UpdateItem' for
+            a changed representation and 'ContainerItem' for a version
+            update and remove. Plugins return the 'UpdateItem' or
+            'RemoveItem' they got.
         containers (list[ContainerItem]): Containers created or updated for
             the item.
         error (str | None): Error message when the item failed.

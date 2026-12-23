@@ -62,8 +62,11 @@ from .plugins import (
 )
 from .structures import (
     RepresentationContext,
+    LoadInstance,
     ContainerItem,
     LoadItem,
+    UpdateItem,
+    RemoveItem,
     LoadItemResult,
     LoadResult,
 )
@@ -135,8 +138,11 @@ __all__ = (
 
     # structures.py
     "RepresentationContext",
+    "LoadInstance",
     "ContainerItem",
     "LoadItem",
+    "UpdateItem",
+    "RemoveItem",
     "LoadItemResult",
     "LoadResult",
 
