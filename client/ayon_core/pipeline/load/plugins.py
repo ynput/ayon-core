@@ -8,7 +8,7 @@ import logging
 import os
 import typing
 import uuid
-from typing import Any, Optional, Type
+from typing import Any, Callable, Iterable, Optional, Type
 
 from ayon_core.lib import Logger
 from ayon_core.lib.attribute_definitions import AbstractAttrDef
@@ -471,8 +471,8 @@ class LoadPlugin(ABC):
         '_update_container' and '_remove_container' for each item and
         capture errors per item, so one failing item does not stop the
         others. Implement those, or override the batch methods when the
-        whole selection matters, e.g. to place clips on one timeline track
-        or to load everything in one undo chunk.
+        whole selection matters, e.g. to place clips on one timeline track.
+        '_run_per_item' captures errors per item in such an override.
 
     Plugin instances live as long as their 'LoadContext'. Keep state of
         a call in local variables, not on the plugin, and data shared
@@ -769,15 +769,12 @@ class LoadPlugin(ABC):
             list[LoadItemResult]: Result per item, in order of items.
 
         """
-        results = []
-        for item in items:
-            try:
-                containers = self._load_representation(item)
-                results.append(LoadItemResult(item, list(containers or [])))
-            except Exception as exc:
-                self.log.warning("Load failed", exc_info=True)
-                results.append(LoadItemResult.from_exception(item, exc))
-        return results
+        return self._run_per_item(
+            items,
+            lambda item: LoadItemResult(
+                item, list(self._load_representation(item) or [])
+            ),
+        )
 
     def update(
         self,
@@ -793,18 +790,14 @@ class LoadPlugin(ABC):
             list[LoadItemResult]: Result per item, in order of items.
 
         """
-        results = []
-        for item in items:
+        def _update(item):
             container, context = item
-            try:
-                containers = self._update_container(container, context)
-                if containers is None:
-                    containers = [container]
-                results.append(LoadItemResult(item, containers))
-            except Exception as exc:
-                self.log.warning("Update failed", exc_info=True)
-                results.append(LoadItemResult.from_exception(item, exc))
-        return results
+            containers = self._update_container(container, context)
+            if containers is None:
+                containers = [container]
+            return LoadItemResult(item, containers)
+
+        return self._run_per_item(items, _update)
 
     def remove(
         self, containers: list[ContainerItem]
@@ -819,14 +812,25 @@ class LoadPlugin(ABC):
                 containers.
 
         """
+        def _remove(container):
+            self._remove_container(container)
+            return LoadItemResult(container)
+
+        return self._run_per_item(containers, _remove)
+
+    def _run_per_item(
+        self,
+        items: Iterable[Any],
+        run_item: Callable[[Any], LoadItemResult],
+    ) -> list[LoadItemResult]:
+        """Results of 'run_item', a failed result for items that raise."""
         results = []
-        for container in containers:
+        for item in items:
             try:
-                self._remove_container(container)
-                results.append(LoadItemResult(container))
+                results.append(run_item(item))
             except Exception as exc:
-                self.log.warning("Remove failed", exc_info=True)
-                results.append(LoadItemResult.from_exception(container, exc))
+                self.log.warning(f"'{self.identifier}' failed", exc_info=True)
+                results.append(LoadItemResult.from_exception(item, exc))
         return results
 
 
@@ -914,17 +918,12 @@ class LegacyLoadPlugin(LoadPlugin):
         return containers
 
     def load(self, items: list[LoadItem]) -> list[LoadItemResult]:
-        results = []
-        for item in items:
-            try:
-                legacy_result = self._load_legacy(item)
-                results.append(
-                    LoadItemResult(item, legacy_result=legacy_result)
-                )
-            except Exception as exc:
-                self.log.warning("Load failed", exc_info=True)
-                results.append(LoadItemResult.from_exception(item, exc))
-        return results
+        return self._run_per_item(
+            items,
+            lambda item: LoadItemResult(
+                item, legacy_result=self._load_legacy(item)
+            ),
+        )
 
     def _update_container(
         self,
