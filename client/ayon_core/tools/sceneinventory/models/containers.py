@@ -527,6 +527,23 @@ class ContainersModel:
             for product_id in product_ids
         }
 
+    def _break_parent_cycles(self, items_by_id):
+        """List containers that are their own ancestor at the top level.
+
+        No row would be at the top level otherwise, which hides them all.
+        """
+        for item_id, item in items_by_id.items():
+            parent_ids = set()
+            parent_id = item.parent_item_id
+            while parent_id in items_by_id and parent_id not in parent_ids:
+                parent_ids.add(parent_id)
+                parent_id = items_by_id[parent_id].parent_item_id
+            if item_id in parent_ids:
+                self._log.warning(
+                    f"Container '{item_id}' is a parent of itself."
+                )
+                item.parent_item_id = None
+
     def _update_cache(self):
         if self._items_cache is not None:
             return
@@ -568,6 +585,7 @@ class ContainersModel:
             container_items_by_id[item.item_id] = item
             container_items.append(item)
 
+        self._break_parent_cycles(container_items_by_id)
         self._containers_state = self._get_containers_state(containers)
         self._container_items_by_id = container_items_by_id
         self._items_cache = container_items

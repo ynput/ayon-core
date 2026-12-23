@@ -94,6 +94,24 @@ def test_switching_back_to_the_shown_comp_clears_the_change(scene, model):
     assert model.have_containers_changed() is False
 
 
+@pytest.mark.parametrize("parents, expected", [
+    ({"Read1": "Read1"}, {"Read1": None, "Read2": None}),
+    ({"Read1": "Read2", "Read2": "Read1"}, {"Read1": None, "Read2": "Read1"}),
+    ({"Read1": "deleted"}, {"Read1": "deleted", "Read2": None}),
+])
+def test_containers_that_are_their_own_parent(scene, parents, expected):
+    scene.scene = [
+        {**_record(name), "parent_scene_identifier": parents.get(name)}
+        for name in ("Read1", "Read2")
+    ]
+    model = ContainersModel(SceneController(scene))
+    assert {
+        item.item_id: item.parent_item_id
+        for item in model.get_container_items()
+    } == expected
+    assert model.have_containers_changed() is False
+
+
 def test_operations_skip_containers_that_changed(scene, model):
     # Another comp has another node with the same name, and no Read2
     scene.scene = [_record("Read1"), _record("Read3")]
