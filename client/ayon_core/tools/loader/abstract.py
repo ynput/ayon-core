@@ -842,6 +842,48 @@ class FrontendLoaderController(_BaseLoaderController):
         pass
 
     @abstractmethod
+    def get_user_preference(self, key: str) -> Any:
+        """Preference of the user for the tool, e.g. how a list looks.
+
+        Stored on the server, so it follows the user to other machines.
+        Received on first call, which blocks.
+
+        Args:
+            key (str): Key of the preference, e.g. 'folders'.
+
+        Returns:
+            Any: Stored value, 'None' if the user did not store it.
+
+        """
+        pass
+
+    @abstractmethod
+    def set_user_preference(self, key: str, value: Any) -> None:
+        """Store preference of the user, without waiting for the server.
+
+        Args:
+            key (str): Key of the preference, e.g. 'folders'.
+            value (Any): JSON serializable value.
+
+        """
+        pass
+
+    @abstractmethod
+    def get_window_state(self) -> dict[str, Any]:
+        """Geometry of the window and its splitters, on this machine."""
+        pass
+
+    @abstractmethod
+    def set_window_state(self, state: dict[str, Any]) -> None:
+        """Store geometry of the window and its splitters on this machine.
+
+        Args:
+            state (dict[str, Any]): State of the window.
+
+        """
+        pass
+
+    @abstractmethod
     def get_thumbnail_paths(
         self,
         project_name,

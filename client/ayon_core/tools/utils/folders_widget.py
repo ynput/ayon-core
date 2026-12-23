@@ -38,6 +38,7 @@ from .entity_thumbnails import (
     EntityThumbnailsPainter,
     EntityThumbnailDelegate,
 )
+from .view_preferences import ViewPreferences
 
 if typing.TYPE_CHECKING:
     from ayon_core.tools.common_models import (
@@ -923,26 +924,30 @@ class FoldersWidget(QtWidgets.QWidget):
         header.setMinimumSectionSize(28)
         header.resizeSection(1, 28)
         folders_view.setColumnHidden(1, True)
-        folders_view.setItemDelegateForColumn(
-            1,
-            CenteredIconDelegate(
-                parent=folders_view,
-                style_model=get_ayon_style().model,
-                variant=QTreeViewVariants.Default.value,
-            )
+        status_delegate = CenteredIconDelegate(
+            parent=folders_view,
+            style_model=get_ayon_style().model,
+            variant=QTreeViewVariants.Default.value,
         )
+        folders_view.setItemDelegateForColumn(1, status_delegate)
         # Thumbnails are painted on the right side of folder label
         thumbnails_painter = EntityThumbnailsPainter(
             folders_view, controller, "folder", FOLDER_ID_ROLE
         )
-        folders_view.setItemDelegateForColumn(
-            0,
-            EntityThumbnailDelegate(
-                thumbnails_painter,
-                parent=folders_view,
-                style_model=get_ayon_style().model,
-                variant=QTreeViewVariants.Default.value,
-            )
+        label_delegate = EntityThumbnailDelegate(
+            thumbnails_painter,
+            parent=folders_view,
+            style_model=get_ayon_style().model,
+            variant=QTreeViewVariants.Default.value,
+        )
+        folders_view.setItemDelegateForColumn(0, label_delegate)
+        view_preferences = ViewPreferences(
+            folders_view,
+            controller,
+            "folders",
+            thumbnails_painter=thumbnails_painter,
+            status_column=1,
+            delegates=(label_delegate, status_delegate),
         )
 
         main_layout = QtWidgets.QHBoxLayout(self)
@@ -973,6 +978,7 @@ class FoldersWidget(QtWidgets.QWidget):
         self._folders_model = folders_model
         self._folders_proxy_model = folders_proxy_model
         self._thumbnails_painter = thumbnails_painter
+        self._view_preferences = view_preferences
 
         self._handle_expected_selection = handle_expected_selection
         self._expected_selection = None
@@ -1384,6 +1390,8 @@ class FoldersFiltersWidget(QtWidgets.QWidget):
     """Helper widget for most commonly used filters in context selection."""
     text_changed = QtCore.Signal(str)
     my_tasks_changed = QtCore.Signal(bool)
+    # User clicked My Tasks, not emitted when it is set
+    my_tasks_clicked = QtCore.Signal(bool)
 
     def __init__(self, parent: QtWidgets.QWidget) -> None:
         super().__init__(parent)
@@ -1411,6 +1419,7 @@ class FoldersFiltersWidget(QtWidgets.QWidget):
 
         folders_filter_input.textChanged.connect(self.text_changed)
         my_tasks_checkbox.toggled.connect(self.my_tasks_changed)
+        my_tasks_checkbox.clicked.connect(self.my_tasks_clicked)
 
         self._folders_filter_input = folders_filter_input
         self._my_tasks_checkbox = my_tasks_checkbox
