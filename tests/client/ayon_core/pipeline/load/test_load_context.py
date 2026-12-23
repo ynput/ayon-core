@@ -253,6 +253,22 @@ def test_change_representation_points_container_to_new_one(
     assert container.representation_id == new_context.representation_id
 
 
+def test_change_to_incompatible_representation_fails(load_context_factory):
+    load_context = load_context_factory([SceneLoadPlugin])
+    result = load_context.load_representations(
+        "SceneLoadPlugin", [make_context()]
+    )
+    container = result.containers[0]
+    repre_id = container.representation_id
+
+    result = load_context.change_representations(
+        [(container, make_context(product_base_type="audio"))]
+    )
+
+    assert "can't load" in result.items[0].error
+    assert container.representation_id == repre_id
+
+
 def test_containers_are_collected_lazily(load_context_factory):
     host = FakeHost()
     load_context = load_context_factory([], [LegacyAbcLoader], host=host)

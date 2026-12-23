@@ -343,15 +343,9 @@ class LoadContext:
             if isinstance(item, RepresentationContext):
                 item = LoadItem(item, options=dict(options or {}))
 
-            if not plugin.is_representation_compatible(item.context):
-                results.append(LoadItemResult(
-                    item,
-                    error=(
-                        f"'{identifier}' can't load"
-                        f" '{item.context.representation_name}'"
-                        f" of '{item.context.product_name}'"
-                    ),
-                ))
+            error = self._get_compatibility_error(plugin, item.context)
+            if error:
+                results.append(LoadItemResult(item, error=error))
                 continue
             load_items.append(item)
             results.append(None)
@@ -375,7 +369,8 @@ class LoadContext:
     ) -> LoadResult:
         """Update containers to other representations.
 
-        Each container is updated by the plugin that loaded it.
+        Each container is updated by the plugin that loaded it. Items whose
+            representation the plugin can't load fail.
 
         Args:
             items (Iterable[tuple[ContainerItem, RepresentationContext]]):
@@ -384,6 +379,41 @@ class LoadContext:
         Returns:
             LoadResult: Result per item, in order of items.
 
+        """
+        results = []
+        update_items = []
+        for item in items:
+            container, context = item
+            plugin = self.get_plugin(container.load_plugin_identifier)
+            error = None
+            if plugin is not None:
+                error = self._get_compatibility_error(plugin, context)
+            if error:
+                results.append(LoadItemResult(item, error=error))
+                continue
+            results.append(None)
+            update_items.append(item)
+        update_results = self._update_representations(update_items)
+        return LoadResult(_fill_results(results, update_results))
+
+    @staticmethod
+    def _get_compatibility_error(
+        plugin: LoadPlugin, context: RepresentationContext
+    ) -> str | None:
+        if plugin.is_representation_compatible(context):
+            return None
+        return (
+            f"'{plugin.identifier}' can't load"
+            f" '{context.representation_name}' of '{context.product_name}'"
+        )
+
+    def _update_representations(
+        self, items: list[tuple[ContainerItem, RepresentationContext]]
+    ) -> list[LoadItemResult]:
+        """Update containers without checking if the plugin is compatible.
+
+        A new version of a loaded product is not checked, settings may have
+            changed since it was loaded.
         """
         replaced = False
 
@@ -401,13 +431,11 @@ class LoadContext:
                     replaced = True
             return batch_results
 
-        result = self._run_per_plugin(
-            list(items), lambda item: item[0], _update
-        )
+        result = self._run_per_plugin(items, lambda item: item[0], _update)
         if replaced:
             # Updates replaced containers, list the scene again
             self.reset_containers()
-        return result
+        return result.items
 
     @_operation("update")
     def update_containers(
@@ -465,11 +493,11 @@ class LoadContext:
             results.append(None)
             update_items.append((container, context))
 
-        update_result = self.change_representations(update_items)
+        update_results = self._update_representations(update_items)
         return LoadResult([
             dataclasses.replace(result, item=container)
             for container, result in zip(
-                containers, _fill_results(results, update_result.items)
+                containers, _fill_results(results, update_results)
             )
         ])
 

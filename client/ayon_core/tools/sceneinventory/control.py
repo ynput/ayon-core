@@ -258,20 +258,6 @@ class SceneInventoryController:
                     item_id, "Invalid container or representation"
                 ))
                 continue
-            plugin = load_context.get_plugin(
-                container.load_plugin_identifier
-            )
-            if (
-                plugin is not None
-                and not plugin.is_representation_compatible(context)
-            ):
-                errors.append((
-                    item_id,
-                    f"'{plugin.identifier}' can't load"
-                    f" '{context.representation_name}'"
-                    f" of '{context.product_name}'"
-                ))
-                continue
             update_item_ids.append(item_id)
             items.append((container, context))
 
