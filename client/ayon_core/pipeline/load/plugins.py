@@ -542,10 +542,6 @@ class LoadPlugin(ABC):
         """Load plugin custom initialization."""
         pass
 
-    def post_initialize(self) -> None:
-        """Called when all plugins are discovered and initialized."""
-        pass
-
     @contextlib.contextmanager
     def operation_scope(self, operation: str):
         """Scope around the plugin's calls during one load operation.
@@ -916,10 +912,6 @@ class LegacyLoadPlugin(LoadPlugin):
             if container is not None:
                 containers.append(container)
         return containers
-
-    def _load_representation(self, item: LoadItem) -> list[ContainerItem]:
-        self._load_legacy(item)
-        return []
 
     def load(self, items: list[LoadItem]) -> list[LoadItemResult]:
         results = []

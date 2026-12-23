@@ -134,15 +134,9 @@ class LoadContext:
             LoadPlugin | None: Load plugin or None if not found.
 
         """
-        return self._get_plugin_by_identifier(identifier, validate=False)
+        return self.get_plugins().get(identifier)
 
-    def add_containers(self, containers: list[ContainerItem]) -> None:
-        """Called by load plugins.
-
-        Args:
-            containers (list[ContainerItem]): Containers to add.
-
-        """
+    def _add_containers(self, containers: list[ContainerItem]) -> None:
         if self._containers is None:
             # Not collected yet, they will be found on collection.
             return
@@ -311,7 +305,10 @@ class LoadContext:
             LoadResult: Result per item, in order of items.
 
         """
-        plugin = self._get_plugin_by_identifier(identifier, validate=True)
+        plugin = self.get_plugin(identifier)
+        if plugin is None:
+            raise ValueError(f"Load plugin '{identifier}' not found")
+
         items = list(items)
         repre_ids = [item for item in items if isinstance(item, str)]
         contexts_by_id = {}
@@ -362,7 +359,7 @@ class LoadContext:
             for result in results
         ]
         result = LoadResult(results)
-        self.add_containers(result.containers)
+        self._add_containers(result.containers)
         return result
 
     @_operation("update")
@@ -789,24 +786,8 @@ class LoadContext:
 
             plugins_by_id[plugin.identifier] = plugin
 
-        for plugin in plugins_by_id.values():
-            plugin.post_initialize()
-
         self._plugins_discovered = True
         self._plugins = plugins_by_id
-
-    def _get_plugin_by_identifier(
-        self, identifier: str, validate: bool,
-    ) -> LoadPlugin | None:
-        if not self._plugins_discovered:
-            self._collect_plugins()
-        plugin = self._plugins.get(identifier)
-        if validate and plugin is None:
-            # QUESTION: Use custom exception?
-            raise ValueError(
-                f"Plugin with identifier '{identifier}' not found."
-            )
-        return plugin
 
     def _collect_containers(self) -> None:
         self._containers = {}
@@ -821,6 +802,6 @@ class LoadContext:
                         exc_info=True,
                     )
                     continue
-                self.add_containers(containers or [])
+                self._add_containers(containers or [])
         finally:
             self._collection_shared_data = None

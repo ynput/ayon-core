@@ -122,13 +122,10 @@ class LoadItem:
         context (RepresentationContext): Representation to load.
         options (dict[str, Any]): Option values for the attribute
             definitions from 'LoadPlugin.get_options'.
-        parent_id (str | None): Scene identifier of a parent container,
-            e.g. a layout that loads its children.
 
     """
     context: RepresentationContext
     options: dict[str, Any] = field(default_factory=dict)
-    parent_id: str | None = None
 
 
 @dataclass
