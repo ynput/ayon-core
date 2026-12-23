@@ -56,6 +56,7 @@ from .plugins import (
     deregister_loader_hook_plugin_path,
 
     LoadPlugin,
+    HostRecordLoadPlugin,
     register_load_plugin_path,
     deregister_load_plugin_path,
 )
@@ -128,6 +129,7 @@ __all__ = (
     "deregister_loader_hook_plugin_path",
 
     "LoadPlugin",
+    "HostRecordLoadPlugin",
     "register_load_plugin_path",
     "deregister_load_plugin_path",
 

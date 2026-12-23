@@ -14,6 +14,7 @@ from ayon_core.pipeline.load import context as context_module
 from ayon_core.pipeline.load.context import LoadContext
 from ayon_core.pipeline.load.exceptions import UnavailableSharedData
 from ayon_core.pipeline.load.plugins import (
+    HostRecordLoadPlugin,
     LoadPlugin,
     LoaderPlugin,
     LoaderHookPlugin,
@@ -451,6 +452,8 @@ class FakeServer:
         representation_names=None, version_ids=None, fields=None,
     ):
         self._call()
+        for repre_id in representation_ids or ():
+            uuid.UUID(repre_id)
         for repre in self.repres.values():
             if representation_ids is not None and (
                 repre["id"] not in representation_ids
@@ -836,21 +839,58 @@ def test_load_plugin_wins_over_legacy_loader_of_same_name(
     assert type(plugin) is SceneLoadPlugin
 
 
-def test_records_without_valid_ids_warn(load_context_factory, caplog):
-    bad_repre = make_record("LegacyAbcLoader", "bad_CON")
+def test_records_without_valid_ids(
+    load_context_factory, fake_server, caplog
+):
+    server = fake_server(1)
+    bad_repre = make_record("LegacyUpdateLoader", "bad_CON")
     bad_repre["representation"] = "not-an-id"
-    no_name = make_record("LegacyAbcLoader")
+    valid = make_record("LegacyUpdateLoader", "valid_CON")
+    valid["representation"] = server.repre_id(0, 1)
+    no_name = make_record("LegacyUpdateLoader")
     del no_name["objectName"]
     load_context = load_context_factory(
-        [], [LegacyAbcLoader], host=FakeHost([bad_repre, no_name])
+        [], [LegacyUpdateLoader], host=FakeHost([bad_repre, valid, no_name])
     )
 
     with caplog.at_level("WARNING"):
-        containers = load_context.get_containers()
+        containers = list(load_context.get_containers().values())
 
-    assert len(containers) == 1
-    assert "'bad_CON' is skipped" in caplog.text
+    assert len(containers) == 3
     assert "has no 'objectName'" in caplog.text
+    # The invalid id does not break the update of the other container
+    result = load_context.update_containers(containers[:2])
+    assert "was not found" in result.items[0].error
+    assert result.items[1].success, result.errors
+
+
+class NodeLoadPlugin(HostRecordLoadPlugin):
+    """Host plugin that keeps the scene node of its records."""
+
+    def container_from_record(self, record):
+        container = super().container_from_record(record)
+        container.transient_data["node"] = record["node"]
+        return container
+
+
+def test_host_plugins_and_legacy_loaders_list_host_once(load_context_factory):
+    node = object()
+    host = FakeHost([
+        {**make_record("NodeLoadPlugin", "a_CON"), "node": node},
+        make_record("LegacyAbcLoader", "b_CON"),
+    ])
+    load_context = load_context_factory(
+        [NodeLoadPlugin], [LegacyAbcLoader], host=host
+    )
+
+    containers = load_context.get_containers()
+
+    assert host.get_containers_calls == 1
+    assert {
+        container.id: container.load_plugin_identifier
+        for container in containers.values()
+    } == {"a_CON": "NodeLoadPlugin", "b_CON": "LegacyAbcLoader"}
+    assert containers["a_CON"].transient_data["node"] is node
 
 
 class SceneNode:

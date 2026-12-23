@@ -834,16 +834,79 @@ class LoadPlugin(ABC):
         return results
 
 
-class LegacyLoadPlugin(LoadPlugin):
+class HostRecordLoadPlugin(LoadPlugin):
+    """Base class of plugins that list containers of 'host.get_containers()'.
+
+    The host lists the scene once per collection for all these plugins, also
+        for legacy loaders. Extend 'container_from_record' to keep more of
+        a record, e.g. the scene node.
+    """
+    skip_discovery = True
+
+    def collect_containers(self) -> list[ContainerItem]:
+        shared_data = self.load_context.collection_shared_data
+        records_by_loader = shared_data.get("host_records")
+        if records_by_loader is None:
+            records_by_loader = self._list_host_records()
+            shared_data["host_records"] = records_by_loader
+        return [
+            self.container_from_record(record)
+            for record in records_by_loader.get(self.identifier, [])
+        ]
+
+    def container_from_record(self, record: dict[str, Any]) -> ContainerItem:
+        """Container of a 'host.get_containers()' record.
+
+        The record is kept as 'host_record' for legacy loaders and tools
+            that work with records, e.g. inventory actions.
+        """
+        object_name = record.get("objectName")
+        if not object_name:
+            object_name = uuid.uuid4().hex
+            self.log.warning(
+                f"Container of '{self.identifier}' has no 'objectName',"
+                " it gets a new identifier on each listing."
+            )
+        return ContainerItem(
+            load_plugin_identifier=self.identifier,
+            scene_identifier=object_name,
+            project_name=(
+                record.get("project_name")
+                or self.load_context.get_project_name()
+            ),
+            representation_id=record.get("representation"),
+            label=record.get("name"),
+            namespace=record.get("namespace"),
+            version_locked=bool(record.get("version_locked")),
+            transient_data={"host_record": record},
+        )
+
+    def _list_host_records(self) -> dict[str, list[dict[str, Any]]]:
+        """Records of 'host.get_containers()' by loader identifier."""
+        records_by_loader = collections.defaultdict(list)
+        get_containers = getattr(
+            self.load_context.host, "get_containers", None
+        )
+        if get_containers is None:
+            return records_by_loader
+        try:
+            for record in get_containers():
+                records_by_loader[record.get("loader")].append(record)
+        except Exception:
+            self.log.error(
+                "Failed to get containers from host", exc_info=True
+            )
+        return records_by_loader
+
+
+class LegacyLoadPlugin(HostRecordLoadPlugin):
     """Wraps a 'LoaderPlugin' class so 'LoadContext' can use it.
 
     A new loader instance is created per call, as before. Legacy loaders
         don't report their containers, the return value of their 'load'
         is available as 'LoadItemResult.legacy_result'.
 
-    Containers are listed with 'host.get_containers()', once for all
-        legacy loaders. Each container keeps its record as
-        'transient_data["host_record"]', legacy loaders get that record
+    Legacy loaders get the 'host.get_containers()' record of a container
         unchanged.
     """
     def __init__(
@@ -903,20 +966,6 @@ class LegacyLoadPlugin(LoadPlugin):
             representation_name
         )
 
-    def collect_containers(self) -> list[ContainerItem]:
-        shared_data = self.load_context.collection_shared_data
-        records_by_loader = shared_data.get("legacy_host_records")
-        if records_by_loader is None:
-            records_by_loader = self._list_host_records()
-            shared_data["legacy_host_records"] = records_by_loader
-
-        containers = []
-        for record in records_by_loader.get(self.identifier, []):
-            container = self._container_from_host_record(record)
-            if container is not None:
-                containers.append(container)
-        return containers
-
     def load(self, items: list[LoadItem]) -> list[LoadItemResult]:
         return self._run_per_item(
             items,
@@ -936,58 +985,6 @@ class LegacyLoadPlugin(LoadPlugin):
 
     def _remove_container(self, container: ContainerItem) -> None:
         self._plugin_cls().remove(self._get_host_record(container))
-
-    def _list_host_records(self) -> dict[str, list[dict[str, Any]]]:
-        """Records of 'host.get_containers()' by loader identifier."""
-        records_by_loader = collections.defaultdict(list)
-        get_containers = getattr(
-            self.load_context.host, "get_containers", None
-        )
-        if get_containers is None:
-            return records_by_loader
-        try:
-            for record in get_containers():
-                records_by_loader[record.get("loader")].append(record)
-        except Exception:
-            self.log.error(
-                "Failed to get containers from host", exc_info=True
-            )
-        return records_by_loader
-
-    def _container_from_host_record(
-        self, record: dict[str, Any]
-    ) -> ContainerItem | None:
-        object_name = record.get("objectName")
-        repre_id = record.get("representation")
-        try:
-            uuid.UUID(repre_id)
-        except (ValueError, TypeError, AttributeError):
-            self.log.warning(
-                f"Container '{object_name}' is skipped, its representation"
-                f" id '{repre_id}' is not valid."
-            )
-            return None
-
-        if not object_name:
-            object_name = uuid.uuid4().hex
-            self.log.warning(
-                f"Container of '{self.identifier}' has no 'objectName',"
-                " it gets a new identifier on each listing."
-            )
-
-        return ContainerItem(
-            load_plugin_identifier=self.identifier,
-            scene_identifier=object_name,
-            project_name=(
-                record.get("project_name")
-                or self.load_context.get_project_name()
-            ),
-            representation_id=repre_id,
-            label=record.get("name"),
-            namespace=record.get("namespace"),
-            version_locked=bool(record.get("version_locked")),
-            transient_data={"host_record": record},
-        )
 
     def _get_host_record(self, container: ContainerItem) -> dict[str, Any]:
         record = container.transient_data.get("host_record")

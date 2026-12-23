@@ -7,6 +7,7 @@ import dataclasses
 import functools
 import os
 import typing
+import uuid
 from typing import Any, Callable, Iterable, Union
 
 import ayon_api
@@ -511,10 +512,12 @@ class LoadContext:
         Uses the same number of requests for any number of containers.
         """
         output: dict[int, RepresentationContext | str] = {}
-        repre_ids = {
-            container.representation_id
-            for container, _ in items_by_index.values()
-        }
+        repre_ids = set()
+        for container, _ in items_by_index.values():
+            # The server refuses the whole query for one invalid id
+            with contextlib.suppress(ValueError, TypeError, AttributeError):
+                uuid.UUID(container.representation_id)
+                repre_ids.add(container.representation_id)
         current_repres_by_id = {
             repre["id"]: repre
             for repre in ayon_api.get_representations(
