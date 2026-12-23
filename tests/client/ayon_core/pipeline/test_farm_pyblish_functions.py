@@ -7,9 +7,11 @@ import pytest
 
 from ayon_core.pipeline.farm.pyblish_functions import (
     _collect_expected_files_for_aov,
+    convert_frames_str_to_list,
     create_skeleton_instance,
     create_skeleton_instance_cache,
 )
+from ayon_core.pipeline.publish import PublishError
 
 
 class _Anatomy:
@@ -131,3 +133,26 @@ def test_create_skeleton_instance_cache_transfers_ftrack_family(
     instance.data["productBaseType"] = "pointcache"
     skeleton = create_skeleton_instance_cache(instance)
     assert skeleton["families"] == expected
+
+
+@pytest.mark.parametrize(
+    ("frames", "expected"),
+    [
+        ("1001", [1001]),
+        ("1002,1004", [1002, 1004]),
+        ("1003-1005", [1003, 1004, 1005]),
+        ("1001-1021x5", [1001, 1006, 1011, 1016, 1021]),
+        ("1001-1011x5,1020-1022", [1001, 1006, 1011, 1020, 1021, 1022]),
+        (" 1001 , 1003-1004 ", [1001, 1003, 1004]),
+    ],
+)
+def test_convert_frames_str_to_list(frames: str, expected: list[int]) -> None:
+    """A step applies only to its own range."""
+    assert convert_frames_str_to_list(frames) == expected
+
+
+@pytest.mark.parametrize("frames", ["-5", "-2-2", "-5--3", "1-x", "a"])
+def test_convert_frames_str_to_list_rejects_invalid(frames: str) -> None:
+    """Negative or malformed frames fail the publish with a clear message."""
+    with pytest.raises(PublishError, match="Invalid frames"):
+        convert_frames_str_to_list(frames)
