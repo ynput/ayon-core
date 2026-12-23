@@ -916,3 +916,56 @@ def test_legacy_loaders_get_host_record_unchanged(load_context_factory):
     assert container.transient_data["host_record"] is record
     assert LegacyUpdateLoader.updated == [record["objectName"]]
     assert record["representation"] == context.representation_id
+
+
+class ReloadPlugin(HostRecordLoadPlugin):
+    """Host plugin that keeps its records on the host."""
+    product_base_types = {"model"}
+    representations = {"abc"}
+
+    def _load_representation(self, item):
+        record = make_record(self.identifier)
+        record["representation"] = item.context.representation_id
+        self.load_context.host.records.append(record)
+        return [self.container_from_record(record)]
+
+    def _remove_container(self, container):
+        self.load_context.host.records.remove(
+            container.transient_data["host_record"]
+        )
+
+
+def test_remove_and_load_action_reloads_load_plugin_containers(
+    load_context_factory, monkeypatch
+):
+    from ayon_core.plugins.inventory import remove_and_load
+
+    records = [make_record("ReloadPlugin"), make_record("ReloadPlugin")]
+    missing = make_record("ReloadPlugin")
+    kept = make_record("ReloadPlugin")
+    host = FakeHost([*records, missing, kept])
+    load_context_factory([ReloadPlugin], host=host)
+    contexts = {}
+    for record in records:
+        context = make_context()
+        context.representation_entity["id"] = record["representation"]
+        contexts[record["representation"]] = context
+    monkeypatch.setattr(remove_and_load, "registered_host", lambda: host)
+    monkeypatch.setattr(
+        LoadContext,
+        "get_representation_contexts",
+        lambda self, repre_ids, project_name=None: {
+            repre_id: contexts[repre_id]
+            for repre_id in repre_ids
+            if repre_id in contexts
+        },
+    )
+
+    remove_and_load.RemoveAndLoad().process([*records, missing])
+
+    # Without its representation a container can't be loaded again
+    assert host.records[:2] == [missing, kept]
+    assert [record["representation"] for record in host.records[2:]] == [
+        record["representation"] for record in records
+    ]
+    assert not any(record in host.records for record in records)

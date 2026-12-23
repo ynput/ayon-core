@@ -1,12 +1,7 @@
-import ayon_api
+import collections
 
-from ayon_core.pipeline import get_current_project_name, InventoryAction
-from ayon_core.pipeline.load.plugins import discover_loader_plugins
-from ayon_core.pipeline.load.utils import (
-    get_loader_identifier,
-    remove_container,
-    load_container,
-)
+from ayon_core.pipeline import InventoryAction, registered_host
+from ayon_core.pipeline.load import LoadContext
 
 
 class RemoveAndLoad(InventoryAction):
@@ -16,44 +11,47 @@ class RemoveAndLoad(InventoryAction):
     icon = "refresh"
 
     def process(self, containers):
-        project_name = get_current_project_name()
-        loaders_by_name = {
-            get_loader_identifier(plugin): plugin
-            for plugin in discover_loader_plugins(project_name=project_name)
-        }
-        repre_ids = set()
-        for container in containers:
-            # Get loader
-            loader_name = container["loader"]
-            loader = loaders_by_name.get(loader_name, None)
-            if not loader:
+        load_context = LoadContext(registered_host())
+        items = []
+        repre_ids_by_project = collections.defaultdict(set)
+        for record in containers:
+            object_name = record["objectName"]
+            item = load_context.get_container_by_id(object_name)
+            if item is None:
                 raise RuntimeError(
-                    "Failed to get loader '{}', can't remove "
-                    "and load container".format(loader_name)
+                    f"Container '{object_name}' was not found,"
+                    " can't remove and load it"
                 )
-            repre_ids.add(container["representation"])
+            items.append(item)
+            repre_ids_by_project[item.project_name].add(item.representation_id)
 
-        repre_entities_by_id = {
-            repre_entity["id"]: repre_entity
-            for repre_entity in ayon_api.get_representations(
-                project_name, representation_ids=repre_ids
-            )
-        }
-        for container in containers:
-            # Get representation
-            repre_id = container["representation"]
-            repre_entity = repre_entities_by_id.get(repre_id)
-            if not repre_entity:
+        contexts = {}
+        for project_name, repre_ids in repre_ids_by_project.items():
+            contexts.update(load_context.get_representation_contexts(
+                repre_ids, project_name
+            ))
+
+        items_by_plugin_id = collections.defaultdict(list)
+        for item in items:
+            if item.representation_id not in contexts:
                 self.log.warning(
                     "Skipping remove and load because representation id is not"
-                    " found in database: '{}'".format(
-                        repre_id
-                    )
+                    f" found in database: '{item.representation_id}'"
                 )
                 continue
+            items_by_plugin_id[item.load_plugin_identifier].append(item)
 
-            # Remove container
-            remove_container(container)
-
-            # Load container
-            load_container(loader, repre_entity)
+        errors = []
+        for plugin_id, plugin_items in items_by_plugin_id.items():
+            remove_result = load_context.remove_containers(plugin_items)
+            load_result = load_context.load_representations(plugin_id, [
+                contexts[item_result.item.representation_id]
+                for item_result in remove_result.items
+                if item_result.success
+            ])
+            errors.extend(remove_result.errors + load_result.errors)
+        if errors:
+            raise RuntimeError(
+                "Failed to remove and load containers: "
+                + ", ".join(error.error for error in errors)
+            )
