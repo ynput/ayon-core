@@ -3,6 +3,7 @@ from __future__ import annotations
 import collections
 import contextlib
 import copy
+import dataclasses
 import functools
 import os
 import typing
@@ -59,6 +60,18 @@ def _operation(operation: str):
                 return method(self, *args, **kwargs)
         return wrapper
     return decorator
+
+
+def _fill_results(
+    results: list[LoadItemResult | None],
+    batch_results: Iterable[LoadItemResult],
+) -> list[LoadItemResult]:
+    """Results with the missing ones taken in order from the batch."""
+    batch_results = iter(batch_results)
+    return [
+        next(batch_results) if result is None else result
+        for result in results
+    ]
 
 
 class LoadContext:
@@ -350,15 +363,8 @@ class LoadContext:
             for item in load_items:
                 item.options = {**defaults, **item.options}
 
-        batch_results = self._call_batch(
-            plugin, plugin.load, load_items
-        )
-        batch_results.reverse()
-        results = [
-            batch_results.pop() if result is None else result
-            for result in results
-        ]
-        result = LoadResult(results)
+        batch_results = self._call_batch(plugin, plugin.load, load_items)
+        result = LoadResult(_fill_results(results, batch_results))
         self._add_containers(result.containers)
         return result
 
@@ -422,7 +428,8 @@ class LoadContext:
                 number. A list sets the version per container.
 
         Returns:
-            LoadResult: Result per container, in order of containers.
+            LoadResult: Result per container, in order of containers. The
+                'item' of each result is the container.
 
         """
         containers = list(containers)
@@ -440,29 +447,31 @@ class LoadContext:
         for index, container in enumerate(containers):
             indexes_by_project[container.project_name].append(index)
 
-        results: list[LoadItemResult | None] = [None] * len(containers)
-        update_indexes = []
-        update_items = []
+        contexts_by_index = {}
         for project_name, indexes in indexes_by_project.items():
-            contexts_by_index = self._get_update_contexts(
+            contexts_by_index.update(self._get_update_contexts(
                 project_name,
                 {index: (containers[index], versions[index])
                  for index in indexes},
-            )
-            for index in indexes:
-                context = contexts_by_index.get(index)
-                if isinstance(context, str):
-                    results[index] = LoadItemResult(
-                        containers[index], error=context
-                    )
-                    continue
-                update_indexes.append(index)
-                update_items.append((containers[index], context))
+            ))
+
+        results = []
+        update_items = []
+        for index, container in enumerate(containers):
+            context = contexts_by_index[index]
+            if isinstance(context, str):
+                results.append(LoadItemResult(container, error=context))
+                continue
+            results.append(None)
+            update_items.append((container, context))
 
         update_result = self.change_representations(update_items)
-        for index, item_result in zip(update_indexes, update_result.items):
-            results[index] = item_result
-        return LoadResult(results)
+        return LoadResult([
+            dataclasses.replace(result, item=container)
+            for container, result in zip(
+                containers, _fill_results(results, update_result.items)
+            )
+        ])
 
     def _get_update_contexts(
         self,

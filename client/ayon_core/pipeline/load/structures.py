@@ -135,9 +135,10 @@ class LoadItemResult:
     Results of a batch call are in the same order as its input items.
 
     Attributes:
-        item (Any): The input item. 'LoadItem' for load, 'ContainerItem'
-            for remove and '(ContainerItem, RepresentationContext)' for
-            update.
+        item (Any): The input item. 'LoadItem' for load,
+            '(ContainerItem, RepresentationContext)' for a changed
+            representation and 'ContainerItem' for a version update and
+            remove.
         containers (list[ContainerItem]): Containers created or updated for
             the item.
         error (str | None): Error message when the item failed.

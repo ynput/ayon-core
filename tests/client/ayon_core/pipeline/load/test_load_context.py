@@ -616,7 +616,10 @@ def test_update_reports_missing_version_and_file(
     load_context = load_context_factory([SceneLoadPlugin])
     plugin = load_context.get_plugin("SceneLoadPlugin")
 
-    _, result = _update_containers(load_context, server, 2, version=[7, 2])
+    containers, result = _update_containers(
+        load_context, server, 2, version=[7, 2]
+    )
+    assert [item.item for item in result.items] == containers
 
     assert result.items[0].error == "Failed to find matching version"
     assert "doesn't exist" in result.items[1].error
