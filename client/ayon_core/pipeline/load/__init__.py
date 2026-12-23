@@ -54,7 +54,21 @@ from .plugins import (
     deregister_loader_hook_plugin,
     register_loader_hook_plugin_path,
     deregister_loader_hook_plugin_path,
+
+    LoadPlugin,
+    HostRecordLoadPlugin,
+    register_load_plugin_path,
+    deregister_load_plugin_path,
 )
+from .structures import (
+    RepresentationContext,
+    ContainerItem,
+    LoadItem,
+    LoadItemResult,
+    LoadResult,
+)
+from .exceptions import UnavailableSharedData
+from .context import LoadContext
 
 
 __all__ = (
@@ -114,4 +128,21 @@ __all__ = (
     "register_loader_hook_plugin_path",
     "deregister_loader_hook_plugin_path",
 
+    "LoadPlugin",
+    "HostRecordLoadPlugin",
+    "register_load_plugin_path",
+    "deregister_load_plugin_path",
+
+    # structures.py
+    "RepresentationContext",
+    "ContainerItem",
+    "LoadItem",
+    "LoadItemResult",
+    "LoadResult",
+
+    # exceptions.py
+    "UnavailableSharedData",
+
+    # context.py
+    "LoadContext",
 )

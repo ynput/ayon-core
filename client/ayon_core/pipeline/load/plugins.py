@@ -1,11 +1,17 @@
 """Plugins for loading representations and products into host applications."""
 from __future__ import annotations
 
-from abc import abstractmethod
+from abc import ABC, abstractmethod
+import collections
+import contextlib
+import logging
 import os
-from typing import Any, Optional, Type
+import typing
+import uuid
+from typing import Any, Callable, Iterable, Optional, Type
 
 from ayon_core.lib import Logger
+from ayon_core.lib.attribute_definitions import AbstractAttrDef
 from ayon_core.pipeline.plugin_discover import (
     deregister_plugin,
     deregister_plugin_path,
@@ -15,7 +21,16 @@ from ayon_core.pipeline.plugin_discover import (
 )
 from ayon_core.settings import get_project_settings
 
-from .utils import get_representation_path_from_context
+from .structures import (
+    RepresentationContext,
+    ContainerItem,
+    LoadItem,
+    LoadItemResult,
+)
+from .utils import LoadError, get_representation_path_from_context
+
+if typing.TYPE_CHECKING:
+    from .context import LoadContext
 
 
 class LoaderPlugin(list):
@@ -290,12 +305,7 @@ class LoaderPlugin(list):
 
 
 class ProductLoaderPlugin(LoaderPlugin):
-    """Load product into host application
-    Arguments:
-        context (dict): avalon-core:context-1.0
-        name (str, optional): Use pre-defined name
-        namespace (str, optional): Use pre-defined namespace
-    """
+    """DEPRECATED was used for product actions. Do not use."""
 
 
 class LoaderHookPlugin:
@@ -450,6 +460,574 @@ def add_hooks_to_loader(
             wrap_method(method)
 
 
+class LoadPlugin(ABC):
+    """Base class for load plugins.
+
+    A load plugin loads representations into a host and manages what it
+        loaded, called containers.
+
+    'LoadContext' calls 'load', 'update' and 'remove' with all items of
+        an operation. By default they call '_load_representation',
+        '_update_container' and '_remove_container' for each item and
+        capture errors per item, so one failing item does not stop the
+        others. Implement those, or override the batch methods when the
+        whole selection matters, e.g. to place clips on one timeline track.
+        '_run_per_item' captures errors per item in such an override.
+
+    Plugin instances live as long as their 'LoadContext'. Keep state of
+        a call in local variables, not on the plugin, and data shared
+        during one operation in 'LoadContext.operation_shared_data'.
+
+    Hosts register plugin directories with 'register_load_plugin_path',
+        which finds load plugins and legacy loaders.
+        'register_loader_plugin_path' finds legacy loaders only.
+
+    Discovery skips classes that set 'skip_discovery = True' in their own
+        class body, it is not inherited. Set it on intermediate base
+        classes, e.g. a host's base plugin.
+
+    Attributes:
+        label (str | None): Label shown in UI. Class name is used if not set.
+        order (int): Order in UI.
+        icon (dict[str, Any] | None): Icon definition.
+        enabled (bool): Disabled plugins are not offered in the loader, but
+            still manage their containers.
+        product_base_types (set[str]): Compatible product base types,
+            '*' for any.
+        representations (set[str]): Compatible representation names,
+            '*' for any.
+        extensions (set[str]): Compatible file extensions, '*' for any.
+        settings_category (str | None): Settings category (addon name) used
+            to auto-apply settings.
+        settings_name (str | None): Key under 'load' used to
+            auto-apply settings.
+
+    """
+    label: str | None = None
+    order: int = 0
+    icon: dict[str, Any] | None = None
+    enabled: bool = True
+    product_base_types: set[str] = set()
+    representations: set[str] = set()
+    extensions: set[str] = {"*"}
+
+    settings_category: str | None = None
+    settings_name: str | None = None
+    skip_discovery: bool = True
+
+    def __init__(
+        self,
+        load_context: LoadContext,
+        project_settings: dict[str, Any],
+    ) -> None:
+        self.log: logging.Logger = Logger.get_logger(self.__class__.__name__)
+        self._load_context = load_context
+        self.apply_settings(project_settings)
+        self.initialize()
+
+    @property
+    def identifier(self) -> str:
+        """Plugin identifier, stored with containers in the scene.
+
+        Keep it stable, containers of an unknown identifier can't be
+            managed.
+        """
+        return self.__class__.__name__
+
+    @property
+    def load_context(self) -> LoadContext:
+        return self._load_context
+
+    def initialize(self) -> None:
+        """Load plugin custom initialization."""
+        pass
+
+    @contextlib.contextmanager
+    def operation_scope(self, operation: str):
+        """Scope around the plugin's calls during one load operation.
+
+        'LoadContext' enters it when it first calls the plugin during an
+            operation and leaves it when the operation finishes, e.g. to
+            make the operation one undo step or to pause viewport updates.
+            Plugins with the same implementation, e.g. from a host's base
+            plugin, share one scope: a layout that loads its elements is
+            one step. Plugins that can't be undone keep this default,
+            which does nothing.
+
+        Args:
+            operation (str): "load", "update" or "remove" of the outermost
+                operation, e.g. to name the undo step.
+
+        """
+        yield
+
+    def apply_settings(self, project_settings: dict[str, Any]) -> None:
+        """Apply project settings to the plugin.
+
+        Args:
+            project_settings (dict[str, Any]): Project settings.
+
+        """
+        cls_name = self.__class__.__name__
+        settings_name = self.settings_name or cls_name
+
+        settings = project_settings
+        for key in (
+            self.settings_category,
+            "load",
+            settings_name,
+        ):
+            settings = settings.get(key)
+            if settings is None:
+                self.log.debug(f"No settings found for {cls_name}")
+                return
+
+        for key, value in settings.items():
+            # Log out attributes that are not defined on plugin object
+            # - those may be potential dangerous typos in settings
+            if not hasattr(self, key):
+                self.log.debug(
+                    "Applying settings to unknown attribute"
+                    f" '{key}' on '{cls_name}'."
+                )
+            setattr(self, key, value)
+
+    @abstractmethod
+    def collect_containers(self) -> list[ContainerItem]:
+        """Containers of this plugin in the current scene.
+
+        The plugin decides how it finds its containers and what identifies
+            them. 'scene_identifier' must be unique in the scene and stay
+            the same between collections. Keep live scene objects, e.g. the
+            node, in 'transient_data'.
+
+        Plugins of one host usually find their containers the same way.
+            Implement it once in the host's base plugin and keep the scene
+            scan in 'load_context.collection_shared_data', so the scene is
+            scanned once for all plugins.
+
+        Returns:
+            list[ContainerItem]: Containers of the plugin.
+
+        """
+        pass
+
+    def is_representation_compatible(
+        self,
+        representation_context: RepresentationContext,
+    ) -> bool:
+        """Check if representation is compatible with the plugin.
+
+        Default implementation uses 'product_base_types', 'representations'
+            and 'extensions'.
+
+        Args:
+            representation_context (RepresentationContext): Representation
+                context.
+
+        Returns:
+            bool: True if compatible, False otherwise.
+
+        """
+        if (
+            not self.product_base_types
+            or not self.representations
+            or not self.extensions
+        ):
+            return False
+
+        if (
+            "*" not in self.product_base_types
+            and representation_context.product_base_type
+            not in self.product_base_types
+        ):
+            return False
+
+        if (
+            "*" not in self.representations
+            and representation_context.representation_name
+            not in self.representations
+        ):
+            return False
+
+        if "*" in self.extensions:
+            return True
+        ext = _get_representation_extension(
+            representation_context.representation_entity
+        )
+        return ext in self.extensions
+
+    def get_options(
+        self, contexts: list[RepresentationContext]
+    ) -> list[AbstractAttrDef]:
+        """Option definitions shown to the user before load.
+
+        Values are passed to 'load' in 'LoadItem.options'.
+
+        Args:
+            contexts (list[RepresentationContext]): Representations to load.
+
+        Returns:
+            list[AbstractAttrDef]: Attribute definitions.
+
+        """
+        return []
+
+    def get_default_options(
+        self, contexts: list[RepresentationContext]
+    ) -> dict[str, Any]:
+        """Default values of the options from 'get_options'.
+
+        'LoadContext' fills missing option values with these before load.
+
+        Args:
+            contexts (list[RepresentationContext]): Representations to load.
+
+        Returns:
+            dict[str, Any]: Default value by option key.
+
+        """
+        return {
+            attr_def.key: attr_def.default
+            for attr_def in self.get_options(contexts)
+            if attr_def.is_value_def
+        }
+
+    def get_representation_name_aliases(
+        self, representation_name: str
+    ) -> list[str]:
+        """Representation names to update to when the name is missing.
+
+        Used when updating a container to a version that does not have
+            a representation with the same name.
+        """
+        return []
+
+    def filepath_from_context(self, context: RepresentationContext) -> str:
+        return get_representation_path_from_context(context.to_legacy_dict())
+
+    def _load_representation(self, item: LoadItem) -> list[ContainerItem]:
+        """Load one representation.
+
+        Args:
+            item (LoadItem): Representation to load with options.
+
+        Returns:
+            list[ContainerItem]: Created containers.
+
+        """
+        raise NotImplementedError(
+            f"'{self.identifier}' does not implement '_load_representation'"
+        )
+
+    def _update_container(
+        self,
+        container: ContainerItem,
+        context: RepresentationContext,
+    ) -> list[ContainerItem] | None:
+        """Update one container to another representation.
+
+        Used to change the version, the representation or the product.
+
+        Args:
+            container (ContainerItem): Container to update.
+            context (RepresentationContext): Representation to update to.
+
+        The container stays cached in the 'LoadContext' after an update
+            in place, so set values the plugin reads later, e.g. a node
+            name, in its 'transient_data'.
+
+        Returns:
+            list[ContainerItem] | None: Containers after the update, when
+                the update replaced or removed 'container', e.g. renamed
+                its node or merged it into another container. None when
+                'container' was updated in place.
+
+        """
+        raise NotImplementedError(
+            f"'{self.identifier}' does not implement '_update_container'"
+        )
+
+    def _remove_container(self, container: ContainerItem) -> None:
+        """Remove one container with its content from the scene.
+
+        Args:
+            container (ContainerItem): Container to remove.
+
+        """
+        raise NotImplementedError(
+            f"'{self.identifier}' does not implement '_remove_container'"
+        )
+
+    def load(self, items: list[LoadItem]) -> list[LoadItemResult]:
+        """Load representations.
+
+        Args:
+            items (list[LoadItem]): Representations to load with options.
+
+        Returns:
+            list[LoadItemResult]: Result per item, in order of items.
+
+        """
+        return self._run_per_item(
+            items,
+            lambda item: LoadItemResult(
+                item, list(self._load_representation(item) or [])
+            ),
+        )
+
+    def update(
+        self,
+        items: list[tuple[ContainerItem, RepresentationContext]],
+    ) -> list[LoadItemResult]:
+        """Update containers to other representations.
+
+        Args:
+            items (list[tuple[ContainerItem, RepresentationContext]]):
+                Containers with the representation to update to.
+
+        Returns:
+            list[LoadItemResult]: Result per item, in order of items.
+
+        """
+        def _update(item):
+            container, context = item
+            containers = self._update_container(container, context)
+            if containers is None:
+                containers = [container]
+            return LoadItemResult(item, containers)
+
+        return self._run_per_item(items, _update)
+
+    def remove(
+        self, containers: list[ContainerItem]
+    ) -> list[LoadItemResult]:
+        """Remove containers.
+
+        Args:
+            containers (list[ContainerItem]): Containers to remove.
+
+        Returns:
+            list[LoadItemResult]: Result per container, in order of
+                containers.
+
+        """
+        def _remove(container):
+            self._remove_container(container)
+            return LoadItemResult(container)
+
+        return self._run_per_item(containers, _remove)
+
+    def _run_per_item(
+        self,
+        items: Iterable[Any],
+        run_item: Callable[[Any], LoadItemResult],
+    ) -> list[LoadItemResult]:
+        """Results of 'run_item', a failed result for items that raise."""
+        results = []
+        for item in items:
+            try:
+                results.append(run_item(item))
+            except Exception as exc:
+                self.log.warning(f"'{self.identifier}' failed", exc_info=True)
+                results.append(LoadItemResult.from_exception(item, exc))
+        return results
+
+
+class HostRecordLoadPlugin(LoadPlugin):
+    """Base class of plugins that list containers of 'host.get_containers()'.
+
+    The host lists the scene once per collection for all these plugins, also
+        for legacy loaders. Extend 'container_from_record' to keep more of
+        a record, e.g. the scene node.
+    """
+    skip_discovery = True
+
+    def collect_containers(self) -> list[ContainerItem]:
+        shared_data = self.load_context.collection_shared_data
+        records_by_loader = shared_data.get("host_records")
+        if records_by_loader is None:
+            records_by_loader = self._list_host_records()
+            shared_data["host_records"] = records_by_loader
+        return [
+            self.container_from_record(record)
+            for record in records_by_loader.get(self.identifier, [])
+        ]
+
+    def container_from_record(self, record: dict[str, Any]) -> ContainerItem:
+        """Container of a 'host.get_containers()' record.
+
+        The record is kept as 'host_record' for legacy loaders and tools
+            that work with records, e.g. inventory actions. Hosts set the
+            optional 'label' of a record when its 'objectName' is not what
+            users know, e.g. the name of a hidden node.
+        """
+        object_name = record.get("objectName")
+        if not object_name:
+            object_name = uuid.uuid4().hex
+            self.log.warning(
+                f"Container of '{self.identifier}' has no 'objectName',"
+                " it gets a new identifier on each listing."
+            )
+        return ContainerItem(
+            load_plugin_identifier=self.identifier,
+            scene_identifier=object_name,
+            project_name=(
+                record.get("project_name")
+                or self.load_context.get_project_name()
+            ),
+            representation_id=record.get("representation"),
+            label=(
+                record.get("label")
+                or record.get("objectName")
+                or record.get("name")
+            ),
+            namespace=record.get("namespace"),
+            version_locked=bool(record.get("version_locked")),
+            transient_data={"host_record": record},
+        )
+
+    def _list_host_records(self) -> dict[str, list[dict[str, Any]]]:
+        """Records of 'host.get_containers()' by loader identifier."""
+        records_by_loader = collections.defaultdict(list)
+        get_containers = getattr(
+            self.load_context.host, "get_containers", None
+        )
+        if get_containers is None:
+            return records_by_loader
+        try:
+            for record in get_containers():
+                records_by_loader[record.get("loader")].append(record)
+        except Exception:
+            self.log.error(
+                "Failed to get containers from host", exc_info=True
+            )
+        return records_by_loader
+
+
+class LegacyLoadPlugin(HostRecordLoadPlugin):
+    """Wraps a 'LoaderPlugin' class so 'LoadContext' can use it.
+
+    A new loader instance is created per call, as before. Legacy loaders
+        don't report their containers, the return value of their 'load'
+        is available as 'LoadItemResult.legacy_result'.
+
+    Legacy loaders get the 'host.get_containers()' record of a container
+        unchanged.
+    """
+    def __init__(
+        self,
+        plugin_cls: Type[LoaderPlugin],
+        load_context: LoadContext,
+        project_settings: dict[str, Any],
+    ) -> None:
+        self._plugin_cls = plugin_cls
+        self.label = getattr(plugin_cls, "label", None) or plugin_cls.__name__
+        self.order = plugin_cls.order
+        icon = getattr(plugin_cls, "icon", None)
+        if isinstance(icon, str):
+            icon = {
+                "type": "awesome-font",
+                "name": icon,
+                "color": getattr(plugin_cls, "color", None) or "white",
+            }
+        self.icon = icon
+        super().__init__(load_context, project_settings)
+
+    @property
+    def identifier(self) -> str:
+        return self._plugin_cls.__name__
+
+    @property
+    def plugin_cls(self) -> Type[LoaderPlugin]:
+        return self._plugin_cls
+
+    def apply_settings(self, project_settings: dict[str, Any]) -> None:
+        try:
+            self._plugin_cls.apply_settings(project_settings)
+        except Exception:
+            name = self._plugin_cls.__name__
+            self.log.warning(f"Failed to apply settings for plugin: {name}")
+        # Settings may disable the loader
+        self.enabled = self._plugin_cls.enabled
+
+    def is_representation_compatible(
+        self,
+        representation_context: RepresentationContext,
+    ) -> bool:
+        legacy_context = representation_context.to_legacy_dict()
+        return self._plugin_cls.is_compatible_loader(legacy_context)
+
+    def get_options(
+        self, contexts: list[RepresentationContext]
+    ) -> list[AbstractAttrDef]:
+        return self._plugin_cls.get_options(
+            [context.to_legacy_dict() for context in contexts]
+        )
+
+    def get_representation_name_aliases(
+        self, representation_name: str
+    ) -> list[str]:
+        return self._plugin_cls.get_representation_name_aliases(
+            representation_name
+        )
+
+    def load(self, items: list[LoadItem]) -> list[LoadItemResult]:
+        return self._run_per_item(
+            items,
+            lambda item: LoadItemResult(
+                item, legacy_result=self._load_legacy(item)
+            ),
+        )
+
+    def _update_container(
+        self,
+        container: ContainerItem,
+        context: RepresentationContext,
+    ) -> None:
+        record = self._get_host_record(container)
+        self._plugin_cls().update(record, context.to_legacy_dict())
+        self._sync_host_record(record, context)
+
+    def _remove_container(self, container: ContainerItem) -> None:
+        self._plugin_cls().remove(self._get_host_record(container))
+
+    def _get_host_record(self, container: ContainerItem) -> dict[str, Any]:
+        record = container.transient_data.get("host_record")
+        if record is None:
+            raise LoadError(
+                f"Container '{container.label}' has no host record, legacy"
+                f" loader '{self.identifier}' can't use it."
+            )
+        return record
+
+    @staticmethod
+    def _sync_host_record(
+        record: dict[str, Any], context: RepresentationContext
+    ) -> None:
+        record["representation"] = context.representation_id
+        if "project_name" in record:
+            record["project_name"] = context.project_name
+
+    def _load_legacy(self, item: LoadItem) -> Any:
+        context = item.context
+        return self._plugin_cls().load(
+            context.to_legacy_dict(),
+            context.product_name,
+            None,
+            dict(item.options),
+        )
+
+
+def _get_representation_extension(repre_entity: dict[str, Any]) -> str:
+    """Main file extension of a representation, without the dot."""
+    ext = (repre_entity.get("context") or {}).get("ext")
+    if not ext:
+        path = repre_entity.get("attrib", {}).get("path") or ""
+        ext = os.path.splitext(path)[-1]
+    return ext.lstrip(".").lower()
+
+
 def register_loader_plugin(plugin):
     return register_plugin(LoaderPlugin, plugin)
 
@@ -480,3 +1058,15 @@ def register_loader_hook_plugin_path(path):
 
 def deregister_loader_hook_plugin_path(path):
     deregister_plugin_path(LoaderHookPlugin, path)
+
+
+def register_load_plugin_path(path: str) -> None:
+    """Register a directory with load plugins and legacy loaders."""
+    register_plugin_path(LoadPlugin, path)
+    register_plugin_path(LoaderPlugin, path)
+
+
+def deregister_load_plugin_path(path: str) -> None:
+    """Deregister load plugin path."""
+    deregister_plugin_path(LoadPlugin, path)
+    deregister_plugin_path(LoaderPlugin, path)

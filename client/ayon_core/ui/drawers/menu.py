@@ -452,7 +452,13 @@ class MenuDrawer:
                 layout.icon_size,
                 layout.icon_size,
             )
-            mode = QIcon.Mode.Disabled if not is_enabled else QIcon.Mode.Normal
+            mode = (
+                QIcon.Mode.Disabled
+                if not is_enabled
+                else QIcon.Mode.Active
+                if is_selected
+                else QIcon.Mode.Normal
+            )
             option.icon.paint(
                 painter, icon_rect, Qt.AlignmentFlag.AlignCenter, mode
             )

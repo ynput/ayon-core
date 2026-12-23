@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from types import SimpleNamespace
 from typing import Any, Iterable, Optional
 
 import pytest
@@ -188,8 +189,9 @@ class FakeServer:
 
 
 class FakeController:
-    def __init__(self, server: FakeServer):
+    def __init__(self, server: FakeServer, switched_repre_ids: list[str]):
         self._server = server
+        self._switched_repre_ids = switched_repre_ids
 
     def get_current_project_name(self):
         return PROJECT_NAME
@@ -212,6 +214,12 @@ class FakeController:
     def get_folder_label(self, project_name, folder_id):
         return self._server.folders[folder_id]["path"]
 
+    def change_representations(
+        self, project_name, item_ids, representation_ids
+    ):
+        self._switched_repre_ids.extend(representation_ids)
+        return []
+
 
 @pytest.fixture
 def server(monkeypatch) -> FakeServer:
@@ -228,9 +236,6 @@ def server(monkeypatch) -> FakeServer:
         monkeypatch.setattr(
             dialog_module.ayon_api, name, getattr(server, name)
         )
-    monkeypatch.setattr(
-        dialog_module, "get_repres_contexts", lambda *args, **kwargs: {}
-    )
     # Folders are picked in tests, the folders dialog is never shown
     monkeypatch.setattr(
         folders_input.FoldersField, "refresh", lambda self: None
@@ -239,14 +244,8 @@ def server(monkeypatch) -> FakeServer:
 
 
 @pytest.fixture
-def switched_repre_ids(monkeypatch) -> list[str]:
-    repre_ids = []
-
-    def _switch_container(container, repre_entity, loader, project_name):
-        repre_ids.append(repre_entity["id"])
-
-    monkeypatch.setattr(dialog_module, "switch_container", _switch_container)
-    return repre_ids
+def switched_repre_ids() -> list[str]:
+    return []
 
 
 @pytest.fixture
@@ -261,14 +260,16 @@ def error_messages(monkeypatch) -> list[str]:
 
 
 @pytest.fixture
-def make_dialog(qtbot, server):
+def make_dialog(qtbot, server, switched_repre_ids):
     def _make_dialog(repre_ids: list[str]):
-        containers = [
-            {"representation": repre_id, "objectName": f"container{idx}"}
+        containers = {
+            f"container{idx}": SimpleNamespace(representation_id=repre_id)
             for idx, repre_id in enumerate(repre_ids)
-        ]
+        }
         dialog = dialog_module.SwitchAssetDialog(
-            FakeController(server), PROJECT_NAME, containers
+            FakeController(server, switched_repre_ids),
+            PROJECT_NAME,
+            containers,
         )
         qtbot.addWidget(dialog)
         dialog.refresh(init_refresh=True)

@@ -16,7 +16,7 @@ from typing import (
     ValuesView,
 )
 
-from ayon_core.lib import Logger
+from ayon_core.lib import TrackDictChangesItem, Logger
 from ayon_core.lib.attribute_definitions import (
     AbstractAttrDef,
     ButtonDef,
@@ -31,7 +31,6 @@ from ayon_core.pipeline import (
 )
 
 from .exceptions import ImmutableKeyError
-from .changes import TrackChangesItem
 
 if typing.TYPE_CHECKING:
     from .context import CreateContext
@@ -1092,10 +1091,10 @@ class CreatedInstance:
         if changed:
             self._create_context.instance_parent_changed(self.id)
 
-    def changes(self) -> TrackChangesItem:
+    def changes(self) -> TrackDictChangesItem:
         """Calculate and return changes."""
 
-        return TrackChangesItem(self.origin_data, self.data_to_store())
+        return TrackDictChangesItem(self.origin_data, self.data_to_store())
 
     def mark_as_stored(self) -> None:
         """Should be called when instance data are stored.

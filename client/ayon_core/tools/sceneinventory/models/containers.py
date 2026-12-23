@@ -1,3 +1,4 @@
+import json
 import uuid
 import collections
 
@@ -5,7 +6,6 @@ import ayon_api
 from ayon_api.graphql import GraphQlQuery
 
 from ayon_core.lib import Logger
-from ayon_core.host import ILoadHost
 from ayon_core.tools.common_models.projects import StatusStates
 
 
@@ -35,12 +35,17 @@ def representations_parent_ids_qraphql_query():
     repres_field.set_filter("ids", repre_ids_var)
     version_field = repres_field.add_field("version")
     version_field.add_field("id")
+    version_field.add_field("author")
+    version_field.add_field("createdAt")
+    version_field.add_field("thumbnailId")
+    version_field.add_field("tags")
+    version_field.add_field("allAttrib")
     product_field = version_field.add_field("product")
     product_field.add_field("id")
     product_field.add_field("name")
     product_field.add_field("productType")
-    product_attrib_field = product_field.add_field("attrib")
-    product_attrib_field.add_field("productGroup")
+    product_field.add_field("tags")
+    product_field.add_field("allAttrib")
     folder_field = product_field.add_field("folder")
     folder_field.add_field("id")
     folder_field.add_field("path")
@@ -116,7 +121,7 @@ class ContainerItem:
         self,
         representation_id,
         loader_name,
-        namespace,
+        label,
         object_name,
         item_id,
         project_name,
@@ -124,24 +129,22 @@ class ContainerItem:
     ):
         self.representation_id = representation_id
         self.loader_name = loader_name
+        self.label = label
         self.object_name = object_name
-        self.namespace = namespace
         self.item_id = item_id
         self.project_name = project_name
         self.version_locked = version_locked
 
     @classmethod
-    def from_container_data(cls, current_project_name, container):
+    def from_load_container(cls, container):
         return cls(
-            representation_id=container["representation"],
-            loader_name=container["loader"],
-            namespace=container["namespace"],
-            object_name=container["objectName"],
-            item_id=uuid.uuid4().hex,
-            project_name=container.get(
-                "project_name", current_project_name
-            ),
-            version_locked=container.get("version_locked", False),
+            representation_id=container.representation_id,
+            loader_name=container.load_plugin_identifier,
+            label=container.label,
+            object_name=container.scene_identifier,
+            item_id=container.id,
+            project_name=container.project_name,
+            version_locked=container.version_locked,
         )
 
 
@@ -157,6 +160,13 @@ class RepresentationInfo:
         product_group,
         version_id,
         representation_name,
+        product_attrib=None,
+        version_attrib=None,
+        product_tags=None,
+        version_tags=None,
+        version_author=None,
+        version_created_at=None,
+        version_thumbnail_id=None,
     ):
         self.folder_id = folder_id
         self.folder_path = folder_path
@@ -167,6 +177,13 @@ class RepresentationInfo:
         self.product_group = product_group
         self.version_id = version_id
         self.representation_name = representation_name
+        self.product_attrib = product_attrib or {}
+        self.version_attrib = version_attrib or {}
+        self.product_tags = product_tags or []
+        self.version_tags = version_tags or []
+        self.version_author = version_author
+        self.version_created_at = version_created_at
+        self.version_thumbnail_id = version_thumbnail_id
         self._is_valid = None
 
     @property
@@ -232,27 +249,94 @@ class ContainersModel:
     def __init__(self, controller):
         self._controller = controller
         self._items_cache = None
-        self._containers_by_id = {}
+        self._containers_state = {}
         self._container_items_by_id = {}
         self._version_items_by_product_id = {}
         self._repre_info_by_id = {}
+        self._full_name_by_username = {}
         self._log = Logger.get_logger("ContainersModel")
 
-    def reset(self):
+    def reset(self, force=False):
         self._items_cache = None
-        self._containers_by_id = {}
         self._container_items_by_id = {}
         self._version_items_by_product_id = {}
         self._repre_info_by_id = {}
+        if force:
+            self._full_name_by_username = {}
 
     def get_containers(self):
+        """Host records of the containers, e.g. for inventory actions.
+
+        Containers without a host record are skipped.
+        """
         self._update_cache()
-        return list(self._containers_by_id.values())
+        return list(
+            self.get_containers_by_item_ids(
+                self._container_items_by_id
+            ).values()
+        )
 
     def get_containers_by_item_ids(self, item_ids):
+        """Host records by item id, items without a record are skipped."""
+        output = {}
+        for item_id, container in self.get_load_containers(item_ids).items():
+            if container is None:
+                continue
+            record = container.transient_data.get("host_record")
+            if record is not None:
+                output[item_id] = record
+        return output
+
+    def get_load_containers(self, item_ids):
+        """Containers to run an operation on, by item id.
+
+        The scene is listed again, its nodes may be gone or belong to
+            another scene since the inventory was refreshed. None for items
+            the scene doesn't have anymore as the inventory shows them.
+        """
+        self._update_cache()
+        containers = self._list_scene_containers()
+        state = self._get_containers_state(containers)
+        output = {}
+        for item_id in item_ids:
+            container = containers.get(item_id)
+            if (
+                container is None
+                or state[item_id] != self._containers_state.get(item_id)
+            ):
+                self._log.warning(
+                    f"Container '{item_id}' has changed in the scene since"
+                    " the inventory was refreshed."
+                )
+                container = None
+            output[item_id] = container
+        return output
+
+    def have_containers_changed(self) -> bool:
+        """Whether the scene has other containers than the listed ones.
+
+        Lists the scene, without server queries.
+        """
+        containers = self._list_scene_containers()
+        return self._get_containers_state(containers) != self._containers_state
+
+    def _list_scene_containers(self):
+        load_context = self._controller.get_load_context()
+        load_context.reset_containers()
+        return load_context.get_containers()
+
+    @staticmethod
+    def _get_containers_state(containers):
+        """What the inventory shows of containers from the scene."""
         return {
-            item_id: self._containers_by_id.get(item_id)
-            for item_id in item_ids
+            container_id: (
+                container.label,
+                container.load_plugin_identifier,
+                container.project_name,
+                container.representation_id,
+                container.version_locked,
+            )
+            for container_id, container in containers.items()
         }
 
     def get_container_items(self):
@@ -315,14 +399,22 @@ class ContainersModel:
                     product_base_type=product_base_type,
                     product_type=product_type,
                 )
-                group = product["attrib"]["productGroup"]
+                product_attrib = json.loads(product["allAttrib"])
+                group = product_attrib.get("productGroup")
                 kwargs["product_id"] = product["id"]
                 kwargs["product_name"] = product["name"]
                 kwargs["product_type"] = product["productType"]
                 kwargs["product_type_icon"] = icon
                 kwargs["product_group"] = group
+                kwargs["product_attrib"] = product_attrib
+                kwargs["product_tags"] = product["tags"]
             if version:
                 kwargs["version_id"] = version["id"]
+                kwargs["version_attrib"] = json.loads(version["allAttrib"])
+                kwargs["version_tags"] = version["tags"]
+                kwargs["version_author"] = version["author"]
+                kwargs["version_created_at"] = version["createdAt"]
+                kwargs["version_thumbnail_id"] = version["thumbnailId"]
             if repre:
                 kwargs["representation_name"] = repre["name"]
 
@@ -330,6 +422,28 @@ class ContainersModel:
             self._repre_info_by_id[(project_name, repre_id)] = repre_info
             output[repre_id] = repre_info
         return output
+
+    def get_user_full_names(self, usernames):
+        """Full names of users, also of users without project access.
+
+        Returns:
+            dict[str, str]: Full name by username, empty when not set.
+
+        """
+        missing = set(usernames) - set(self._full_name_by_username)
+        if missing:
+            for user in ayon_api.get_users(
+                usernames=missing, fields={"name", "attrib.fullName"}
+            ):
+                self._full_name_by_username[user["name"]] = (
+                    user["attrib"].get("fullName") or ""
+                )
+            for username in missing:
+                self._full_name_by_username.setdefault(username, "")
+        return {
+            username: self._full_name_by_username[username]
+            for username in usernames
+        }
 
     def get_version_items(self, project_name, product_ids):
         if not product_ids:
@@ -413,28 +527,19 @@ class ContainersModel:
         if self._items_cache is not None:
             return
 
-        host = self._controller.get_host()
-        containers = []
+        containers = {}
         try:
-            if isinstance(host, ILoadHost):
-                containers = list(host.get_containers())
-            elif hasattr(host, "ls"):
-                containers = list(host.ls())
+            load_context = self._controller.get_load_context()
+            containers = load_context.get_containers()
         except Exception:
             self._log.error("Failed to get containers", exc_info=True)
 
         container_items = []
-        containers_by_id = {}
         container_items_by_id = {}
         invalid_ids_mapping = {}
-        current_project_name = self._controller.get_current_project_name()
-        for container in containers:
-            if not container:
-                continue
-
+        for container in containers.values():
             try:
-                item = ContainerItem.from_container_data(
-                    current_project_name, container)
+                item = ContainerItem.from_load_container(container)
                 repre_id = item.representation_id
                 try:
                     uuid.UUID(repre_id)
@@ -456,10 +561,9 @@ class ContainersModel:
                 )
                 continue
 
-            containers_by_id[item.item_id] = container
             container_items_by_id[item.item_id] = item
             container_items.append(item)
 
-        self._containers_by_id = containers_by_id
+        self._containers_state = self._get_containers_state(containers)
         self._container_items_by_id = container_items_by_id
         self._items_cache = container_items

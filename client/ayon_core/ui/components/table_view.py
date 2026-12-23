@@ -903,6 +903,8 @@ class AYTableView(StyleMixin, QTreeView):
             row_idx: Any valid index in the target row.
             hovered: Whether the row is being hovered.
         """
+        if not self._widget_col_indices:
+            return
         state = QStyle.StateFlag.State_None
         if hovered:
             state |= QStyle.StateFlag.State_MouseOver
@@ -1520,6 +1522,11 @@ class TableItemDelegate(StyleMixin, QtWidgets.QStyledItemDelegate):
         if has_widget:
             painter.restore()
             return
+
+        if model_column is not None and (
+            index.data(Qt.ItemDataRole.UserRole) or {}
+        ).get(f"{model_column.key}__dimmed"):
+            painter.setOpacity(base_style.get("disabled-opacity", 0.5))
 
         # --- column-supplied cell content ---
         # A column delegate exposing ``paint_content`` takes over the

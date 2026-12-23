@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from qtpy import QtCore
 from qtpy.QtWidgets import QWidget
 
 from widget_test import WidgetTest
@@ -90,3 +91,29 @@ class SliderTest(WidgetTest):
             self.set_value_max,
             self.disable_stepped,
         ]
+
+
+def test_drag_sets_value_and_commits_on_release(qtbot):
+    slider = AYSlider(value=24, minimum=20, maximum=60, step=2)
+    qtbot.addWidget(slider)
+    slider.resize(200, 40)
+    slider.show()
+    qtbot.waitExposed(slider)
+    bar = slider._bar
+    y = bar.height() // 2
+    changed = []
+    committed = []
+    slider.value_changed.connect(changed.append)
+    slider.value_committed.connect(committed.append)
+
+    qtbot.mousePress(
+        bar, QtCore.Qt.LeftButton, pos=QtCore.QPoint(bar.width() // 2, y)
+    )
+    assert slider.value() == 40
+    qtbot.mouseMove(bar, QtCore.QPoint(bar.width() - 1, y))
+    assert slider.value() == 60
+    assert committed == []
+
+    qtbot.mouseRelease(bar, QtCore.Qt.LeftButton, pos=QtCore.QPoint(0, y))
+    assert changed == [40, 60]
+    assert committed == [60]

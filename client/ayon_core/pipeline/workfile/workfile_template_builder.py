@@ -51,10 +51,14 @@ from ayon_core.pipeline.workfile.path_resolving import (
 from ayon_core.lib.attribute_definitions import get_attributes_keys
 from ayon_core.pipeline import Anatomy
 from ayon_core.pipeline.load import (
+    LoadContext,
+    LoadItem,
+    LoadItemResult,
+    RepresentationContext,
     get_loaders_by_name,
     get_representation_contexts,
-    load_with_repre_context,
 )
+from ayon_core.pipeline.load.plugins import LegacyLoadPlugin
 from ayon_core.pipeline.plugin_discover import (
     discover,
     register_plugin,
@@ -193,6 +197,7 @@ class AbstractTemplateBuilder(ABC):
         # Where created objects of placeholder plugins will be stored
         self._placeholder_plugins = None
         self._loaders_by_name = None
+        self._load_context = None
         self._creators_by_name = None
         self._create_context = None
 
@@ -331,6 +336,7 @@ class AbstractTemplateBuilder(ABC):
 
         self._placeholder_plugins = None
         self._loaders_by_name = None
+        self._load_context = None
         self._creators_by_name = None
 
         self._current_folder_entity = _NOT_SET
@@ -348,6 +354,12 @@ class AbstractTemplateBuilder(ABC):
         if self._loaders_by_name is None:
             self._loaders_by_name = get_loaders_by_name()
         return self._loaders_by_name
+
+    def get_load_context(self) -> LoadContext:
+        """Load context with all load plugins, legacy loaders included."""
+        if self._load_context is None:
+            self._load_context = LoadContext(self._host)
+        return self._load_context
 
     def get_linked_folder_entities(
         self,
@@ -1734,10 +1746,10 @@ class PlaceholderLoadMixin(object):
                 plugins.
         """
 
-        loaders_by_name = self.builder.get_loaders_by_name()
+        plugins = self.builder.get_load_context().get_plugins()
         loader_items = [
-            {"value": loader_name, "label": loader.label or loader_name}
-            for loader_name, loader in loaders_by_name.items()
+            {"value": identifier, "label": plugin.label or identifier}
+            for identifier, plugin in plugins.items()
         ]
 
         loader_items = list(sorted(loader_items, key=lambda i: i["label"]))
@@ -1745,10 +1757,12 @@ class PlaceholderLoadMixin(object):
 
         # Get product base types from all loaders excluding "*"
         product_base_types = set()
-        for loader in loaders_by_name.values():
-            l_product_base_types = loader.product_base_types
-            if l_product_base_types is None:
-                l_product_base_types = loader.product_types
+        for plugin in plugins.values():
+            l_product_base_types = plugin.product_base_types
+            if isinstance(plugin, LegacyLoadPlugin):
+                l_product_base_types = plugin.plugin_cls.product_base_types
+                if l_product_base_types is None:
+                    l_product_base_types = plugin.plugin_cls.product_types
             if l_product_base_types:
                 product_base_types.update(l_product_base_types)
         product_base_types.discard("*")
@@ -2206,47 +2220,76 @@ class PlaceholderLoadMixin(object):
                 self.delete_placeholder(placeholder)
             return
 
-        loaders_by_name = self.builder.get_loaders_by_name()
+        load_context = self.builder.get_load_context()
+        plugin = load_context.get_plugin(loader_name)
         self._before_placeholder_load(
             placeholder
         )
 
+        load_items = [
+            LoadItem(
+                RepresentationContext.from_legacy_dict(repre_load_context),
+                options=dict(loader_args),
+            )
+            for repre_load_context in filtered_repre_contexts
+        ]
+        # Legacy loaders load one representation per call, as before, so
+        #   host hooks around each load keep working. Load plugins get all
+        #   representations of the placeholder at once.
+        if plugin is None or isinstance(plugin, LegacyLoadPlugin):
+            batches = [[load_item] for load_item in load_items]
+        else:
+            batches = [load_items]
+
         failed = False
-        for repre_load_context in filtered_repre_contexts:
-            folder_path = repre_load_context["folder"]["path"]
-            product_name = repre_load_context["product"]["name"]
-            representation = repre_load_context["representation"]
-            self._before_repre_load(
-                placeholder, representation
-            )
-            self.log.info(
-                "Loading {} from {} with loader {}\n"
-                "Loader arguments used : {}".format(
-                    product_name,
-                    folder_path,
-                    loader_name,
-                    placeholder.data["loader_args"],
+        for batch in batches:
+            for load_item in batch:
+                self._before_repre_load(
+                    placeholder, load_item.context.representation_entity
                 )
-            )
-            try:
-                container = load_with_repre_context(
-                    loaders_by_name[loader_name],
-                    repre_load_context,
-                    options=loader_args
+                self.log.info(
+                    "Loading {} from {} with loader {}\n"
+                    "Loader arguments used : {}".format(
+                        load_item.context.product_name,
+                        load_item.context.folder_path,
+                        loader_name,
+                        placeholder.data["loader_args"],
+                    )
                 )
 
-            except Exception:
-                repre_name = representation["name"]
-                self.log.warning(
-                    f"Placeholder {placeholder.scene_identifier}: Failed to"
-                    f" load {folder_path} > {product_name} ('{repre_name}')"
-                    f" with {loader_name}",
-                    exc_info=True
-                )
-                self.load_failed(placeholder, representation)
-                failed = True
+            if plugin is None:
+                item_results = [
+                    LoadItemResult(
+                        load_item,
+                        error=f"Loader '{loader_name}' was not found",
+                    )
+                    for load_item in batch
+                ]
             else:
-                self.load_succeed(placeholder, container)
+                item_results = load_context.load_representations(
+                    loader_name, batch
+                ).items
+
+            for item_result in item_results:
+                context = item_result.item.context
+                if not item_result.success:
+                    self.log.warning(
+                        f"Placeholder {placeholder.scene_identifier}: Failed"
+                        f" to load {context.folder_path}"
+                        f" > {context.product_name}"
+                        f" ('{context.representation_name}')"
+                        f" with {loader_name}: {item_result.error}\n"
+                        f"{item_result.traceback or ''}"
+                    )
+                    self.load_failed(
+                        placeholder, context.representation_entity
+                    )
+                    failed = True
+                elif isinstance(plugin, LegacyLoadPlugin):
+                    self.load_succeed(placeholder, item_result.legacy_result)
+                else:
+                    for container in item_result.containers:
+                        self.load_succeed(placeholder, container)
 
         # Run post placeholder process after load of all representations
         self.post_placeholder_process(placeholder, failed)
@@ -2265,6 +2308,14 @@ class PlaceholderLoadMixin(object):
             placeholder.load_failed(representation)
 
     def load_succeed(self, placeholder, container):
+        """Called for each container loaded for the placeholder.
+
+        Args:
+            placeholder (PlaceholderItem): Placeholder that was populated.
+            container (Any): Return value of a legacy 'LoaderPlugin.load',
+                or 'ContainerItem' created by a 'LoadPlugin'.
+
+        """
         if hasattr(placeholder, "load_succeed"):
             placeholder.load_succeed(container)
 
