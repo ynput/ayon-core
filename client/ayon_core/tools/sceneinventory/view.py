@@ -991,7 +991,7 @@ class SceneInventoryView(AYTableView):
             row = _row_data(index)
             if not row.get("_is_container"):
                 continue
-            name = row.get("_object_name")
+            name = row.get("sceneIdentifier")
             if name in object_names:
                 self.scrollTo(index)  # Ensure item is visible
                 flags = select_mode | QtCore.QItemSelectionModel.Rows

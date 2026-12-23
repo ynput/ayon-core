@@ -140,7 +140,9 @@ def container_rows():
 
 def test_container_rows(container_rows):
     outdated = container_rows["hero_01"]
-    assert outdated["label"] == "hero_01"
+    assert outdated["label"] == outdated["label__tooltip"] == "hero_01"
+    assert outdated["sceneIdentifier"] == "hero_01_CON"
+    assert "hero_01_con" in outdated["text"]
     assert outdated["productName"] == "modelMain"
     assert outdated["folderPath"] == "/assets/hero"
     assert outdated["version"] == "v001"

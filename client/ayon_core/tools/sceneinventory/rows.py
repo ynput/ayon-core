@@ -234,11 +234,12 @@ def _create_container_row(
     row: dict[str, Any] = {
         "id": container_item.item_id,
         "label": label,
+        "label__tooltip": label,
+        "sceneIdentifier": container_item.object_name,
         "loader": container_item.loader_name,
         "project_name": container_item.project_name,
         "_is_container": True,
         "_item_id": container_item.item_id,
-        "_object_name": container_item.object_name,
         "_representation_id": container_item.representation_id,
         "_version_locked": container_item.version_locked,
         "_is_valid": repre_info.is_valid,
@@ -253,7 +254,9 @@ def _create_container_row(
             "_is_valid": False,
         })
         row["text"] = " ".join(
-            str(row[key]) for key in ("label", "loader") if row[key]
+            str(row[key])
+            for key in ("label", "sceneIdentifier", "loader")
+            if row[key]
         ).lower()
         return row
 
@@ -335,6 +338,7 @@ def _create_container_row(
         str(row[key])
         for key in (
             "label",
+            "sceneIdentifier",
             "representation",
             "productName",
             "productType",

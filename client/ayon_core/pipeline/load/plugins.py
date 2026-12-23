@@ -858,7 +858,9 @@ class HostRecordLoadPlugin(LoadPlugin):
         """Container of a 'host.get_containers()' record.
 
         The record is kept as 'host_record' for legacy loaders and tools
-            that work with records, e.g. inventory actions.
+            that work with records, e.g. inventory actions. Hosts set the
+            optional 'label' of a record when its 'objectName' is not what
+            users know, e.g. the name of a hidden node.
         """
         object_name = record.get("objectName")
         if not object_name:
@@ -875,7 +877,11 @@ class HostRecordLoadPlugin(LoadPlugin):
                 or self.load_context.get_project_name()
             ),
             representation_id=record.get("representation"),
-            label=record.get("name"),
+            label=(
+                record.get("label")
+                or record.get("objectName")
+                or record.get("name")
+            ),
             namespace=record.get("namespace"),
             version_locked=bool(record.get("version_locked")),
             transient_data={"host_record": record},

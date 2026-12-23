@@ -864,6 +864,24 @@ def test_records_without_valid_ids(
     assert result.items[1].success, result.errors
 
 
+def test_record_label_is_the_name_in_the_scene(load_context_factory):
+    # Both records have the same product name
+    node = make_record("LegacyAbcLoader", "/obj/hero_01")
+    hidden_node = make_record("LegacyAbcLoader", "hero_02__modelMain_CON")
+    hidden_node["label"] = "hero_02_"
+    load_context = load_context_factory(
+        [], [LegacyAbcLoader], host=FakeHost([node, hidden_node])
+    )
+
+    assert {
+        container.id: container.label
+        for container in load_context.get_containers().values()
+    } == {
+        "/obj/hero_01": "/obj/hero_01",
+        "hero_02__modelMain_CON": "hero_02_",
+    }
+
+
 class NodeLoadPlugin(HostRecordLoadPlugin):
     """Host plugin that keeps the scene node of its records."""
 

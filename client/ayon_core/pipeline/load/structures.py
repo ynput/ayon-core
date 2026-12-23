@@ -83,11 +83,14 @@ class ContainerItem:
     Attributes:
         load_plugin_identifier (str): Identifier of the plugin that manages
             the container.
-        scene_identifier (str): Unique container id.
+        scene_identifier (str): Unique container id. May be technical, e.g.
+            the name of a hidden node.
         project_name (str): Project name.
         representation_id (str): Representation id. 'LoadContext' sets it
             after the plugin updated the container.
-        label (str): Label of container for UI purposes.
+        label (str): How the user finds the container in the scene, e.g. a
+            node path, namespace or clip name. Not the product name, which
+            is the same for each load of a product.
         namespace (str): Group label of container for UI purposes.
         version_locked (bool): Version is locked to ignore
             the last version checks.

@@ -763,6 +763,10 @@ class SceneInventoryWindow(AYContainer):
                 icon="workspaces",
             ),
             TableColumn(
+                "sceneIdentifier", "Scene Identifier", width=200,
+                icon="fingerprint",
+            ),
+            TableColumn(
                 "comment", "Version Comment", width=180, icon="comment"
             ),
         ]
