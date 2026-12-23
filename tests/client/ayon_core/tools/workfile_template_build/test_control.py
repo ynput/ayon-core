@@ -11,6 +11,7 @@ from ayon_core.pipeline.workfile.workfile_template_builder import (
     AbstractTemplateBuilder,
     PlaceholderItem,
     PlaceholderPlugin,
+    PlaceholderPreset,
     PlaceholderPreview,
     TemplatePreset,
 )
@@ -22,6 +23,7 @@ from ayon_core.tools.workfile_template_build.abstract import (
     PLACEHOLDER_UPDATED_TOPIC,
     PlaceholderCompletionsError,
     PlaceholderOptionsError,
+    PlaceholderPresetItem,
 )
 from ayon_core.tools.workfile_template_build.control import (
     WorkfileTemplateBuilderController,
@@ -362,6 +364,7 @@ class TestTemplateFile:
 
     @staticmethod
     def _set_preset(controller, monkeypatch, preset):
+        controller._template_preset_cache_set = False
         monkeypatch.setattr(
             controller._builder, "get_template_preset", lambda: preset
         )
@@ -374,6 +377,7 @@ class TestTemplateFile:
         def fail():
             raise RuntimeError("settings boom")
 
+        controller._template_preset_cache_set = False
         monkeypatch.setattr(controller._builder, "get_template_preset", fail)
         err = controller.open_template()
         assert not err.success and "settings boom" in err.error_detail
@@ -583,3 +587,182 @@ class TestHostEvents:
         closed_before = controller._builder.refresh_count
         emit_event("taskChanged", {})
         assert controller._builder.refresh_count == closed_before
+
+
+class TestPlaceholderPresets:
+    def test_returns_sorted_preset_items(self, controller, monkeypatch):
+        monkeypatch.setattr(
+            controller._get_plugin("fake"),
+            "get_placeholder_presets",
+            lambda: [
+                PlaceholderPreset(
+                    label="rig (ma)",
+                    data={"product_base_type": "rig"},
+                    description="MaLoader",
+                ),
+                PlaceholderPreset(
+                    label="model (abc)",
+                    data={"product_base_type": "model"},
+                    description="AbcLoader",
+                ),
+            ],
+        )
+
+        items = controller.get_placeholder_preset_items()
+        assert items == [
+            PlaceholderPresetItem(
+                plugin_identifier="fake",
+                plugin_label="Fake",
+                label="model (abc)",
+                data={"product_base_type": "model"},
+                description="AbcLoader",
+                icon=_Plugin.icon,
+            ),
+            PlaceholderPresetItem(
+                plugin_identifier="fake",
+                plugin_label="Fake",
+                label="rig (ma)",
+                data={"product_base_type": "rig"},
+                description="MaLoader",
+                icon=_Plugin.icon,
+            ),
+        ]
+
+    def test_handles_preset_plugin_errors(self, controller, monkeypatch):
+        def boom():
+            raise RuntimeError("presets boom")
+
+        monkeypatch.setattr(
+            controller._get_plugin("fake"), "get_placeholder_presets", boom
+        )
+        assert controller.get_placeholder_preset_items() == []
+
+    def test_caches_presets_and_invalidates_on_context_or_reset(
+        self, controller, monkeypatch
+    ):
+        calls = []
+
+        def fake_presets(self):
+            calls.append(1)
+            return [PlaceholderPreset(label="model (abc)")]
+
+        monkeypatch.setattr(_Plugin, "get_placeholder_presets", fake_presets)
+        monkeypatch.setattr(
+            _ReadOnlyPlugin, "get_placeholder_presets", lambda self: []
+        )
+
+        assert len(controller.get_placeholder_preset_items()) == 1
+        assert len(controller.get_placeholder_preset_items()) == 1
+        assert len(calls) == 1
+
+        controller.set_build_context("/shots/sh010", "animation")
+        controller.get_placeholder_preset_items()
+        assert len(calls) == 2
+
+        controller.reset()
+        controller.get_placeholder_preset_items()
+        assert len(calls) == 3
+
+
+class TestCreateFromPresetAndRemoveAssets:
+    def test_create_placeholder_from_preset_merges_defaults(
+        self, controller, monkeypatch
+    ):
+        monkeypatch.setattr(
+            _Plugin,
+            "get_placeholder_options",
+            lambda self, options=None: [
+                attribute_definitions.TextDef(
+                    "name",
+                    default=(options or {}).get("name") or "default_name",
+                ),
+                attribute_definitions.TextDef(
+                    "optional", default="fallback"
+                ),
+            ],
+        )
+        preset = PlaceholderPresetItem(
+            plugin_identifier="fake",
+            plugin_label="Fake",
+            label="model (abc)",
+            data={"product_base_type": "model", "optional": None},
+        )
+        result = controller.create_placeholder_from_preset(preset)
+        assert result.success
+        created = controller.get_placeholder_items()[0]
+        assert created.data["name"] == "default_name"
+        assert created.data["product_base_type"] == "model"
+        assert created.data["optional"] == "fallback"
+
+    def test_get_build_context_includes_folder_and_task_types(
+        self, monkeypatch
+    ):
+        builder = _Builder(None)
+        monkeypatch.setattr(
+            type(builder),
+            "current_folder_entity",
+            property(lambda self: {"id": "f1", "folderType": "Asset"}),
+        )
+        monkeypatch.setattr(
+            type(builder),
+            "current_task_type",
+            property(lambda self: "Modeling"),
+        )
+        ctrl = WorkfileTemplateBuilderController(builder)
+        try:
+            ctx = ctrl.get_build_context()
+            assert ctx.folder_type == "Asset"
+            assert ctx.task_type == "Modeling"
+        finally:
+            ctrl.close()
+
+    def test_remove_loaded_assets_and_error_handling(self, monkeypatch):
+        from ayon_core.pipeline import load as load_mod
+
+        containers = [{"objectName": "c1"}, {"objectName": "c2"}]
+        removed = []
+
+        class _Host:
+            def get_containers(self):
+                return list(containers)
+
+        ctrl = WorkfileTemplateBuilderController(_Builder(_Host()))
+        try:
+            assert ctrl.supports_remove_loaded_assets()
+            assert ctrl.get_loaded_containers_count() == 2
+
+            monkeypatch.setattr(
+                load_mod,
+                "remove_container",
+                lambda c: (
+                    removed.append(c["objectName"]),
+                    containers.remove(c),
+                ),
+            )
+            res = ctrl.remove_loaded_assets()
+            assert res.success
+            assert removed == ["c1", "c2"]
+            assert ctrl.get_loaded_containers_count() == 0
+
+            # Partial removal failure reports failed assets.
+            containers.extend([{"objectName": "bad"}, {"objectName": "ok"}])
+
+            def flaky_remove(c):
+                if c["objectName"] == "bad":
+                    raise RuntimeError("boom")
+                containers.remove(c)
+
+            monkeypatch.setattr(load_mod, "remove_container", flaky_remove)
+            err = ctrl.remove_loaded_assets()
+            assert not err.success
+            assert "1 loaded asset" in err.error_title
+            assert len(containers) == 1
+        finally:
+            ctrl.close()
+
+        no_host_ctrl = WorkfileTemplateBuilderController(_Builder(object()))
+        try:
+            assert not no_host_ctrl.supports_remove_loaded_assets()
+            assert not no_host_ctrl.remove_loaded_assets().success
+        finally:
+            no_host_ctrl.close()

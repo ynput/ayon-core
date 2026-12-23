@@ -135,6 +135,45 @@ def create_preview_worker(
     )
 
 
+class PresetWorkerSignals(QtCore.QObject):
+    """Signals emitted from the preset worker thread."""
+
+    finished = QtCore.Signal(int, object)
+
+
+class PresetWorker(QtCore.QRunnable):
+    """Collect current-folder presets without blocking the GUI thread."""
+
+    def __init__(
+        self,
+        controller: WorkfileTemplateBuilderController,
+        generation: int,
+    ):
+        super().__init__()
+        self.signals = PresetWorkerSignals()
+        self._controller = controller
+        self._generation = generation
+        self.setAutoDelete(True)
+
+    def run(self) -> None:
+        try:
+            presets = self._controller.get_placeholder_preset_items()
+        except Exception:
+            presets = []
+        try:
+            self.signals.finished.emit(self._generation, presets)
+        except RuntimeError:
+            pass
+
+
+def create_preset_worker(
+    controller: WorkfileTemplateBuilderController,
+    generation: int,
+) -> PresetWorker:
+    """Create a preset discovery worker."""
+    return PresetWorker(controller, generation)
+
+
 class PlaceholderEditorWidget(AYContainer):
     """Editor of placeholder options.
 
@@ -341,31 +380,42 @@ class PlaceholderEditorWidget(AYContainer):
         self._preview_thread_pool = QtCore.QThreadPool.globalInstance()
 
     # --- Public API ---------------------------------------------------
-    def set_create_mode(self, plugin_item: PlaceholderPluginItem) -> None:
+    def set_create_mode(
+        self,
+        plugin_item: PlaceholderPluginItem,
+        initial_data: Optional[dict[str, Any]] = None,
+        preset_label: Optional[str] = None,
+    ) -> None:
         """Show options of a placeholder that is not created yet.
 
         Args:
             plugin_item (PlaceholderPluginItem): Plugin used to create the
                 placeholder.
+            initial_data (Optional[dict[str, Any]]): Pre-filled option values
+                when starting from a preset.
+            preset_label (Optional[str]): Label of the selected preset.
 
         """
         self._mode = CREATE_MODE
         self._scene_identifier = None
 
-        self._set_header(
-            plugin_item.icon,
-            "New placeholder",
-            "{} - fill in the options and save it in the scene".format(
-                plugin_item.label
-            ),
-        )
+        if preset_label:
+            subtitle = "{} ({}) - review options and save it in the scene"
+            subtitle = subtitle.format(plugin_item.label, preset_label)
+        else:
+            subtitle = "{} - fill in the options and save it in the scene"
+            subtitle = subtitle.format(plugin_item.label)
+        self._set_header(plugin_item.icon, "New placeholder", subtitle)
         self._header_widget.set_actions_visible(False)
         self._confirm_btn.setText("Save changes")
         self._confirm_btn.set_icon("save")
         self._cancel_btn.setText("Cancel")
         self._cancel_btn.set_icon("close")
 
-        self._set_plugin(plugin_item.identifier, None)
+        self._set_plugin(
+            plugin_item.identifier,
+            copy.deepcopy(initial_data) if initial_data else None,
+        )
 
     def set_edit_mode(
         self,
@@ -417,6 +467,14 @@ class PlaceholderEditorWidget(AYContainer):
         """Stop pending and in-flight preview/completions calculations."""
         self._dynamic_timer.stop()
         self._invalidate_dynamic_request()
+        if self._preview_worker is not None:
+            try:
+                self._preview_worker.signals.finished.disconnect(
+                    self._on_dynamic_data
+                )
+            except (RuntimeError, TypeError):
+                pass
+            self._preview_worker = None
 
     def is_create_mode(self) -> bool:
         """The editor shows a placeholder that is not created yet."""

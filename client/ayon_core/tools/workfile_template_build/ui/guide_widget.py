@@ -6,7 +6,7 @@ from typing import Optional
 
 from qtpy import QtCore, QtGui, QtWidgets
 
-from ayon_core.ui.components import AYContainer, AYLabel
+from ayon_core.ui.components import AYButton, AYContainer, AYLabel
 
 from .utils import (
     HIGHEST_SURFACE_COLOR,
@@ -222,7 +222,13 @@ class _StepsWidget(QtWidgets.QWidget):
 class PlaceholderGuideWidget(AYContainer):
     """Guide through building a template, shown when nothing is edited."""
 
-    def __init__(self, parent: Optional[QtWidgets.QWidget] = None):
+    go_to_create_requested = QtCore.Signal()
+
+    def __init__(
+        self,
+        parent: Optional[QtWidgets.QWidget] = None,
+        show_add_pointer: bool = True,
+    ):
         super().__init__(
             parent,
             layout=AYContainer.Layout.VBox,
@@ -281,7 +287,18 @@ class PlaceholderGuideWidget(AYContainer):
 
         steps_widget = _StepsWidget(GUIDE_STEPS, content_widget)
 
+        go_to_create_btn = AYButton(
+            "Go to Create",
+            parent=content_widget,
+            variant=AYButton.Variants.Filled,
+            icon="add",
+            tooltip="Open the Create page to add placeholders.",
+        )
+        go_to_create_btn.setVisible(False)
+        go_to_create_btn.clicked.connect(self.go_to_create_requested)
+
         content_widget.add_widget(header_widget)
+        content_widget.add_widget(go_to_create_btn)
         content_widget.add_widget(steps_widget)
 
         self.add_widget(pointer_widget)
@@ -289,8 +306,10 @@ class PlaceholderGuideWidget(AYContainer):
         self.add_widget(content_widget)
         self.addStretch(1)
 
+        self._show_add_pointer = show_add_pointer
         self._pointer_widget = pointer_widget
         self._arrow_widget = arrow_widget
+        self._go_to_create_btn = go_to_create_btn
         self._title_label = title_label
         self._message_label = message_label
         self._steps_widget = steps_widget
@@ -321,7 +340,12 @@ class PlaceholderGuideWidget(AYContainer):
         self._title_label.setText(title)
         self._message_label.setText(message)
         self._steps_widget.set_states(states)
-        self._pointer_widget.setVisible(not has_placeholders)
+        self._pointer_widget.setVisible(
+            self._show_add_pointer and not has_placeholders
+        )
+        self._go_to_create_btn.setVisible(
+            not self._show_add_pointer and not has_placeholders
+        )
         self._steps_widget.setVisible(True)
 
     def set_unavailable(self, title: str, message: str) -> None:
@@ -335,4 +359,5 @@ class PlaceholderGuideWidget(AYContainer):
         self._title_label.setText(title)
         self._message_label.setText(message)
         self._pointer_widget.setVisible(False)
+        self._go_to_create_btn.setVisible(False)
         self._steps_widget.setVisible(False)

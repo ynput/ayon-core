@@ -6,9 +6,9 @@ from typing import Optional
 
 from qtpy import QtCore, QtWidgets
 
-from ..abstract import ActionResult
+from ..abstract import ActionResult, PlaceholderPresetItem
 from .build_report import BuildReportDialog, STATUS_LABELS
-from .constants import EDITOR_PAGE
+from .constants import EDITOR_PAGE, SETTINGS_VIEW_PAGE
 
 
 class WindowActionsMixin:
@@ -175,6 +175,7 @@ class WindowActionsMixin:
         steps = self._controller.get_build_steps()
         if not steps:
             self._build_status_btn.setVisible(False)
+            self._update_status_bar_visibility()
             return
 
         failed = [step for step in steps if step.status == "failed"]
@@ -212,6 +213,7 @@ class WindowActionsMixin:
         self._build_status_btn.set_icon(icon)
         self._build_status_btn.setToolTip("\n".join(details))
         self._build_status_btn.setVisible(True)
+        self._update_status_bar_visibility()
 
     def _on_context_change_request(self):
         context = self._ask_for_build_context()
@@ -307,8 +309,38 @@ class WindowActionsMixin:
         if not self._confirm_discard_changes():
             return
 
+        self.set_current_page(SETTINGS_VIEW_PAGE)
         self._select_silently(None)
         self._show_create_page(plugin_item)
+
+    def _on_create_preset_immediate(
+        self, preset_item: PlaceholderPresetItem
+    ):
+        """Create a placeholder immediately from a preset on Create page."""
+        if not self._controller.is_builder_available():
+            return
+        result = self._controller.create_placeholder_from_preset(preset_item)
+        if self._show_action_error(result):
+            return
+        self._update_placeholders()
+        self._set_status_text(f"Created '{preset_item.label}'")
+
+    def _on_preset_create_request(self, preset_item: PlaceholderPresetItem):
+        if not self._controller.is_builder_available():
+            return
+        plugin_item = self._get_plugin_item(preset_item.plugin_identifier)
+        if plugin_item is None:
+            return
+        if not self._confirm_discard_changes():
+            return
+
+        self.set_current_page(SETTINGS_VIEW_PAGE)
+        self._select_silently(None)
+        self._show_create_page(
+            plugin_item,
+            initial_data=preset_item.data,
+            preset_label=preset_item.label,
+        )
 
     def _on_create_cancelled(self):
         if not self._confirm_discard_changes():
@@ -437,3 +469,52 @@ class WindowActionsMixin:
             return
         result = self._controller.select_placeholder(scene_identifier)
         self._show_action_error(result)
+
+    def _on_remove_loaded_assets_request(self):
+        """Remove all loaded containers after user confirmation."""
+        if self._busy:
+            return
+        if not self._controller.supports_remove_loaded_assets():
+            return
+
+        count = self._controller.get_loaded_containers_count()
+        if count == 0:
+            QtWidgets.QMessageBox.information(
+                self,
+                "No loaded assets",
+                "There are no loaded assets in the current scene.",
+            )
+            self._update_loaded_assets_state()
+            return
+
+        count_text = (
+            f"all {count} loaded asset(s)"
+            if count is not None
+            else "all loaded assets"
+        )
+        answer = QtWidgets.QMessageBox.question(
+            self,
+            "Remove all loaded assets?",
+            (
+                f"Remove {count_text} from the current scene?\n\n"
+                "Loaded containers will be removed and cannot be undone"
+                " automatically."
+            ),
+            QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+            QtWidgets.QMessageBox.No,
+        )
+        if answer != QtWidgets.QMessageBox.Yes:
+            return
+
+        self._set_busy(True, "Removing loaded assets...")
+        try:
+            result = self._controller.remove_loaded_assets()
+        except Exception:
+            result = None
+            self._show_unexpected_error("Failed to remove loaded assets")
+        finally:
+            self._set_busy(False)
+
+        self._update_placeholders()
+        if result is not None and not self._show_action_error(result):
+            self._set_status_text("Loaded assets removed")
