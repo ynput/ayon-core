@@ -94,8 +94,11 @@ class ContainerItem:
         namespace (str): Group label of container for UI purposes.
         version_locked (bool): Version is locked to ignore
             the last version checks.
-        parent_scene_identifier (str | None): Parent container id. For visual
-            purposes.
+        parent_scene_identifier (str | None): Parent container id, e.g. the
+            media pool item of a timeline clip. The scene inventory lists
+            the container under its parent. Updating or removing a parent
+            does not pass its children to their plugins, the scene is
+            listed again to show what happened to them.
         transient_data (dict[str, Any]): Data for the load plugin, e.g. the
             live scene node. Never copied or stored. Tools that still work
             with 'host.get_containers()' records, e.g. inventory actions,

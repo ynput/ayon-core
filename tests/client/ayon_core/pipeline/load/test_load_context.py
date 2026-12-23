@@ -1014,3 +1014,310 @@ def test_remove_and_load_action_keeps_what_it_cannot_load(
         )
 
     assert host.records == [record]
+
+
+class MediaPoolPlugin(LoadPlugin):
+    """Shaped like Resolve: a container per media pool item."""
+    product_base_types = {"plate"}
+    representations = {"exr"}
+    extensions = {"exr"}
+
+    def initialize(self):
+        self.media = {}
+        self.clips = {}
+        self.calls = []
+
+    def collect_containers(self):
+        return [self._container(media_id) for media_id in self.media]
+
+    def _load_representation(self, item):
+        media_id = f"media_{len(self.media)}"
+        self.media[media_id] = item.context.representation_id
+        return [self._container(media_id)]
+
+    def _update_container(self, container, context):
+        self.calls.append(("update", container.id))
+        self.media[container.id] = context.representation_id
+
+    def _remove_container(self, container):
+        self.calls.append(("remove", container.id))
+        del self.media[container.id]
+        self.clips = {
+            clip_id: media_id
+            for clip_id, media_id in self.clips.items()
+            if media_id != container.id
+        }
+
+    def _container(self, media_id):
+        return ContainerItem(
+            load_plugin_identifier=self.identifier,
+            scene_identifier=media_id,
+            project_name=PROJECT_NAME,
+            representation_id=self.media[media_id],
+            label=media_id,
+            namespace=media_id,
+        )
+
+
+class TimelineClipPlugin(LoadPlugin):
+    """The timeline clips that use a media pool item are its children."""
+    enabled = False
+
+    @property
+    def media_plugin(self):
+        return self.load_context.get_plugin("MediaPoolPlugin")
+
+    def is_representation_compatible(self, representation_context):
+        return self.media_plugin.is_representation_compatible(
+            representation_context
+        )
+
+    def collect_containers(self):
+        return [
+            ContainerItem(
+                load_plugin_identifier=self.identifier,
+                scene_identifier=clip_id,
+                project_name=PROJECT_NAME,
+                representation_id=self.media_plugin.media[media_id],
+                label=clip_id,
+                namespace=media_id,
+                parent_scene_identifier=media_id,
+            )
+            for clip_id, media_id in self.media_plugin.clips.items()
+        ]
+
+    def update(self, items):
+        plugin = self.media_plugin
+        results = []
+        for container, context in items:
+            media_ids = {
+                repre_id: media_id
+                for media_id, repre_id in plugin.media.items()
+            }
+            repre_id = context.representation_id
+            if repre_id not in media_ids:
+                media_ids[repre_id] = self.load_context.load_representations(
+                    plugin.identifier, [context]
+                ).containers[0].id
+            plugin.calls.append(("update", container.id))
+            plugin.clips[container.id] = media_ids[repre_id]
+            results.append(LoadItemResult((container, context)))
+        return results
+
+    def _remove_container(self, container):
+        self.media_plugin.calls.append(("remove", container.id))
+        del self.media_plugin.clips[container.id]
+
+
+def make_plate_context():
+    return make_context("plate", "exr", "exr", "plateMain")
+
+
+@pytest.fixture
+def media_context(load_context_factory):
+    """Load context with a media pool item used by three clips."""
+    # The child plugin comes first, the order of plugins must not matter
+    load_context = load_context_factory([TimelineClipPlugin, MediaPoolPlugin])
+    plugin = load_context.get_plugin("MediaPoolPlugin")
+    media = load_context.load_representations(
+        "MediaPoolPlugin", [make_plate_context()]
+    ).containers[0]
+    plugin.clips = {name: media.id for name in ("sh010", "sh020", "sh030")}
+    load_context.reset_containers()
+    return load_context
+
+
+def _clips_by_media(load_context):
+    output = {}
+    for container in load_context.get_containers().values():
+        parent_id = container.parent_scene_identifier
+        if parent_id is None:
+            output.setdefault(container.id, set())
+        else:
+            output.setdefault(parent_id, set()).add(container.id)
+    return output
+
+
+def test_update_parent_lists_children_again(media_context):
+    media = media_context.get_container_by_id("media_0")
+    context = make_plate_context()
+
+    result = media_context.change_representations([(media, context)])
+
+    assert result.success, result.errors
+    containers = media_context.get_containers()
+    assert {c.representation_id for c in containers.values()} == {
+        context.representation_id
+    }
+    assert _clips_by_media(media_context) == {
+        "media_0": {"sh010", "sh020", "sh030"}
+    }
+
+
+def test_update_children_moves_them_to_one_new_parent(media_context):
+    containers = media_context.get_containers()
+    old_repre_id = containers["media_0"].representation_id
+    context = make_plate_context()
+
+    result = media_context.change_representations([
+        (containers["sh010"], context), (containers["sh030"], context)
+    ])
+
+    assert result.success, result.errors
+    assert _clips_by_media(media_context) == {
+        "media_0": {"sh020"}, "media_1": {"sh010", "sh030"}
+    }
+    containers = media_context.get_containers()
+    assert containers["sh010"].representation_id == context.representation_id
+    assert containers["sh020"].representation_id == old_repre_id
+
+
+def test_children_follow_their_parent_in_the_same_update(media_context):
+    containers = media_context.get_containers()
+    plugin = media_context.get_plugin("MediaPoolPlugin")
+    context = make_plate_context()
+
+    result = media_context.change_representations([
+        (container, context) for container in containers.values()
+    ])
+
+    assert result.success, result.errors
+    assert [item.item[0].id for item in result.items] == list(containers)
+    assert plugin.calls == [("update", "media_0")]
+    assert _clips_by_media(media_context) == {
+        "media_0": {"sh010", "sh020", "sh030"}
+    }
+
+
+def test_update_containers_that_are_parents_of_each_other(
+    load_context_factory
+):
+    load_context = load_context_factory([MediaPoolPlugin])
+    plugin = load_context.get_plugin("MediaPoolPlugin")
+    first, second = load_context.load_representations(
+        "MediaPoolPlugin", [make_plate_context()] * 2
+    ).containers
+    first.parent_scene_identifier = second.id
+    second.parent_scene_identifier = first.id
+    context = make_plate_context()
+
+    result = load_context.change_representations(
+        [(first, context), (second, context)]
+    )
+
+    assert result.success, result.errors
+    assert len(plugin.calls) == 1
+
+
+def test_children_fail_with_the_parent_they_follow(media_context, monkeypatch):
+    containers = media_context.get_containers()
+    plugin = media_context.get_plugin("MediaPoolPlugin")
+    context = make_plate_context()
+
+    def fail(container, context):
+        raise RuntimeError("media is offline")
+
+    monkeypatch.setattr(plugin, "_update_container", fail)
+    result = media_context.change_representations([
+        (containers["sh010"], context), (containers["media_0"], context)
+    ])
+
+    assert [item.success for item in result.items] == [False, False]
+    assert "media is offline" in result.items[0].error
+
+
+def test_parents_update_before_their_children(media_context):
+    containers = media_context.get_containers()
+    plugin = media_context.get_plugin("MediaPoolPlugin")
+    clip_context = make_plate_context()
+
+    result = media_context.change_representations([
+        (containers["sh010"], clip_context),
+        (containers["media_0"], make_plate_context()),
+    ])
+
+    assert result.success, result.errors
+    assert plugin.calls == [("update", "media_0"), ("update", "sh010")]
+    assert _clips_by_media(media_context) == {
+        "media_0": {"sh020", "sh030"}, "media_1": {"sh010"}
+    }
+
+
+def test_children_are_removed_before_their_parents(media_context):
+    containers = media_context.get_containers()
+    plugin = media_context.get_plugin("MediaPoolPlugin")
+
+    result = media_context.remove_containers(
+        [containers["media_0"], containers["sh010"]]
+    )
+
+    assert result.success, result.errors
+    assert [item.item.id for item in result.items] == ["media_0", "sh010"]
+    assert plugin.calls == [("remove", "sh010"), ("remove", "media_0")]
+    # The other clips were removed with their media pool item
+    assert media_context.get_containers() == {}
+
+
+def test_remove_child_keeps_parent(media_context):
+    containers = media_context.get_containers()
+
+    result = media_context.remove_containers([containers["sh020"]])
+
+    assert result.success, result.errors
+    assert _clips_by_media(media_context) == {"media_0": {"sh010", "sh030"}}
+
+
+def test_remove_last_child_with_its_parent(media_context, monkeypatch):
+    plugin = media_context.get_plugin("MediaPoolPlugin")
+    clip_plugin = media_context.get_plugin("TimelineClipPlugin")
+    plugin.clips = {"sh010": "media_0"}
+    media_context.reset_containers()
+
+    def remove_with_media(container):
+        del plugin.clips[container.id]
+        del plugin.media[container.parent_scene_identifier]
+
+    monkeypatch.setattr(clip_plugin, "_remove_container", remove_with_media)
+    clip = media_context.get_container_by_id("sh010")
+    result = media_context.remove_containers([clip])
+
+    assert result.success, result.errors
+    assert media_context.get_containers() == {}
+
+
+def test_load_can_return_an_existing_container(
+    media_context, monkeypatch, caplog
+):
+    plugin = media_context.get_plugin("MediaPoolPlugin")
+    monkeypatch.setattr(
+        plugin, "_load_representation",
+        lambda item: [plugin._container("media_0")],
+    )
+    media_context.get_containers()
+
+    with caplog.at_level("WARNING"):
+        result = media_context.load_representations(
+            "MediaPoolPlugin", [make_plate_context()]
+        )
+
+        assert result.success, result.errors
+        assert _clips_by_media(media_context) == {
+            "media_0": {"sh010", "sh020", "sh030"}
+        }
+    assert "already collected" not in caplog.text
+
+
+class OtherMediaPlugin(MediaPoolPlugin):
+    """Names its containers like 'MediaPoolPlugin'."""
+
+
+def test_load_keeps_the_owner_of_an_id(load_context_factory):
+    load_context = load_context_factory([MediaPoolPlugin, OtherMediaPlugin])
+    load_context.get_containers()
+
+    for plugin_id in ("MediaPoolPlugin", "OtherMediaPlugin"):
+        load_context.load_representations(plugin_id, [make_plate_context()])
+
+    # Same as in a new listing of the scene
+    container = load_context.get_container_by_id("media_0")
+    assert container.load_plugin_identifier == "MediaPoolPlugin"

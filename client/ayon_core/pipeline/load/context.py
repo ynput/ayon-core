@@ -173,6 +173,15 @@ class LoadContext:
         return self.get_containers().get(scene_identifier)
 
     def get_containers(self) -> dict[str, ContainerItem]:
+        """Containers in the scene by id.
+
+        Includes child containers, e.g. each timeline clip that uses a media
+            pool item. Skip those with a 'parent_scene_identifier' to get
+            what was loaded.
+
+        Pass containers to update or remove in one call. The scene may be
+            listed again after a call, with other containers.
+        """
         if self._containers is None:
             self._collect_containers()
         return self._containers
@@ -363,7 +372,14 @@ class LoadContext:
 
         batch_results = self._call_batch(plugin, plugin.load, load_items)
         result = LoadResult(_fill_results(results, batch_results))
-        self._add_containers(result.containers)
+        if self._containers is not None and any(
+            self._containers.setdefault(container.id, container)
+            is not container
+            for container in result.containers
+        ):
+            # A plugin returned the existing parent of what it loaded, or
+            #   another container with the same id, list the scene again
+            self.reset_containers()
         return result
 
     @_operation("update")
@@ -373,8 +389,11 @@ class LoadContext:
     ) -> LoadResult:
         """Update containers to other representations.
 
-        Each container is updated by the plugin that loaded it. Items whose
-            representation the plugin can't load fail.
+        Each container is updated by the plugin that loaded it, parent
+            containers before their children. Children that show the same
+            representation as their parent, before and after the update,
+            follow the parent and are not passed to their plugin. Items
+            whose representation the plugin can't load fail.
 
         Args:
             items (Iterable[tuple[ContainerItem, RepresentationContext]]):
@@ -436,11 +455,63 @@ class LoadContext:
                     replaced = True
             return batch_results
 
-        result = self._run_per_plugin(items, lambda item: item[0], _update)
-        if replaced:
-            # Updates replaced containers, list the scene again
+        parent_indexes = self._get_followed_parents(items)
+        parent_results = iter(self._run_per_plugin(
+            [
+                item for index, item in enumerate(items)
+                if index not in parent_indexes
+            ],
+            lambda item: item[0],
+            _update,
+        ).items)
+        results = [
+            None if index in parent_indexes else next(parent_results)
+            for index in range(len(items))
+        ]
+        for index in parent_indexes:
+            parent_index = index
+            while parent_index in parent_indexes:
+                parent_index = parent_indexes[parent_index]
+            results[index] = LoadItemResult(
+                items[index], error=results[parent_index].error
+            )
+        if replaced or self._are_nested([item[0] for item in items]):
+            # Updates replaced containers, changed the children of a parent
+            #   or moved a child to another parent, list the scene again
             self.reset_containers()
-        return result.items
+        return results
+
+    @staticmethod
+    def _get_followed_parents(
+        items: list[tuple[ContainerItem, RepresentationContext]],
+    ) -> dict[int, int]:
+        """Children that change together with their parent.
+
+        Returns:
+            dict[int, int]: Index of the parent's item by the child's.
+
+        """
+        index_by_id = {
+            container.id: index
+            for index, (container, _) in enumerate(items)
+        }
+        output = {}
+        for index, (container, context) in enumerate(items):
+            parent_index = index_by_id.get(container.parent_scene_identifier)
+            if parent_index is None:
+                continue
+            parent, parent_context = items[parent_index]
+            while parent_index in output:
+                parent_index = output[parent_index]
+            if (
+                # A host may report containers as parents of each other
+                parent_index != index
+                and container.representation_id == parent.representation_id
+                and context.representation_id
+                == parent_context.representation_id
+            ):
+                output[index] = parent_index
+        return output
 
     @_operation("update")
     def update_containers(
@@ -702,7 +773,8 @@ class LoadContext:
     ) -> LoadResult:
         """Remove containers with their content from the scene.
 
-        Each container is removed by the plugin that loaded it.
+        Each container is removed by the plugin that loaded it, children
+            before their parent container.
 
         Args:
             containers (Iterable[ContainerItem]): Containers to remove.
@@ -711,31 +783,72 @@ class LoadContext:
             LoadResult: Result per container, in order of containers.
 
         """
+        containers = list(containers)
+
+        def _remove(plugin, plugin_items):
+            batch_results = plugin.remove(plugin_items)
+            if self._containers is not None:
+                for batch_result in batch_results:
+                    if batch_result.success:
+                        self._containers.pop(batch_result.item.id, None)
+            return batch_results
+
         result = self._run_per_plugin(
-            list(containers),
+            containers,
             lambda container: container,
-            lambda plugin, plugin_items: plugin.remove(plugin_items),
+            _remove,
+            children_first=True,
         )
-        if self._containers is not None:
-            for item_result in result.items:
-                if item_result.success:
-                    self._containers.pop(item_result.item.id, None)
+        if self._are_nested(containers):
+            # Children may be removed with their parent and a parent with
+            #   its last child, list the scene again
+            self.reset_containers()
         return result
+
+    def _are_nested(self, containers: list[ContainerItem]) -> bool:
+        """Whether any of the containers has a parent or children."""
+        container_ids = {container.id for container in containers}
+        return any(
+            container.parent_scene_identifier is not None
+            for container in containers
+        ) or any(
+            container.parent_scene_identifier in container_ids
+            for container in (self._containers or {}).values()
+        )
 
     def _run_per_plugin(
         self,
         items: list[Any],
         get_container: Callable[[Any], ContainerItem],
         run_batch: Callable[[LoadPlugin, list[Any]], list[LoadItemResult]],
+        children_first: bool = False,
     ) -> LoadResult:
-        """Call a batch method once per plugin that owns the containers."""
-        items_by_plugin_id = collections.defaultdict(list)
+        """Call a batch method once per plugin that owns the containers.
+
+        Children of other passed containers go in their own batch, after or
+            before the batches of their parents.
+        """
+        containers_by_id = {
+            container.id: container for container in map(get_container, items)
+        }
+        batches = collections.defaultdict(list)
         for index, item in enumerate(items):
-            plugin_id = get_container(item).load_plugin_identifier
-            items_by_plugin_id[plugin_id].append((index, item))
+            container = get_container(item)
+            depth = 0
+            parent = containers_by_id.get(container.parent_scene_identifier)
+            while parent is not None and depth < len(items):
+                depth += 1
+                parent = containers_by_id.get(parent.parent_scene_identifier)
+            batches[(depth, container.load_plugin_identifier)].append(
+                (index, item)
+            )
 
         results = [None] * len(items)
-        for plugin_id, indexed_items in items_by_plugin_id.items():
+        for (_, plugin_id), indexed_items in sorted(
+            batches.items(),
+            key=lambda batch: batch[0][0],
+            reverse=children_first,
+        ):
             plugin = self.get_plugin(plugin_id)
             if plugin is None:
                 for index, item in indexed_items:
