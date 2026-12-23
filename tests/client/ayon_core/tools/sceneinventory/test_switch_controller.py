@@ -7,6 +7,7 @@ needed.
 """
 from __future__ import annotations
 
+import dataclasses
 import uuid
 from types import SimpleNamespace
 
@@ -22,7 +23,10 @@ from ayon_core.pipeline.load.structures import (
     ContainerItem,
     RepresentationContext,
 )
-from ayon_core.tools.sceneinventory.control import SceneInventoryController
+from ayon_core.tools.sceneinventory.control import (
+    CONTAINER_CHANGED_ERROR,
+    SceneInventoryController,
+)
 
 PROJECT_NAME = "test_project"
 SCENE: dict[str, ContainerItem] = {}
@@ -168,9 +172,27 @@ def test_switch_updates_with_own_plugin(controller):
     )
 
     # No plugin lists the container of a missing plugin
-    assert errors == [(missing_id, "Invalid container or representation")]
+    assert errors == [(missing_id, CONTAINER_CHANGED_ERROR)]
     assert load_context.get_plugin("AbcPlugin").updated == [abc_id]
     assert load_context.get_plugin("UsdPlugin").updated == [usd_id]
+
+
+def test_containers_of_a_closed_scene_are_not_touched(controller):
+    kept_id = controller.add_container("AbcPlugin")
+    closed_id = controller.add_container("AbcPlugin")
+    controller.get_container_items()
+    # Another file with the same container
+    SCENE[kept_id] = dataclasses.replace(SCENE[kept_id])
+    del SCENE[closed_id]
+    plugin = controller.get_load_context().get_plugin("AbcPlugin")
+    removed = []
+    plugin._remove_container = removed.append
+
+    errors = controller.remove_containers([closed_id, kept_id])
+
+    assert errors == [(closed_id, CONTAINER_CHANGED_ERROR)]
+    assert len(removed) == 1
+    assert removed[0] is SCENE[kept_id]
 
 
 def test_switch_to_representation_own_plugin_cannot_load(controller):

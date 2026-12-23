@@ -18,6 +18,8 @@ from ayon_core.tools.common_models import (
 
 from .models import SiteSyncModel, ContainersModel
 
+CONTAINER_CHANGED_ERROR = "Changed in the scene since the last refresh"
+
 
 class SceneInventoryController:
     """This is a temporary controller for AYON.
@@ -180,7 +182,7 @@ class SceneInventoryController:
         for item_id, version in zip(item_ids, versions):
             container = containers_by_id[item_id]
             if container is None:
-                errors.append((item_id, version, "Container not found"))
+                errors.append((item_id, version, CONTAINER_CHANGED_ERROR))
                 continue
             if container.version_locked:
                 continue
@@ -216,7 +218,7 @@ class SceneInventoryController:
         for item_id in item_ids:
             container = containers_by_id[item_id]
             if container is None:
-                errors.append((item_id, "Container not found"))
+                errors.append((item_id, CONTAINER_CHANGED_ERROR))
                 continue
             remove_item_ids.append(item_id)
             containers.append(container)
@@ -257,9 +259,12 @@ class SceneInventoryController:
         for item_id, repre_id in zip(item_ids, representation_ids):
             container = containers_by_id[item_id]
             context = contexts.get(repre_id)
-            if container is None or context is None:
+            if container is None:
+                errors.append((item_id, CONTAINER_CHANGED_ERROR))
+                continue
+            if context is None:
                 errors.append((
-                    item_id, "Invalid container or representation"
+                    item_id, f"Representation '{repre_id}' not found"
                 ))
                 continue
             update_item_ids.append(item_id)
@@ -277,7 +282,7 @@ class SceneInventoryController:
         return self._load_context
 
     def _get_load_containers(self, item_ids):
-        """Load containers by item id, None when not found."""
+        """Load containers by item id, None when changed in the scene."""
         return self._containers_model.get_load_containers(item_ids)
 
     def get_representation_info_items(self, project_name, representation_ids):

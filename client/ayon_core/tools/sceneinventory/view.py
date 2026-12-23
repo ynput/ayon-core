@@ -948,6 +948,10 @@ class SceneInventoryView(AYTableView):
         containers_by_id = self._controller.get_containers_by_item_ids(
             item_ids
         )
+        if item_ids and not containers_by_id:
+            # Nothing of the selection is left in the scene
+            self.data_changed.emit()
+            return
         result = action.process(list(containers_by_id.values()))
         if result:
             self.data_changed.emit()

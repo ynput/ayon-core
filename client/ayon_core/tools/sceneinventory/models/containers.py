@@ -249,7 +249,6 @@ class ContainersModel:
     def __init__(self, controller):
         self._controller = controller
         self._items_cache = None
-        self._containers_by_id = {}
         self._containers_state = {}
         self._container_items_by_id = {}
         self._version_items_by_product_id = {}
@@ -259,7 +258,6 @@ class ContainersModel:
 
     def reset(self, force=False):
         self._items_cache = None
-        self._containers_by_id = {}
         self._container_items_by_id = {}
         self._version_items_by_product_id = {}
         self._repre_info_by_id = {}
@@ -273,14 +271,15 @@ class ContainersModel:
         """
         self._update_cache()
         return list(
-            self.get_containers_by_item_ids(self._containers_by_id).values()
+            self.get_containers_by_item_ids(
+                self._container_items_by_id
+            ).values()
         )
 
     def get_containers_by_item_ids(self, item_ids):
         """Host records by item id, items without a record are skipped."""
         output = {}
-        for item_id in item_ids:
-            container = self._containers_by_id.get(item_id)
+        for item_id, container in self.get_load_containers(item_ids).items():
             if container is None:
                 continue
             record = container.transient_data.get("host_record")
@@ -289,28 +288,42 @@ class ContainersModel:
         return output
 
     def get_load_containers(self, item_ids):
-        """Listed containers by item id, None when not found."""
+        """Containers to run an operation on, by item id.
+
+        The scene is listed again, its nodes may be gone or belong to
+            another scene since the inventory was refreshed. None for items
+            the scene doesn't have anymore as the inventory shows them.
+        """
         self._update_cache()
-        return {
-            item_id: self._containers_by_id.get(item_id)
-            for item_id in item_ids
-        }
+        containers = self._list_scene_containers()
+        state = self._get_containers_state(containers)
+        output = {}
+        for item_id in item_ids:
+            container = containers.get(item_id)
+            if (
+                container is None
+                or state[item_id] != self._containers_state.get(item_id)
+            ):
+                self._log.warning(
+                    f"Container '{item_id}' has changed in the scene since"
+                    " the inventory was refreshed."
+                )
+                container = None
+            output[item_id] = container
+        return output
 
     def have_containers_changed(self) -> bool:
         """Whether the scene has other containers than the listed ones.
 
-        Lists the scene, without server queries. The listed containers are
-            kept when the scene has others, so an action on a row still
-            applies to the container the row shows.
+        Lists the scene, without server queries.
         """
+        containers = self._list_scene_containers()
+        return self._get_containers_state(containers) != self._containers_state
+
+    def _list_scene_containers(self):
         load_context = self._controller.get_load_context()
         load_context.reset_containers()
-        containers = load_context.get_containers()
-        if self._get_containers_state(containers) != self._containers_state:
-            return True
-        # Same containers, but maybe other nodes: the scene was reopened
-        self._containers_by_id = dict(containers)
-        return False
+        return load_context.get_containers()
 
     @staticmethod
     def _get_containers_state(containers):
@@ -514,18 +527,17 @@ class ContainersModel:
         if self._items_cache is not None:
             return
 
-        containers = []
+        containers = {}
         try:
             load_context = self._controller.get_load_context()
-            containers = list(load_context.get_containers().values())
+            containers = load_context.get_containers()
         except Exception:
             self._log.error("Failed to get containers", exc_info=True)
 
         container_items = []
-        containers_by_id = {}
         container_items_by_id = {}
         invalid_ids_mapping = {}
-        for container in containers:
+        for container in containers.values():
             try:
                 item = ContainerItem.from_load_container(container)
                 repre_id = item.representation_id
@@ -549,11 +561,9 @@ class ContainersModel:
                 )
                 continue
 
-            containers_by_id[item.item_id] = container
             container_items_by_id[item.item_id] = item
             container_items.append(item)
 
-        self._containers_by_id = containers_by_id
-        self._containers_state = self._get_containers_state(containers_by_id)
+        self._containers_state = self._get_containers_state(containers)
         self._container_items_by_id = container_items_by_id
         self._items_cache = container_items

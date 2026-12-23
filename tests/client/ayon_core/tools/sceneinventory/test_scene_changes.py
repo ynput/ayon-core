@@ -41,7 +41,7 @@ class SceneLoadContext:
                     load_plugin_identifier="AbcLoader",
                     project_name="test_project",
                     namespace="",
-                    transient_data={"node": object()},
+                    transient_data={"node": object(), "host_record": record},
                     **record,
                 )
                 for record in self.scene
@@ -93,19 +93,33 @@ def test_switching_back_to_the_shown_comp_clears_the_change(scene, model):
     assert model.have_containers_changed() is False
 
 
-def test_rows_keep_their_containers_when_the_scene_changed(scene, model):
-    shown = model.get_load_containers(["Read1"])["Read1"]
-    # Another comp has a node with the same name
-    scene.scene = [_record("Read1")]
-    model.have_containers_changed()
-    assert model.get_load_containers(["Read1"])["Read1"] is shown
+def test_operations_skip_containers_that_changed(scene, model):
+    # Another comp has another node with the same name, and no Read2
+    scene.scene = [_record("Read1"), _record("Read3")]
+    assert model.get_load_containers(["Read1", "Read2", "Read3"]) == {
+        "Read1": None, "Read2": None, "Read3": None
+    }
 
 
-def test_reopened_scene_uses_its_new_nodes(scene, model):
+def test_operations_keep_working_when_other_containers_changed(scene, model):
+    scene.scene.pop()
+    containers = model.get_load_containers(["Read1", "Read2"])
+    assert containers["Read1"].id == "Read1"
+    assert containers["Read2"] is None
+
+
+def test_operations_use_the_current_nodes(scene, model):
+    # Reopening the scene creates new nodes
     old = model.get_load_containers(["Read1"])["Read1"]
-    model.have_containers_changed()
     new = model.get_load_containers(["Read1"])["Read1"]
     assert new.transient_data["node"] is not old.transient_data["node"]
+
+
+def test_inventory_actions_get_current_records_only(scene, model):
+    scene.scene.pop()
+    assert model.get_containers_by_item_ids(["Read1", "Read2"]) == {
+        "Read1": scene.scene[0]
+    }
 
 
 def test_load_context_tells_about_finished_operations():
