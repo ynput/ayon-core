@@ -8,6 +8,7 @@ class QPushButtonVariants(Enum):
     Surface = "surface"
     Filled = "filled"
     Nav = "nav"
+    Tab = "tab"
     Nav_Small = "nav-small"
     Nav_Small_Circle = "nav-small-circle"
     Header_Action = "header-action"
@@ -158,6 +159,11 @@ class AsyncTaskQueueMonitorVariants(Enum):
 class AYSliderVariants(Enum):
     Default = "default"
     Low = "low"
+
+
+class AYTabBarVariants(Enum):
+    Default = "default"
+    Underline = "underline"
 
 
 class AYPageButtonVariants(Enum):

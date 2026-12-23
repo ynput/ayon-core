@@ -25,6 +25,7 @@ from ayon_core.ui.components import (
     AYFrame,
     AYLineEdit,
     AYSpinBox,
+    AYTabBar,
 )
 from ayon_core.ui.style_types import get_ayon_style
 
@@ -985,7 +986,7 @@ class DetailsWidget(QtWidgets.QWidget):
 
         header_layout = QtWidgets.QHBoxLayout(header_widget)
         header_layout.setSpacing(6)
-        header_layout.setContentsMargins(5, 5, 5, 5)
+        header_layout.setContentsMargins(0, 0, 0, 0)
         search_layout = QtWidgets.QHBoxLayout()
         search_layout.setContentsMargins(0, 0, 0, 0)
         search_layout.setSpacing(2)
@@ -1028,7 +1029,7 @@ class DetailsWidget(QtWidgets.QWidget):
 
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
+        layout.setSpacing(6)
         layout.addWidget(header_widget, 0)
         layout.addWidget(matches_view, 0)
         layout.addWidget(output_frame, 1)
@@ -1979,7 +1980,13 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
         plugins_view.setItemDelegate(plugins_delegate)
 
         details_widget = QtWidgets.QWidget(self)
-        details_tab_widget = QtWidgets.QTabWidget(details_widget)
+        # Tabs and their content, moved to the popup and back
+        details_tab_widget = QtWidgets.QWidget(details_widget)
+
+        details_tabs = AYTabBar(details_tab_widget)
+        details_tabs.add_tab("Logs", "logs", icon="subject")
+        details_tabs.add_tab("Plugin details", "plugins", icon="extension")
+        details_tabs.add_tab("Crashed plugins", "crashed", icon="error")
 
         details_popup_btn = AYButton(
             details_tab_widget,
@@ -1987,9 +1994,15 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
             icon="open_in_new",
             tooltip="Open in separate window",
         )
-        details_tab_widget.setCornerWidget(
-            details_popup_btn, QtCore.Qt.TopRightCorner
-        )
+        details_tabs.add_corner_widget(details_popup_btn)
+
+        details_stack = QtWidgets.QStackedWidget(details_tab_widget)
+
+        details_tab_layout = QtWidgets.QVBoxLayout(details_tab_widget)
+        details_tab_layout.setSpacing(8)
+        details_tab_layout.setContentsMargins(0, 0, 0, 0)
+        details_tab_layout.addWidget(details_tabs, 0)
+        details_tab_layout.addWidget(details_stack, 1)
 
         details_layout = QtWidgets.QVBoxLayout(details_widget)
         details_layout.setSpacing(0)
@@ -1998,18 +2011,16 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
 
         details_popup = DetailsPopup(self, details_tab_widget)
 
-        logs_text_widget = DetailsWidget(details_tab_widget)
-        plugin_load_report_widget = PluginLoadReportWidget(details_tab_widget)
-        plugins_details_widget = PluginsDetailsWidget(details_tab_widget)
+        logs_text_widget = DetailsWidget(details_stack)
+        plugin_load_report_widget = PluginLoadReportWidget(details_stack)
+        plugins_details_widget = PluginsDetailsWidget(details_stack)
 
         plugin_load_report_widget.set_active(False)
         plugins_details_widget.set_active(False)
 
-        details_tab_widget.addTab(logs_text_widget, "Logs")
-        details_tab_widget.addTab(plugins_details_widget, "Plugins Details")
-        details_tab_widget.addTab(
-            plugin_load_report_widget, "Crashed plugins"
-        )
+        details_stack.addWidget(logs_text_widget)
+        details_stack.addWidget(plugins_details_widget)
+        details_stack.addWidget(plugin_load_report_widget)
 
         instances_frame = AYFrame(
             instances_widget, variant=AYFrame.Variants.Low
@@ -2054,7 +2065,7 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(splitter, 1)
 
-        details_tab_widget.currentChanged.connect(self._on_tab_change)
+        details_tabs.tab_changed.connect(self._on_tab_change)
         instances_view.selectionModel().selectionChanged.connect(
             self._on_instance_change
         )
@@ -2076,7 +2087,6 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
         details_popup_btn.clicked.connect(self._on_details_popup)
         details_popup.closed.connect(self._on_popup_close)
 
-        self._current_tab_idx = 0
         self._ignore_selection_changes = False
         self._report_item = None
         # Selection and collapsed groups chosen by user, kept when items
@@ -2104,6 +2114,13 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
 
         self._details_widget = details_widget
         self._details_tab_widget = details_tab_widget
+        self._details_tabs = details_tabs
+        self._details_stack = details_stack
+        self._details_widgets_by_tab = {
+            "logs": logs_text_widget,
+            "plugins": plugins_details_widget,
+            "crashed": plugin_load_report_widget,
+        }
         self._details_popup = details_popup
 
     def _on_instance_view_clicked(self, index):
@@ -2125,9 +2142,9 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
             self._plugins_view.expand(index)
 
     def set_active(self, active):
-        for idx in range(self._details_tab_widget.count()):
-            widget = self._details_tab_widget.widget(idx)
-            widget.set_active(active and idx == self._current_tab_idx)
+        for tab, widget in self._details_widgets_by_tab.items():
+            is_current = self._details_tabs.is_current_tab(tab)
+            widget.set_active(active and is_current)
 
         if not active:
             self.close_details_popup()
@@ -2205,9 +2222,7 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
             and report.blocking_crashed_paths
             and not had_crashed_paths
         ):
-            self._details_tab_widget.setCurrentWidget(
-                self._plugin_load_report_widget
-            )
+            self._details_tabs.set_current_tab("crashed")
 
     def show_error(
         self, plugin_id: str | None, instance_id: str | None
@@ -2217,7 +2232,7 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
         Logs are scrolled to the traceback of the error.
 
         """
-        self._details_tab_widget.setCurrentWidget(self._logs_text_widget)
+        self._details_tabs.set_current_tab("logs")
         for view, item_id in (
             (self._plugins_view, plugin_id),
             (self._instances_view, instance_id),
@@ -2293,13 +2308,10 @@ class PublishReportViewerWidget(QtWidgets.QFrame):
         view.doItemsLayout()
         view.verticalScrollBar().setValue(scroll_value)
 
-    def _on_tab_change(self, new_idx):
-        if self._current_tab_idx == new_idx:
-            return
-        old_widget = self._details_tab_widget.widget(self._current_tab_idx)
-        new_widget = self._details_tab_widget.widget(new_idx)
-        self._current_tab_idx = new_idx
-        old_widget.set_active(False)
+    def _on_tab_change(self, old_tab: str, new_tab: str) -> None:
+        new_widget = self._details_widgets_by_tab[new_tab]
+        self._details_stack.setCurrentWidget(new_widget)
+        self._details_widgets_by_tab[old_tab].set_active(False)
         new_widget.set_active(True)
 
     def _on_group_expand_change(self, index):
