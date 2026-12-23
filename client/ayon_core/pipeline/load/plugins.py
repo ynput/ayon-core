@@ -739,7 +739,7 @@ class LoadPlugin(ABC):
 
         The container stays cached in the 'LoadContext' after an update
             in place, so set values the plugin reads later, e.g. a node
-            name, on it with 'container[key] = value'.
+            name, in its 'transient_data'.
 
         Returns:
             list[ContainerItem] | None: Containers after the update, when

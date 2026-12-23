@@ -855,15 +855,5 @@ def test_legacy_loaders_get_host_record_unchanged(load_context_factory):
 
     assert result.success, result.errors
     assert container.transient_data["host_record"] is record
-    assert container.scene_data == {}
     assert LegacyUpdateLoader.updated == [record["objectName"]]
     assert record["representation"] == context.representation_id
-
-
-def test_scene_data_is_copied():
-    container = make_container("SceneLoadPlugin")
-    container["files"] = ["a.abc"]
-
-    container.scene_data["files"].append("b.abc")
-
-    assert container.scene_data == {"files": ["a.abc"]}

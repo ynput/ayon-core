@@ -392,9 +392,8 @@ class LoadContext:
                     continue
                 container, context = batch_result.item
                 if container in batch_result.containers:
-                    container.set_representation(
-                        context.project_name, context.representation_id
-                    )
+                    container.project_name = context.project_name
+                    container.representation_id = context.representation_id
                 else:
                     replaced = True
             return batch_results
