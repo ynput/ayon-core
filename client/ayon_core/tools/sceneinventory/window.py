@@ -62,6 +62,7 @@ from .rows import (
     GROUP_BY_REPRESENTATION,
     get_container_rows,
     get_outdated_item_ids,
+    get_updatable_rows,
     group_rows,
 )
 from .view import SceneInventoryView
@@ -524,7 +525,8 @@ class SceneInventoryWindow(AYContainer):
             bool(get_outdated_item_ids(self._container_rows))
         )
         outdated_count = sum(
-            row["outdated"] == "Yes" for row in self._container_rows
+            row["outdated"] == "Yes"
+            for row in get_updatable_rows(self._container_rows)
         )
         self._outdated_btn.set_label(f"Outdated ({outdated_count})")
         self._update_button_labels()

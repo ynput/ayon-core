@@ -204,6 +204,24 @@ def get_container_rows(controller) -> list[dict[str, Any]]:
     return rows
 
 
+def get_updatable_rows(
+    container_rows: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Containers that have a version of their own.
+
+    A child container with the representation of its parent, e.g. a timeline
+    clip of a media pool item, gets a new version with its parent.
+    """
+    repre_ids = {
+        row["_item_id"]: row["_representation_id"] for row in container_rows
+    }
+    return [
+        row
+        for row in container_rows
+        if repre_ids.get(row["_parent_item_id"]) != row["_representation_id"]
+    ]
+
+
 def get_outdated_item_ids(
     container_rows: list[dict[str, Any]],
 ) -> list[str]:
@@ -213,7 +231,7 @@ def get_outdated_item_ids(
     """
     return [
         row["_item_id"]
-        for row in container_rows
+        for row in get_updatable_rows(container_rows)
         if row["_is_valid"]
         and not row["_is_latest"]
         and not row["_is_hero"]

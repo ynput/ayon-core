@@ -353,3 +353,25 @@ def test_containers_are_listed_under_their_parent():
         for row in grouped[None]
     } == {"model": ["hero"], "rig": ["orphan"]}
     assert [row["id"] for row in grouped["hero"]] == ["use_01", "rig"]
+
+
+def test_outdated_item_ids_skip_uses_of_their_parent():
+    representations = {
+        "repre_v1": _representation("hero", "modelMain", "model", "v1"),
+        "repre_rig": _representation("villain", "rigMain", "rig", "rig1"),
+    }
+    versions = [
+        VersionItem("v1", "hero_modelMain", 1, "Approved", False, False),
+        VersionItem("v2", "hero_modelMain", 2, "Approved", True, True),
+        VersionItem("rig1", "villain_rigMain", 1, "Approved", False, False),
+        VersionItem("rig2", "villain_rigMain", 2, "Approved", True, True),
+    ]
+    scene = [
+        _container("hero", "repre_v1"),
+        _container("hero_use", "repre_v1", parent_id="hero"),
+        _container("rig", "repre_rig", parent_id="hero"),
+    ]
+    rows = get_container_rows(
+        FakeController(scene, representations, versions)
+    )
+    assert get_outdated_item_ids(rows) == ["hero", "rig"]
