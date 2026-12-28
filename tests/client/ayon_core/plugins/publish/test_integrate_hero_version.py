@@ -132,6 +132,8 @@ class _Integration:
         ]
 
     def _commit(self) -> None:
+        if self.failing_product == "commit":
+            raise OSError("Failed to commit")
         self.commits += 1
 
 
@@ -149,14 +151,15 @@ def test_all_products_use_single_commit(integration: _Integration):
     assert integration.get_files() == {name: ["new"] for name in PRODUCTS}
 
 
-def test_failure_keeps_all_previous_hero_versions(integration: _Integration):
-    integration.failing_product = PRODUCTS[-1]
-    with pytest.raises(OSError, match="Failed to copy"):
+@pytest.mark.parametrize("failing_product", (PRODUCTS[-1], "commit"))
+def test_failure_keeps_all_previous_hero_versions(
+    integration: _Integration, failing_product: str
+):
+    integration.failing_product = failing_product
+    with pytest.raises(OSError, match="Failed to"):
         integration.run()
 
     assert integration.commits == 0
-    files = integration.get_files()
-    assert {name: files[name] for name in PRODUCTS[:-1]} == {
+    assert integration.get_files() == {
         name: ["old"] for name in PRODUCTS[:-1]
     }
-    assert set(files) == set(PRODUCTS)

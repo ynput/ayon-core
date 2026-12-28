@@ -853,20 +853,24 @@ class IntegrateHeroVersion(
     ) -> None:
         """Restore hero publish directories from their backups.
 
+        Directories without a backup did not exist before, so they are
+        removed.
+
         Args:
             backup_dirs (dict[str, Optional[str]]): Backup directory by hero
                 publish directory. Is 'None' if there was nothing to backup.
 
         """
         for hero_publish_dir, backup_dir in backup_dirs.items():
-            if backup_dir is None or not os.path.exists(backup_dir):
+            if backup_dir is not None and not os.path.exists(backup_dir):
                 continue
 
             # Failed directory should not stop the others from being restored
             try:
                 if os.path.exists(hero_publish_dir):
                     shutil.rmtree(hero_publish_dir)
-                os.rename(backup_dir, hero_publish_dir)
+                if backup_dir is not None:
+                    os.rename(backup_dir, hero_publish_dir)
             except OSError:
                 self.log.error(
                     f'Failed to restore "{hero_publish_dir}"'
