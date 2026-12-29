@@ -93,6 +93,27 @@
                         "background-color": "--md-sys-color-primary-container-dark-hover"
                     }
                 },
+                "tab": {
+                    "background-color": "transparent",
+                    "color": "--md-sys-color-on-surface-dark",
+                    "text-padding": [5, 12],
+                    "hover": {
+                        "background-color": "--color-nav-hover"
+                    },
+                    "pressed": {
+                        "background-color": "--color-nav-active"
+                    },
+                    "disabled": {
+                        "background-color": "transparent",
+                        "opacity": 0.5
+                    },
+                    "checked": {
+                        "background-color": "transparent"
+                    },
+                    "checked-hover": {
+                        "background-color": "--color-nav-hover"
+                    }
+                },
                 "nav-small": {
                     "background-color": "transparent",
                     "color": "--md-sys-color-on-surface-dark",
@@ -1195,6 +1216,26 @@
                 }
             }
         },
+        "AYTabBar": {
+            "default-variant": "default",
+            "variants": {
+                "default": {
+                    "tab-variant": "nav",
+                    "spacing": 4,
+                    "padding": [0, 0, 0, 0],
+                    "line-width": 0,
+                    "line-color": "--md-sys-color-outline-variant-dark",
+                    "current-line-width": 0,
+                    "current-line-color": "--md-sys-color-primary-dark"
+                },
+                "underline": {
+                    "tab-variant": "tab",
+                    "padding": [0, 2, 0, 4],
+                    "line-width": 1,
+                    "current-line-width": 2
+                }
+            }
+        },
         "AYPageButton": {
             "states": ["hover", "pressed", "disabled"],
             "default-variant": "default",
@@ -1262,6 +1303,8 @@
     "layouts": {},
     "palette": {
         "--ec-chip-background": "#14141e",
+        "--color-nav-hover": "#14f4f5f5",
+        "--color-nav-active": "#1ff4f5f5",
         "text-color-link": "--md-sys-color-primary-dark",
         "--md-sys-color-primary-dark": "#8fceff",
         "--md-sys-color-on-primary-dark": "#00344f",
