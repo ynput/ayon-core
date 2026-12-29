@@ -1056,8 +1056,8 @@ class TestThreePageUI:
         window._hint_widget._go_to_create_btn.click()
         assert window._view_stack.currentIndex() == CREATE_VIEW_PAGE
 
-        # Create page lists categories (left), presets (middle), created
-        # placeholders (right).
+        # Create page uses a 2-column layout: grouped Create items (left)
+        # and created placeholders (right).
         preset = PlaceholderPreset(
             label="camera (abc)",
             data={"name": "cam_preset"},
@@ -1072,11 +1072,33 @@ class TestThreePageUI:
         cp = window._create_page
         qtbot.waitUntil(lambda: len(window._context_preset_items) == 1)
 
-        assert cp._cat_model.rowCount() == 1
-        assert cp._presets_model.item(0, 0).text() == "Custom Fake..."
-        assert cp._presets_model.item(0, 1).text() == "Custom"
-        assert cp._presets_model.item(1, 0).text() == "camera (abc)"
-        assert cp._presets_model.item(1, 1).text() == "Current folder"
+        def _grouped(model):
+            groups = []
+            for r in range(model.rowCount()):
+                g_idx = model.index(r, 0)
+                children = [
+                    model.index(c, 0, g_idx).data()
+                    for c in range(model.rowCount(g_idx))
+                ]
+                groups.append((g_idx.data(), children))
+            return groups
+
+        assert cp._splitter.count() == 2
+        groups = _grouped(cp._presets_model)
+        assert all(children for _label, children in groups)
+        assert groups[0] == (
+            "Fake \u2014 Current folder",
+            ["Fake: camera (abc)"],
+        )
+        assert groups[1] == ("Other placeholders", ["Fake"])
+
+        # Recursive filtering keeps matching group header and hides others.
+        cp._presets_filter.setText("camera")
+        assert _grouped(cp._presets_proxy) == [
+            ("Fake \u2014 Current folder", ["Fake: camera (abc)"])
+        ]
+        assert cp._presets_count_label.text() == "1 of 2"
+        cp._presets_filter.setText("")
 
         # Clicking Create creates immediately without leaving Create page.
         cp._create_btn.click()
@@ -1143,22 +1165,34 @@ class TestThreePageUI:
         qtbot.waitUntil(lambda: window._preset_worker is None)
 
         cp = window._create_page
+
+        def _grouped(model):
+            groups = []
+            for r in range(model.rowCount()):
+                g_idx = model.index(r, 0)
+                children = [
+                    model.index(c, 0, g_idx).data()
+                    for c in range(model.rowCount(g_idx))
+                ]
+                groups.append((g_idx.data(), children))
+            return groups
+
         # Plugin with a blank Default preset (data={}) must not get a
         # redundant Custom row (e.g. Run Python Script / Set Context Settings).
-        assert cp._presets_model.rowCount() == 1
-        assert cp._presets_model.item(0, 0).text() == "Fake"
-        assert cp._presets_model.item(0, 1).text() == "Default"
+        assert _grouped(cp._presets_model) == [
+            ("Other placeholders", ["Fake"])
+        ]
 
-        # Category without a blank Default preset (e.g. Load with pre-filled
-        # presets or no defaults) gets the trailing Custom row.
+        # Plugin without a blank Default preset gets a Custom row under
+        # "Other placeholders" (no empty groups shown).
         monkeypatch.setattr(
             window._controller, "get_default_preset_items", lambda: []
         )
         window._update_presets()
         qtbot.waitUntil(lambda: window._preset_worker is None)
-        assert cp._presets_model.rowCount() == 1
-        assert cp._presets_model.item(0, 0).text() == "Custom Fake..."
-        assert cp._presets_model.item(0, 1).text() == "Custom"
+        assert _grouped(cp._presets_model) == [
+            ("Other placeholders", ["Custom Fake..."])
+        ]
         assert cp._create_btn.isEnabled()
         assert cp._create_btn.text() == "Create custom..."
         assert not cp._configure_btn.isEnabled()
@@ -1268,13 +1302,35 @@ class TestThreePageUI:
             "get_default_preset_items",
             lambda: list(default_presets),
         )
+        def _grouped(model):
+            groups = []
+            for r in range(model.rowCount()):
+                g_idx = model.index(r, 0)
+                children = [
+                    model.index(c, 0, g_idx).data()
+                    for c in range(model.rowCount(g_idx))
+                ]
+                groups.append((g_idx.data(), children))
+            return groups
+
         cp = window._create_page
         window._context_preset_items = []
         window._sync_create_page_presets()
-        # Select "camera (Current folder)" before async presets arrive.
-        cam_idx = cp._presets_proxy.index(2, 0)
-        assert cp._presets_proxy.index(0, 0).data() == "Custom Fake..."
-        assert cam_idx.data() == "camera (Current folder)"
+        # Select "Fake: camera (Current folder)" under its plugin-tagged
+        # starter section before async presets arrive.
+        assert _grouped(cp._presets_proxy) == [
+            (
+                "Fake \u2014 Starter presets",
+                [
+                    "Fake: model (Current folder)",
+                    "Fake: camera (Current folder)",
+                ],
+            ),
+            ("Other placeholders", ["Custom Fake..."]),
+        ]
+        starter_idx = cp._presets_proxy.index(0, 0)
+        cam_idx = cp._presets_proxy.index(1, 0, starter_idx)
+        assert cam_idx.data() == "Fake: camera (Current folder)"
         cp._presets_view.setCurrentIndex(cam_idx)
 
         window._create_page.set_presets_loading(True)
@@ -1282,19 +1338,19 @@ class TestThreePageUI:
         window._on_presets_loaded(window._preset_generation, context_presets)
         assert cp._presets_loading_label.isHidden()
 
-        labels = [
-            cp._presets_model.item(r, 0).text()
-            for r in range(cp._presets_model.rowCount())
-        ]
         # model fallback is skipped because context-discovered model (abc)
         # exists; camera fallback stays; selected camera remains selected.
-        assert "model (abc)" in labels
-        assert "rig (ma)" in labels
-        assert "model (Current folder)" not in labels
-        assert "camera (Current folder)" in labels
-        assert labels[0] == "Custom Fake..."
+        assert _grouped(cp._presets_model) == [
+            (
+                "Fake \u2014 Current folder",
+                ["Fake: model (abc)", "Fake: rig (ma)"],
+            ),
+            ("Fake \u2014 Starter presets", ["Fake: camera (Current folder)"]),
+            ("Other placeholders", ["Custom Fake..."]),
+        ]
         assert (
-            cp._presets_view.currentIndex().data() == "camera (Current folder)"
+            cp._presets_view.currentIndex().data()
+            == "Fake: camera (Current folder)"
         )
 
     def test_switching_page_guards_unsaved_changes_and_pending_create(

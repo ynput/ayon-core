@@ -2453,6 +2453,18 @@ def _build_loader_args_items_from_defs(
     return [{"label": "<Default>", "value": ""}, *entries]
 
 
+DEFAULT_LOAD_PRESET_PRODUCT_BASE_TYPES = (
+    "animation",
+    "camera",
+    "layout",
+    "look",
+    "model",
+    "pointcache",
+    "rig",
+    "usd",
+)
+
+
 class PlaceholderLoadMixin(object):
     """Mixin prepared for loading placeholder plugins.
 
@@ -2465,6 +2477,8 @@ class PlaceholderLoadMixin(object):
     - 'load_failed' - called when loading of one representation failed
     - 'load_succeed' - called when loading of one representation succeeded
     """
+
+    default_preset_product_base_types = DEFAULT_LOAD_PRESET_PRODUCT_BASE_TYPES
 
     def _iter_sorted_loaders(self):
         """Yield ``(loader_name, loader)`` prioritized for current host."""
@@ -3387,25 +3401,47 @@ class PlaceholderLoadMixin(object):
         link_type: Optional[str] = None,
         description_suffix: str = "",
     ) -> list[PlaceholderPreset]:
-        presets: list[PlaceholderPreset] = []
-        for product_base_type, repre_name in sorted(grouped):
-            entry = grouped[(product_base_type, repre_name)]
-            chosen = next(
-                (
-                    (name, loader)
-                    for name, loader in sorted_loaders
-                    if _is_loader_compatible_with_product_base_type(
-                        loader, product_base_type
-                    )
-                    and _is_loader_compatible_with_representation(
-                        loader, repre_name, entry["exts"]
-                    )
-                ),
-                None,
+        by_pbt: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+        for (product_base_type, repre_name), entry in sorted(grouped.items()):
+            by_pbt.setdefault(product_base_type, []).append(
+                (repre_name, entry)
             )
-            if chosen is None:
+
+        presets: list[PlaceholderPreset] = []
+        for product_base_type in sorted(by_pbt):
+            best = None
+            for repre_name, entry in by_pbt[product_base_type]:
+                chosen = next(
+                    (
+                        (loader_idx, name, loader)
+                        for loader_idx, (name, loader) in enumerate(
+                            sorted_loaders
+                        )
+                        if _is_loader_compatible_with_product_base_type(
+                            loader, product_base_type
+                        )
+                        and _is_loader_compatible_with_representation(
+                            loader, repre_name, entry["exts"]
+                        )
+                    ),
+                    None,
+                )
+                if chosen is None:
+                    continue
+                loader_idx, loader_name, loader = chosen
+                candidate = (
+                    loader_idx,
+                    -len(entry["product_ids"]),
+                    repre_name,
+                    entry,
+                    loader_name,
+                    loader,
+                )
+                if best is None or candidate[:3] < best[:3]:
+                    best = candidate
+            if best is None:
                 continue
-            loader_name, loader = chosen
+            _idx, _neg_count, repre_name, entry, loader_name, loader = best
             loader_label = getattr(loader, "label", None) or loader_name
             count = len(entry["product_ids"])
             suffix = "" if count == 1 else "s"
@@ -3491,6 +3527,9 @@ class PlaceholderLoadMixin(object):
             if raw_types:
                 product_base_types.update(raw_types)
         product_base_types.discard("*")
+        allowed = self.default_preset_product_base_types
+        if allowed is not None:
+            product_base_types &= set(allowed)
 
         presets: list[PlaceholderPreset] = []
         for pbt in sorted(product_base_types):

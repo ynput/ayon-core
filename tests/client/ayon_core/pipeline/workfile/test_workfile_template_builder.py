@@ -915,12 +915,14 @@ class TestLoadPlaceholderPresets:
         )
 
         presets = load_plugin.get_placeholder_presets()
+        # Only one curated extension per product_base_type is emitted,
+        # picking the highest-priority compatible loader (Alembic Loader
+        # sorts before Maya Loader).
+        assert len(presets) == 1
         assert [(p.label, p.data["loader"]) for p in presets] == [
             ("model (abc)", "AbcLoader"),
-            ("model (ma)", "MaLoader"),
         ]
         assert presets[0].description == "Alembic Loader \u00b7 1 product"
-        assert presets[1].description == "Maya Loader \u00b7 2 products"
         assert presets[0].data["builder_type"] == "context_folder"
         assert presets[0].data["product_base_type"] == "model"
         assert presets[0].data["representation"] == "abc"
@@ -1139,6 +1141,27 @@ class TestLoadPlaceholderPresets:
         create_defaults = create_plugin.get_default_placeholder_presets()
         assert len(create_defaults) == 1
         assert create_defaults[0].group == "Default"
+
+    def test_load_default_presets_filtered_to_curated_types(
+        self, load_plugin, monkeypatch
+    ):
+        loaders = {
+            "MultiLoader": TestRepresentationAndLoaderFiltering._make_loader(
+                "MultiLoader",
+                "Multi Loader",
+                {"abc"},
+                {"model", "camera", "yetiRig", "vrayproxy", "xgen"},
+            ),
+        }
+        monkeypatch.setattr(
+            load_plugin.builder, "get_loaders_by_name", lambda: loaders
+        )
+
+        defaults = load_plugin.get_default_placeholder_presets()
+        assert [d.label for d in defaults] == [
+            "camera (Current folder)",
+            "model (Current folder)",
+        ]
 
 
 class _PlainLoader:
