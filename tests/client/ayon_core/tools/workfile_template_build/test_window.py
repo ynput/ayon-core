@@ -241,7 +241,7 @@ class TestFirstShow:
 
         assert win._pages_widget.currentIndex() == HINT_PAGE
         assert not win._placeholders_widget._create_btn.isEnabled()
-        assert not win._template_build_page._change_context_btn.isEnabled()
+        assert not win._context_bar._context_btn.isEnabled()
 
 
 class TestCreate:
@@ -454,14 +454,12 @@ class TestContextAndPages:
         assert not window._context_bar._reset_btn.isHidden()
         bp = window._template_build_page
         assert "/shots/sh010" in bp._context_value_label.text()
-        assert not bp._reset_context_btn.isHidden()
         assert editor._last_dynamic_values is None
         assert editor._dynamic_timer.isActive()
 
         window._on_context_reset_request()
         assert not window._controller.get_build_context().is_override
         assert window._context_bar._reset_btn.isHidden()
-        assert bp._reset_context_btn.isHidden()
 
     def test_page_navigation_and_template_actions(
         self, window, monkeypatch, answers
@@ -720,13 +718,26 @@ class TestDynamicEnumItems:
 
 
 class TestCurrentFolderPresets:
-    def test_create_page_shows_presets_and_opens_prefilled_create_mode(
-        self, window, monkeypatch, qtbot
+    @staticmethod
+    def _grouped(model):
+        groups = []
+        for r in range(model.rowCount()):
+            g_idx = model.index(r, 0)
+            children = [
+                model.index(c, 0, g_idx).data()
+                for c in range(model.rowCount(g_idx))
+            ]
+            groups.append((g_idx.data(), children))
+        return groups
+
+    def test_create_page_shows_presets_and_creates_immediately(
+        self, window, builder, monkeypatch, qtbot
     ):
         preset = PlaceholderPreset(
             label="model (abc)",
             data={"name": "preset_model"},
             description="AbcLoader · 1 product",
+            group="Current folder",
         )
         monkeypatch.setattr(
             _Plugin, "get_placeholder_presets", lambda self: [preset]
@@ -745,20 +756,19 @@ class TestCurrentFolderPresets:
                 for item in window._context_preset_items
             )
         )
-        assert cp._presets_model.item(0, 0).text() == "Custom Fake..."
-        assert cp._presets_model.item(0, 1).text() == "Custom"
-        assert cp._presets_model.item(1, 0).text() == "model (abc)"
+        assert not hasattr(cp, "_configure_btn")
+        assert self._grouped(cp._presets_model) == [
+            ("Fake \u2014 Current folder", ["model (abc)"]),
+            ("Other placeholders", ["Fake"]),
+        ]
         assert not hasattr(
             window._placeholders_widget._create_btn, "_preset_items"
         )
 
-        cp._configure_btn.click()
+        cp._create_btn.click()
 
-        assert window._pages_widget.currentIndex() == EDITOR_PAGE
-        assert window._editor_widget.is_create_mode()
-        assert window._editor_widget._attrs_widget.current_value() == {
-            "name": "preset_model"
-        }
+        assert list(builder.nodes) == ["node_1"]
+        assert builder.nodes["node_1"] == {"name": "preset_model"}
 
     def test_presets_refresh_on_context_change(
         self, window, monkeypatch, qtbot
@@ -773,14 +783,20 @@ class TestCurrentFolderPresets:
         assert window._context_preset_items == []
 
         presets.append(
-            PlaceholderPreset(label="rig (ma)", data={"name": "preset_rig"})
+            PlaceholderPreset(
+                label="rig (ma)",
+                data={"name": "preset_rig"},
+                group="Current folder",
+            )
         )
         window._controller.set_build_context("/shots/sh010", "rigging")
 
         cp = window._create_page
         qtbot.waitUntil(lambda: len(window._context_preset_items) == 1)
-        assert cp._presets_model.item(0, 0).text() == "Custom Fake..."
-        assert cp._presets_model.item(1, 0).text() == "rig (ma)"
+        assert self._grouped(cp._presets_model) == [
+            ("Fake \u2014 Current folder", ["rig (ma)"]),
+            ("Other placeholders", ["Fake"]),
+        ]
 
 
 class TestAutoSwitchRepresentation:
@@ -896,41 +912,37 @@ class TestAutoSwitchRepresentation:
 
 
 class TestDynamicLoaderOptions:
-    def test_editor_toggles_and_updates_loader_args_dropdown(
+    def test_editor_renders_typed_loader_args_sub_fields(
         self, window, builder, qtbot, monkeypatch
     ):
-        loader_items = {
-            "NoOptsLoader": [{"label": "<No options>", "value": ""}],
+        loader_option_defs = {
+            "NoOptsLoader": [],
             "RichLoader": [
-                {"label": "<Default>", "value": ""},
-                {
-                    "label": "Texture Mode: Texture",
-                    "value": "{'mode': 'texture'}",
-                },
-                {
-                    "label": "Texture Mode: Projection",
-                    "value": "{'mode': 'projection'}",
-                },
-                {
-                    "label": "Clean import: True",
-                    "value": "{'clean_import': True}",
-                },
+                attribute_definitions.NumberDef(
+                    "count", label="Count", default=1, minimum=1, decimals=0
+                ),
+                attribute_definitions.EnumDef(
+                    "mode",
+                    label="Texture Mode",
+                    items=[
+                        {"label": "Texture", "value": "texture"},
+                        {"label": "Projection", "value": "projection"},
+                    ],
+                    default="texture",
+                ),
+                attribute_definitions.BoolDef(
+                    "clean_import", label="Clean import", default=False
+                ),
             ],
         }
 
-        def get_args_items(self, data, preserve_existing=False):
+        def get_loader_defs(self, data):
             loader_name = data.get("loader") or "NoOptsLoader"
-            items = list(loader_items.get(loader_name, []))
-            existing = data.get("loader_args") if preserve_existing else ""
-            if existing and not any(i["value"] == existing for i in items):
-                items.append({"label": existing, "value": existing})
-            return items
+            return list(loader_option_defs.get(loader_name, []))
 
         def get_options(self, options=None):
             options = options or {}
             loader_name = options.get("loader") or "NoOptsLoader"
-            items = get_args_items(self, options, preserve_existing=True)
-            has_opts = any(i["value"] for i in items)
             return [
                 attribute_definitions.EnumDef(
                     "loader",
@@ -941,94 +953,105 @@ class TestDynamicLoaderOptions:
                         {"label": "Rich", "value": "RichLoader"},
                     ],
                 ),
-                attribute_definitions.EnumDef(
+                attribute_definitions.TextDef(
                     "loader_args",
                     label="Loader Arguments",
                     default=options.get("loader_args") or "",
-                    items=items,
-                    enabled=has_opts,
                 ),
             ]
 
         monkeypatch.setattr(_Plugin, "get_placeholder_options", get_options)
         monkeypatch.setattr(
-            _Plugin, "get_placeholder_loader_args_items", get_args_items
+            _Plugin,
+            "get_placeholder_loader_option_defs",
+            get_loader_defs,
         )
 
-        # 1. Loader with cls.options = [] disables loader_args dropdown/label.
+        # 1. Loader with no options hides sub-fields and disables raw TextDef.
         window._on_create_request()
         editor = window._editor_widget
         args_widget = editor._attrs_widget.get_attr_widget("loader_args")
         args_label = editor._attrs_widget._labels_by_id[
             args_widget.attr_def.id
         ]
-        combo = args_widget._input_widget
+        assert editor._loader_args_section.isHidden()
+        assert not args_widget.isHidden()
+        assert not args_label.isHidden()
         assert not args_widget.isEnabled()
         assert not args_label.isEnabled()
-        assert [combo.itemText(i) for i in range(combo.count())] == [
-            "<No options>"
-        ]
 
-        # 2. Switching to a loader with options populates & enables dropdown.
+        # 2. Switching to RichLoader shows typed sub-fields & hides raw row.
         editor._attrs_widget.set_value({"loader": "RichLoader"})
-        assert args_widget.isEnabled()
-        assert args_label.isEnabled()
-        assert [combo.itemData(i) for i in range(combo.count())] == [
-            "",
-            "{'mode': 'texture'}",
-            "{'mode': 'projection'}",
-            "{'clean_import': True}",
-        ]
+        assert not editor._loader_args_section.isHidden()
+        assert editor._loader_args_widget is not None
+        assert args_widget.isHidden()
+        assert args_label.isHidden()
 
-        editor._attrs_widget.set_value(
-            {"loader_args": "{'mode': 'projection'}"}
+        # Modifying multiple typed options serializes a combined dict literal.
+        editor._loader_args_widget.set_value(
+            {"count": 2, "clean_import": True}
         )
         assert editor.has_unsaved_changes()
         assert (
             wtb.PlaceholderLoadMixin.parse_loader_args(
                 None, editor._attrs_widget.current_value()["loader_args"]
             )
-            == {"mode": "projection"}
+            == {"count": 2, "clean_import": True}
         )
 
-        # Switching back to NoOptsLoader resets & disables dropdown.
+        # Switching back to NoOptsLoader clears args & hides sub-fields.
         editor._attrs_widget.set_value({"loader": "NoOptsLoader"})
+        assert editor._loader_args_section.isHidden()
+        assert editor._loader_args_widget is None
+        assert not args_widget.isHidden()
         assert not args_widget.isEnabled()
-        assert not args_label.isEnabled()
         assert editor._attrs_widget.current_value()["loader_args"] == ""
-        assert [combo.itemText(i) for i in range(combo.count())] == [
-            "<No options>"
-        ]
 
-        # 3. Saved placeholder opens on its option and reverts cleanly.
+        # 3. Saved placeholder with JSON double-quoted args opens cleanly,
+        # preserves unknown extra keys, and tracks dirty/revert accurately.
         builder.nodes["node_saved"] = {
             "loader": "RichLoader",
-            "loader_args": "{'mode': 'projection'}",
+            "loader_args": '{"count": 2, "mode": "projection", "extra": 9}',
         }
         window.refresh()
         window._placeholders_widget.select_identifier("node_saved")
         args_widget = editor._attrs_widget.get_attr_widget("loader_args")
-        args_label = editor._attrs_widget._labels_by_id[
-            args_widget.attr_def.id
-        ]
-        assert args_widget.isEnabled()
-        assert args_label.isEnabled()
+        assert not editor._loader_args_section.isHidden()
+        assert args_widget.isHidden()
         assert not editor.has_unsaved_changes()
+        assert editor._loader_args_widget.current_value() == {
+            "count": 2,
+            "mode": "projection",
+            "clean_import": False,
+        }
+
+        editor._loader_args_widget.set_value({"count": 3})
+        assert editor.has_unsaved_changes()
         assert (
-            editor._attrs_widget.current_value()["loader_args"]
-            == "{'mode': 'projection'}"
+            wtb.PlaceholderLoadMixin.parse_loader_args(
+                None, editor._attrs_widget.current_value()["loader_args"]
+            )
+            == {"count": 3, "mode": "projection", "extra": 9}
         )
 
+        editor._loader_args_widget.set_value({"count": 2})
+        assert not editor.has_unsaved_changes()
+
         editor._attrs_widget.set_value({"loader": "NoOptsLoader"})
-        assert not args_widget.isEnabled()
         assert editor.has_unsaved_changes()
+        assert editor._loader_args_section.isHidden()
         editor.revert_to_original()
         assert not editor.has_unsaved_changes()
-        assert args_widget.isEnabled()
-        assert editor._attrs_widget.current_value() == {
-            "loader": "RichLoader",
-            "loader_args": "{'mode': 'projection'}",
+        assert not editor._loader_args_section.isHidden()
+        assert editor._loader_args_widget.current_value() == {
+            "count": 2,
+            "mode": "projection",
+            "clean_import": False,
         }
+        assert (
+            editor._attrs_widget.current_value()["loader_args"]
+            == '{"count": 2, "mode": "projection", "extra": 9}'
+        )
 
 
 class TestThreePageUI:
@@ -1044,15 +1067,14 @@ class TestThreePageUI:
             SETTINGS_VIEW_PAGE,
         )
 
-        # Starts on Create page; nav tabs switch cleanly; Settings hides Add.
-        assert window._view_stack.currentIndex() == CREATE_VIEW_PAGE
+        # Starts on Settings guide; nav tabs switch; Settings hides Add.
+        assert window._view_stack.currentIndex() == SETTINGS_VIEW_PAGE
+        assert window._pages_widget.currentIndex() == HINT_PAGE
         assert not window._placeholders_widget._create_btn.isVisible()
         assert not window._hint_widget._pointer_widget.isVisible()
+        assert window._hint_widget._go_to_create_btn.isVisible()
         assert not window._context_bar._execute_build_btn.isHidden()
 
-        window._context_bar._settings_page_btn.click()
-        assert window._view_stack.currentIndex() == SETTINGS_VIEW_PAGE
-        assert window._hint_widget._go_to_create_btn.isVisible()
         window._hint_widget._go_to_create_btn.click()
         assert window._view_stack.currentIndex() == CREATE_VIEW_PAGE
 
@@ -1084,18 +1106,19 @@ class TestThreePageUI:
             return groups
 
         assert cp._splitter.count() == 2
+        assert not hasattr(cp, "_configure_btn")
         groups = _grouped(cp._presets_model)
         assert all(children for _label, children in groups)
         assert groups[0] == (
             "Fake \u2014 Current folder",
-            ["Fake: camera (abc)"],
+            ["camera (abc)"],
         )
         assert groups[1] == ("Other placeholders", ["Fake"])
 
         # Recursive filtering keeps matching group header and hides others.
         cp._presets_filter.setText("camera")
         assert _grouped(cp._presets_proxy) == [
-            ("Fake \u2014 Current folder", ["Fake: camera (abc)"])
+            ("Fake \u2014 Current folder", ["camera (abc)"])
         ]
         assert cp._presets_count_label.text() == "1 of 2"
         cp._presets_filter.setText("")
@@ -1195,7 +1218,7 @@ class TestThreePageUI:
         ]
         assert cp._create_btn.isEnabled()
         assert cp._create_btn.text() == "Create custom..."
-        assert not cp._configure_btn.isEnabled()
+        assert not hasattr(cp, "_configure_btn")
 
         cp._create_btn.click()
         assert window._view_stack.currentIndex() == SETTINGS_VIEW_PAGE
@@ -1225,7 +1248,7 @@ class TestThreePageUI:
         assert window._build_progress_bar.isHidden()
         assert not window._status_bar.isHidden()
 
-    def test_context_bar_hidden_on_build_page_and_synced(self, window):
+    def test_context_bar_visible_on_all_pages_and_synced(self, window):
         from ayon_core.tools.workfile_template_build.ui.constants import (
             BUILD_VIEW_PAGE,
             CREATE_VIEW_PAGE,
@@ -1237,16 +1260,38 @@ class TestThreePageUI:
         window.set_current_page(SETTINGS_VIEW_PAGE)
         assert not window._context_bar._context_btn.isHidden()
         window.set_current_page(BUILD_VIEW_PAGE)
-        assert window._context_bar._context_btn.isHidden()
+        assert not window._context_bar._context_btn.isHidden()
         assert window._context_bar._reset_btn.isHidden()
 
         window._controller.set_build_context("/shots/sh020", "lighting")
-        assert window._context_bar._reset_btn.isHidden()
+        assert not window._context_bar._reset_btn.isHidden()
         window.set_current_page(CREATE_VIEW_PAGE)
         assert not window._context_bar._context_btn.isHidden()
         assert not window._context_bar._reset_btn.isHidden()
 
-    def test_default_presets_deduped_and_selection_preserved_on_async_load(
+    def test_transient_status_clears_on_workfile_change_and_no_report(
+        self, window, monkeypatch
+    ):
+        workfile = {"name": "a.ma"}
+        monkeypatch.setattr(
+            window._controller,
+            "get_workfile_name",
+            lambda: workfile["name"],
+        )
+        window.refresh()
+        window._set_status_text("Created 'model (abc)'")
+        assert not window._status_bar.isHidden()
+        assert not window._status_has_report
+
+        window._on_show_build_report()
+        assert getattr(window, "_build_report_dialog", None) is None
+
+        workfile["name"] = "b.ma"
+        window.refresh()
+        assert window._status_bar.isHidden()
+        assert window._build_status_btn.text() == ""
+
+    def test_no_starter_presets_and_selection_preserved_on_async_load(
         self, window, qtbot, monkeypatch
     ):
         context_presets = [
@@ -1285,23 +1330,13 @@ class TestThreePageUI:
                 },
                 group="Default",
             ),
-            PlaceholderPresetItem(
-                plugin_identifier="fake",
-                plugin_label="Fake",
-                label="camera (Current folder)",
-                data={
-                    "builder_type": "context_folder",
-                    "product_base_type": "camera",
-                    "representation": "",
-                },
-                group="Default",
-            ),
         ]
         monkeypatch.setattr(
             window._controller,
             "get_default_preset_items",
             lambda: list(default_presets),
         )
+
         def _grouped(model):
             groups = []
             for r in range(model.rowCount()):
@@ -1316,42 +1351,27 @@ class TestThreePageUI:
         cp = window._create_page
         window._context_preset_items = []
         window._sync_create_page_presets()
-        # Select "Fake: camera (Current folder)" under its plugin-tagged
-        # starter section before async presets arrive.
+        # Non-blank Default presets are ignored (no Starter presets group).
         assert _grouped(cp._presets_proxy) == [
-            (
-                "Fake \u2014 Starter presets",
-                [
-                    "Fake: model (Current folder)",
-                    "Fake: camera (Current folder)",
-                ],
-            ),
             ("Other placeholders", ["Custom Fake..."]),
         ]
-        starter_idx = cp._presets_proxy.index(0, 0)
-        cam_idx = cp._presets_proxy.index(1, 0, starter_idx)
-        assert cam_idx.data() == "Fake: camera (Current folder)"
-        cp._presets_view.setCurrentIndex(cam_idx)
 
         window._create_page.set_presets_loading(True)
         assert not cp._presets_loading_label.isHidden()
         window._on_presets_loaded(window._preset_generation, context_presets)
         assert cp._presets_loading_label.isHidden()
 
-        # model fallback is skipped because context-discovered model (abc)
-        # exists; camera fallback stays; selected camera remains selected.
         assert _grouped(cp._presets_model) == [
             (
                 "Fake \u2014 Current folder",
-                ["Fake: model (abc)", "Fake: rig (ma)"],
+                ["model (abc)", "rig (ma)"],
             ),
-            ("Fake \u2014 Starter presets", ["Fake: camera (Current folder)"]),
             ("Other placeholders", ["Custom Fake..."]),
         ]
-        assert (
-            cp._presets_view.currentIndex().data()
-            == "Fake: camera (Current folder)"
-        )
+        rig_idx = cp._presets_proxy.index(1, 0, cp._presets_proxy.index(0, 0))
+        cp._presets_view.setCurrentIndex(rig_idx)
+        window._on_presets_loaded(window._preset_generation, context_presets)
+        assert cp._presets_view.currentIndex().data() == "rig (ma)"
 
     def test_switching_page_guards_unsaved_changes_and_pending_create(
         self, window, answers

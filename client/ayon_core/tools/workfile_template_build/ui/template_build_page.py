@@ -9,13 +9,19 @@ from qtpy import QtCore, QtWidgets
 from ayon_core.ui.components import AYButton, AYContainer, AYLabel
 
 from ..abstract import BuildContextItem
+from .utils import DIVIDER_COLOR, get_palette_color
+
+
+def _make_divider(parent: QtWidgets.QWidget) -> QtWidgets.QWidget:
+    divider = QtWidgets.QWidget(parent)
+    divider.setFixedHeight(1)
+    divider.setStyleSheet(f"background: {get_palette_color(DIVIDER_COLOR)};")
+    return divider
 
 
 class TemplateBuildPage(AYContainer):
-    """Build page with context switcher, template actions, and cleanup."""
+    """Publisher-style Build page with grouped actions and details."""
 
-    context_change_requested = QtCore.Signal()
-    context_reset_requested = QtCore.Signal()
     open_template_requested = QtCore.Signal()
     build_from_template_requested = QtCore.Signal()
     remove_loaded_assets_requested = QtCore.Signal()
@@ -23,138 +29,35 @@ class TemplateBuildPage(AYContainer):
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None):
         super().__init__(
             parent,
-            layout=AYContainer.Layout.VBox,
-            layout_margin=24,
-            layout_spacing=0,
+            layout=AYContainer.Layout.HBox,
+            layout_margin=10,
+            layout_spacing=12,
         )
 
-        card = AYContainer(
+        # --- Left column: Grouped actions ---
+        actions_panel = AYContainer(
             self,
             layout=AYContainer.Layout.VBox,
-            layout_margin=0,
-            layout_spacing=16,
-        )
-        card.setMinimumWidth(560)
-        card.setMaximumWidth(680)
-
-        header_row = AYContainer(
-            card,
-            layout=AYContainer.Layout.HBox,
+            variant=AYContainer.Variants.Low,
+            layout_margin=14,
             layout_spacing=10,
         )
-        header_icon = AYLabel(parent=header_row, icon="build", icon_size=24)
-        header_text = AYContainer(
-            header_row,
-            layout=AYContainer.Layout.VBox,
-            layout_spacing=4,
-        )
-        header_text.setSizePolicy(
-            QtWidgets.QSizePolicy.Expanding,
-            QtWidgets.QSizePolicy.Minimum,
-        )
-        title_label = AYLabel(
-            "Workfile Template Build",
-            parent=header_text,
-            bold=True,
-            rel_text_size=4,
-        )
-        subtitle_label = AYLabel(
-            (
-                "Switch context (folder and task types), open or build from"
-                " the workfile template, or remove loaded assets."
-            ),
-            parent=header_text,
+        actions_panel.setMinimumWidth(230)
+        actions_panel.setMaximumWidth(280)
+
+        actions_title = AYLabel("Actions", parent=actions_panel, bold=True)
+        actions_hint = AYLabel(
+            "Open or build from the configured template, or clean loaded"
+            " assets.",
+            parent=actions_panel,
             dim=True,
+            flexible=True,
         )
-        subtitle_label.setWordWrap(True)
-        subtitle_label.setSizePolicy(
-            QtWidgets.QSizePolicy.Expanding,
-            QtWidgets.QSizePolicy.Minimum,
-        )
-        header_text.add_widget(title_label)
-        header_text.add_widget(subtitle_label)
-        header_row.add_widget(header_icon, alignment=QtCore.Qt.AlignTop)
-        header_row.add_widget(header_text, stretch=1)
+        actions_hint.setWordWrap(True)
 
-        details = AYContainer(
-            card,
-            layout=AYContainer.Layout.VBox,
-            layout_spacing=8,
-        )
-        context_caption = AYLabel("Context", parent=details, dim=True)
-        context_row = AYContainer(
-            details,
-            layout=AYContainer.Layout.HBox,
-            layout_spacing=8,
-        )
-        context_info = AYContainer(
-            context_row,
-            layout=AYContainer.Layout.VBox,
-            layout_spacing=2,
-        )
-        context_value_label = AYLabel("", parent=context_info, bold=True)
-        context_value_label.setWordWrap(True)
-        context_types_label = AYLabel("", parent=context_info, dim=True)
-        context_types_label.setWordWrap(True)
-        context_info.add_widget(context_value_label)
-        context_info.add_widget(context_types_label)
-
-        change_context_btn = AYButton(
-            "Change Context",
-            parent=context_row,
-            variant=AYButton.Variants.Surface,
-            icon="folder",
-            tooltip="Choose a different folder and task context.",
-        )
-        reset_context_btn = AYButton(
-            "Reset",
-            parent=context_row,
-            variant=AYButton.Variants.Surface,
-            icon="undo",
-            tooltip="Reset back to the scene context.",
-        )
-        reset_context_btn.setVisible(False)
-        context_row.add_widget(context_info, stretch=1)
-        context_row.add_widget(change_context_btn)
-        context_row.add_widget(reset_context_btn)
-
-        template_caption = AYLabel("Template file", parent=details, dim=True)
-        template_path_label = AYLabel("", parent=details)
-        template_path_label.setWordWrap(True)
-        template_path_label.setTextInteractionFlags(
-            QtCore.Qt.TextSelectableByMouse
-        )
-
-        loaded_caption = AYLabel("Loaded assets", parent=details, dim=True)
-        loaded_assets_label = AYLabel("", parent=details)
-
-        details.add_widget(context_caption)
-        details.add_widget(context_row)
-        details.layout().addSpacing(4)
-        details.add_widget(template_caption)
-        details.add_widget(template_path_label)
-        details.layout().addSpacing(4)
-        details.add_widget(loaded_caption)
-        details.add_widget(loaded_assets_label)
-
-        actions_row = AYContainer(
-            card,
-            layout=AYContainer.Layout.HBox,
-            layout_spacing=8,
-        )
-        open_template_btn = AYButton(
-            "Open Template",
-            parent=actions_row,
-            variant=AYButton.Variants.Surface,
-            icon="description",
-            tooltip=(
-                "Open the template file set in settings for the context."
-                " Unsaved changes in the scene are lost."
-            ),
-        )
         build_template_btn = AYButton(
             "Build from Template",
-            parent=actions_row,
+            parent=actions_panel,
             variant=AYButton.Variants.Filled,
             icon="build",
             tooltip=(
@@ -162,38 +65,151 @@ class TemplateBuildPage(AYContainer):
                 " and populate its placeholders."
             ),
         )
+        open_template_btn = AYButton(
+            "Open Template",
+            parent=actions_panel,
+            variant=AYButton.Variants.Surface,
+            icon="description",
+            tooltip=(
+                "Open the template file set in settings for the context."
+                " Unsaved changes in the scene are lost."
+            ),
+        )
         remove_loaded_btn = AYButton(
             "Remove All Loaded Assets",
-            parent=actions_row,
+            parent=actions_panel,
             variant=AYButton.Variants.Surface,
             icon="delete",
             tooltip="Remove all loaded containers from the current scene.",
         )
-        actions_row.add_widget(open_template_btn)
-        actions_row.add_widget(build_template_btn)
-        actions_row.add_widget(remove_loaded_btn)
-        actions_row.addStretch(1)
 
-        card.add_widget(header_row)
-        card.add_widget(details)
-        card.add_widget(actions_row)
+        actions_panel.add_widget(actions_title)
+        actions_panel.add_widget(actions_hint)
+        actions_panel.layout().addSpacing(2)
+        actions_panel.add_widget(build_template_btn)
+        actions_panel.add_widget(open_template_btn)
+        actions_panel.add_widget(_make_divider(actions_panel))
+        actions_panel.add_widget(remove_loaded_btn)
+        actions_panel.addStretch(1)
 
-        center_row = AYContainer(
+        # --- Right column: Intro and status details ---
+        info_column = AYContainer(
             self,
-            layout=AYContainer.Layout.HBox,
+            layout=AYContainer.Layout.VBox,
             layout_margin=0,
-            layout_spacing=0,
+            layout_spacing=10,
         )
-        center_row.addStretch(1)
-        center_row.add_widget(card, stretch=1)
-        center_row.addStretch(1)
 
-        self.layout().addStretch(1)
-        self.add_widget(center_row)
-        self.layout().addStretch(2)
+        intro_card = AYContainer(
+            info_column,
+            layout=AYContainer.Layout.VBox,
+            variant=AYContainer.Variants.Low,
+            layout_margin=14,
+            layout_spacing=6,
+        )
+        header_row = AYContainer(
+            intro_card,
+            layout=AYContainer.Layout.HBox,
+            layout_spacing=10,
+        )
+        header_icon = AYLabel(parent=header_row, icon="build", icon_size=22)
+        title_label = AYLabel(
+            "Workfile Template Build",
+            parent=header_row,
+            bold=True,
+            rel_text_size=3,
+        )
+        header_row.add_widget(header_icon, alignment=QtCore.Qt.AlignVCenter)
+        header_row.add_widget(title_label, stretch=1)
 
-        change_context_btn.clicked.connect(self.context_change_requested)
-        reset_context_btn.clicked.connect(self.context_reset_requested)
+        subtitle_label = AYLabel(
+            (
+                "Open the template workfile for the active context, build the"
+                " scene from it, or clean up loaded assets. Use the context"
+                " selector in the top bar to preview or build for a different"
+                " folder or task."
+            ),
+            parent=intro_card,
+            dim=True,
+            flexible=True,
+        )
+        subtitle_label.setWordWrap(True)
+        intro_card.add_widget(header_row)
+        intro_card.add_widget(subtitle_label)
+
+        details_card = AYContainer(
+            info_column,
+            layout=AYContainer.Layout.VBox,
+            variant=AYContainer.Variants.Low,
+            layout_margin=14,
+            layout_spacing=10,
+        )
+
+        context_section = AYContainer(
+            details_card,
+            layout=AYContainer.Layout.VBox,
+            layout_spacing=2,
+        )
+        context_caption = AYLabel(
+            "Context", parent=context_section, dim=True
+        )
+        context_value_label = AYLabel(
+            "", parent=context_section, bold=True, flexible=True
+        )
+        context_value_label.setWordWrap(True)
+        context_types_label = AYLabel(
+            "", parent=context_section, dim=True, flexible=True
+        )
+        context_types_label.setWordWrap(True)
+        context_section.add_widget(context_caption)
+        context_section.add_widget(context_value_label)
+        context_section.add_widget(context_types_label)
+
+        template_section = AYContainer(
+            details_card,
+            layout=AYContainer.Layout.VBox,
+            layout_spacing=2,
+        )
+        template_caption = AYLabel(
+            "Template file", parent=template_section, dim=True
+        )
+        template_path_label = AYLabel(
+            "",
+            parent=template_section,
+            elide_mode=QtCore.Qt.ElideMiddle,
+            copy_text=True,
+        )
+        template_section.add_widget(template_caption)
+        template_section.add_widget(template_path_label)
+
+        loaded_section = AYContainer(
+            details_card,
+            layout=AYContainer.Layout.VBox,
+            layout_spacing=2,
+        )
+        loaded_caption = AYLabel(
+            "Loaded assets", parent=loaded_section, dim=True
+        )
+        loaded_assets_label = AYLabel(
+            "", parent=loaded_section, flexible=True
+        )
+        loaded_assets_label.setWordWrap(True)
+        loaded_section.add_widget(loaded_caption)
+        loaded_section.add_widget(loaded_assets_label)
+
+        details_card.add_widget(context_section)
+        details_card.add_widget(_make_divider(details_card))
+        details_card.add_widget(template_section)
+        details_card.add_widget(_make_divider(details_card))
+        details_card.add_widget(loaded_section)
+
+        info_column.add_widget(intro_card)
+        info_column.add_widget(details_card)
+        info_column.addStretch(1)
+
+        self.add_widget(actions_panel)
+        self.add_widget(info_column, stretch=1)
+
         open_template_btn.clicked.connect(self.open_template_requested)
         build_template_btn.clicked.connect(
             self.build_from_template_requested
@@ -202,8 +218,6 @@ class TemplateBuildPage(AYContainer):
 
         self._context_value_label = context_value_label
         self._context_types_label = context_types_label
-        self._change_context_btn = change_context_btn
-        self._reset_context_btn = reset_context_btn
         self._template_path_label = template_path_label
         self._loaded_assets_label = loaded_assets_label
         self._open_template_btn = open_template_btn
@@ -219,7 +233,6 @@ class TemplateBuildPage(AYContainer):
         if context_item.is_override:
             label = "{} (override)".format(label)
         self._context_value_label.setText(label)
-        self._reset_context_btn.setVisible(context_item.is_override)
 
         type_parts = []
         if context_item.folder_type:
@@ -230,9 +243,8 @@ class TemplateBuildPage(AYContainer):
         self._context_types_label.setVisible(bool(type_parts))
 
     def set_context_enabled(self, enabled: bool) -> None:
-        """Allow choosing a different build context on the Build page."""
-        self._change_context_btn.setEnabled(enabled)
-        self._reset_context_btn.setEnabled(enabled)
+        """No-op kept for backward compatibility; context lives in top bar."""
+        return None
 
     def set_loaded_assets_state(
         self, supported: bool, count: Optional[int] = None
@@ -264,6 +276,7 @@ class TemplateBuildPage(AYContainer):
 
         if has_template:
             self._template_path_label.setText(template_path)
+            self._template_path_label.setToolTip(template_path)
             suffix = "\n\n{}".format(template_path)
             self._open_template_btn.setToolTip(
                 self._open_template_tooltip + suffix
@@ -273,10 +286,9 @@ class TemplateBuildPage(AYContainer):
             )
             return
 
-        reason = (
-            'No template is set in settings for the context.'
-        )
+        reason = "No template is set in settings for the context."
         self._template_path_label.setText(reason)
+        self._template_path_label.setToolTip("")
         self._open_template_btn.setToolTip(
             "{}\n{}".format(reason, self._open_template_tooltip)
         )

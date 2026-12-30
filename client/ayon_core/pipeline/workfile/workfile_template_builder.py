@@ -1888,13 +1888,13 @@ class PlaceholderPlugin(ABC):
             )
         ]
 
-    def get_placeholder_loader_args_items(
-        self, placeholder_data, preserve_existing=False
-    ):
-        """Enum items for loader arguments of the selected loader."""
+    def get_placeholder_loader_option_defs(
+        self, placeholder_data
+    ) -> Optional[list[attribute_definitions.AbstractAttrDef]]:
+        """Typed attribute definitions for options of the selected loader."""
         if isinstance(self, PlaceholderLoadMixin):
-            return self.get_load_placeholder_loader_args_items(
-                placeholder_data, preserve_existing=preserve_existing
+            return self.get_load_placeholder_loader_option_defs(
+                placeholder_data
             )
 
         return None
@@ -2421,50 +2421,6 @@ def _get_loader_option_defs(
     return option_defs
 
 
-def _build_loader_args_items_from_defs(
-    option_defs: list[attribute_definitions.AbstractAttrDef],
-) -> list[dict[str, Any]]:
-    """Build EnumDef items from a loader's option definitions."""
-    entries: list[dict[str, Any]] = []
-    for opt in option_defs:
-        if not opt.is_value_def:
-            continue
-        opt_label = opt.label or opt.key
-        if isinstance(opt, attribute_definitions.EnumDef):
-            for choice in opt.items:
-                entries.append({
-                    "label": f"{opt_label}: {choice['label']}",
-                    "value": repr({opt.key: choice["value"]}),
-                })
-        elif isinstance(opt, attribute_definitions.BoolDef):
-            for flag in (True, False):
-                entries.append({
-                    "label": f"{opt_label}: {flag}",
-                    "value": repr({opt.key: flag}),
-                })
-        else:
-            entries.append({
-                "label": f"{opt_label}: {opt.default}",
-                "value": repr({opt.key: opt.default}),
-            })
-
-    if not entries:
-        return [{"label": "<No options>", "value": ""}]
-    return [{"label": "<Default>", "value": ""}, *entries]
-
-
-DEFAULT_LOAD_PRESET_PRODUCT_BASE_TYPES = (
-    "animation",
-    "camera",
-    "layout",
-    "look",
-    "model",
-    "pointcache",
-    "rig",
-    "usd",
-)
-
-
 class PlaceholderLoadMixin(object):
     """Mixin prepared for loading placeholder plugins.
 
@@ -2477,8 +2433,6 @@ class PlaceholderLoadMixin(object):
     - 'load_failed' - called when loading of one representation failed
     - 'load_succeed' - called when loading of one representation succeeded
     """
-
-    default_preset_product_base_types = DEFAULT_LOAD_PRESET_PRODUCT_BASE_TYPES
 
     def _iter_sorted_loaders(self):
         """Yield ``(loader_name, loader)`` prioritized for current host."""
@@ -2615,19 +2569,6 @@ class PlaceholderLoadMixin(object):
         }
         enum_items = self.get_load_placeholder_enum_items(initial_data)
 
-        selected_loader = options.get("loader")
-        if not selected_loader and enum_items["loader"]:
-            selected_loader = enum_items["loader"][0].get("value")
-        loader_args_items, selected_loader_args = (
-            self._resolve_loader_args_enum_items(
-                selected_loader,
-                existing_value=options.get("loader_args") or "",
-            )
-        )
-        has_loader_args = any(
-            item.get("value") not in (None, "") for item in loader_args_items
-        )
-
         return [
             attribute_definitions.UISeparatorDef(),
             attribute_definitions.UILabelDef("**What to load**"),
@@ -2695,19 +2636,17 @@ class PlaceholderLoadMixin(object):
                     "\nField is case sensitive."
                 )
             ),
-            attribute_definitions.EnumDef(
+            attribute_definitions.TextDef(
                 "loader_args",
                 label="Loader Arguments",
-                default=selected_loader_args,
-                items=loader_args_items,
-                enabled=has_loader_args,
+                default=options.get("loader_args") or "",
+                placeholder='e.g. {"count": 2}',
                 tooltip=(
                     "Loader Arguments\n"
-                    "\nDefines loader-specific arguments used to load"
-                    " assets."
-                    "\nAvailable options come from the selected Loader and"
-                    " are disabled when the loader has none."
-                )
+                    "\nDefines loader-specific arguments used to load assets."
+                    "\nShould be a valid Python dictionary when edited"
+                    " directly."
+                ),
             ),
             attribute_definitions.NumberDef(
                 "order",
@@ -3514,55 +3453,8 @@ class PlaceholderLoadMixin(object):
         return presets
 
     def get_load_default_presets(self) -> list[PlaceholderPreset]:
-        """Return default load presets from loaders registered in the host."""
-        sorted_loaders = self._iter_sorted_loaders()
-        if not sorted_loaders:
-            return []
-
-        product_base_types: set[str] = set()
-        for _name, loader in sorted_loaders:
-            raw_types = getattr(loader, "product_base_types", None)
-            if raw_types is None:
-                raw_types = getattr(loader, "product_types", None)
-            if raw_types:
-                product_base_types.update(raw_types)
-        product_base_types.discard("*")
-        allowed = self.default_preset_product_base_types
-        if allowed is not None:
-            product_base_types &= set(allowed)
-
-        presets: list[PlaceholderPreset] = []
-        for pbt in sorted(product_base_types):
-            chosen = next(
-                (
-                    (name, loader)
-                    for name, loader in sorted_loaders
-                    if _is_loader_compatible_with_product_base_type(
-                        loader, pbt
-                    )
-                ),
-                None,
-            )
-            if chosen is None:
-                continue
-            loader_name, loader = chosen
-            loader_label = getattr(loader, "label", None) or loader_name
-            presets.append(
-                PlaceholderPreset(
-                label=f"{pbt} (Current folder)",
-                description=f"{loader_label} \u00b7 Host default",
-                group="Default",
-                data={
-                    "builder_type": "context_folder",
-                    "product_base_type": pbt,
-                    "representation": "",
-                    "version": "latest",
-                    "loader": loader_name,
-                    "folder_path": "",
-                    "product_name": "",
-                },
-            ))
-        return presets
+        """Return default load presets independent of scene context."""
+        return []
 
     def get_load_placeholder_enum_items(
         self,
@@ -3687,54 +3579,17 @@ class PlaceholderLoadMixin(object):
             return dict(placeholder_data, representation="")
         return placeholder_data
 
-    def _resolve_loader_args_enum_items(
-        self,
-        loader_name: Optional[str],
-        existing_value: Any = "",
-    ) -> tuple[list[dict[str, Any]], str]:
-        """Build loader_args items and normalize an existing selection."""
-        option_defs: list[attribute_definitions.AbstractAttrDef] = []
-        if loader_name:
-            loader = self.builder.get_loaders_by_name().get(loader_name)
-            if loader is not None:
-                option_defs = _get_loader_option_defs(loader)
-        items = _build_loader_args_items_from_defs(option_defs)
-
-        existing_str = (
-            repr(existing_value)
-            if isinstance(existing_value, dict)
-            else (existing_value or "")
-        )
-        if not existing_str:
-            return items, ""
-
-        parsed_existing = self.parse_loader_args(existing_str)
-        if parsed_existing:
-            for item in items:
-                val = item.get("value")
-                if val and self.parse_loader_args(val) == parsed_existing:
-                    return items, val
-        if any(item.get("value") == existing_str for item in items):
-            return items, existing_str
-        items.append({"label": existing_str, "value": existing_str})
-        return items, existing_str
-
-    def get_load_placeholder_loader_args_items(
-        self,
-        placeholder_data: dict[str, Any],
-        preserve_existing: bool = False,
-    ) -> list[dict[str, Any]]:
-        """Return loader_args enum items for the selected loader."""
-        existing = (
-            placeholder_data.get("loader_args") or ""
-            if preserve_existing
-            else ""
-        )
-        items, _ = self._resolve_loader_args_enum_items(
-            placeholder_data.get("loader"),
-            existing_value=existing,
-        )
-        return items
+    def get_load_placeholder_loader_option_defs(
+        self, placeholder_data: dict[str, Any]
+    ) -> list[attribute_definitions.AbstractAttrDef]:
+        """Return AbstractAttrDef copies for the selected loader's options."""
+        loader_name = (placeholder_data or {}).get("loader")
+        if not loader_name:
+            return []
+        loader = self.builder.get_loaders_by_name().get(loader_name)
+        if loader is None:
+            return []
+        return _get_loader_option_defs(loader)
 
     def _before_placeholder_load(self, placeholder):
         """Can be overridden. It's called before placeholder representations

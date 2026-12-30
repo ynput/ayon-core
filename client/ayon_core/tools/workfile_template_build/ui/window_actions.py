@@ -114,8 +114,8 @@ class WindowActionsMixin:
             self._show_unexpected_error("Failed to open the template")
         finally:
             self._set_busy(False)
-        if result is not None:
-            self._show_action_error(result)
+        if result is not None and not self._show_action_error(result):
+            self._set_status_text("")
 
     def _on_build_from_template_request(self):
         if not self._confirm_discard_changes():
@@ -174,9 +174,11 @@ class WindowActionsMixin:
         """
         steps = self._controller.get_build_steps()
         if not steps:
+            self._status_has_report = False
             self._build_status_btn.setVisible(False)
             self._update_status_bar_visibility()
             return
+        self._status_has_report = True
 
         failed = [step for step in steps if step.status == "failed"]
         skipped = [step for step in steps if step.status == "skipped"]
@@ -274,6 +276,8 @@ class WindowActionsMixin:
         )
 
     def _on_show_build_report(self, close_builder: bool = False):
+        if not close_builder and not self._status_has_report:
+            return
         dialog = getattr(self, "_build_report_dialog", None)
         if dialog is None:
             dialog = BuildReportDialog(self._controller, parent=self)

@@ -25,6 +25,8 @@ from .placeholders_widget import PlaceholdersWidget
 from .utils import (
     CELL_PADDING,
     CREATE_ICON,
+    DIVIDER_COLOR,
+    get_palette_color,
     get_placeholder_icon,
 )
 
@@ -33,12 +35,12 @@ IS_CUSTOM_ROLE = QtCore.Qt.UserRole + 2
 CUSTOM_PLUGIN_ID_ROLE = QtCore.Qt.UserRole + 3
 IS_GROUP_ROLE = QtCore.Qt.UserRole + 4
 
-STARTER_PRESETS_GROUP = "Starter presets"
 OTHER_PLACEHOLDERS_GROUP = "Other placeholders"
+GROUP_SEPARATOR_SPACE = 10
 
 
 class _ListItemDelegate(TreeViewItemDelegate):
-    """Tree delegate with horizontal padding aligned with headers."""
+    """Tree delegate with horizontal padding and category separators."""
 
     def _tv_styles(self) -> dict[str, dict]:
         if self._styles_cache is None:
@@ -48,6 +50,46 @@ class _ListItemDelegate(TreeViewItemDelegate):
             base_style["item-padding"] = [vertical_padding, CELL_PADDING]
             self._styles_cache = dict(styles, base=base_style)
         return self._styles_cache
+
+    @staticmethod
+    def _needs_separator(index: QtCore.QModelIndex) -> bool:
+        return bool(index.data(IS_GROUP_ROLE)) and index.row() > 0
+
+    def sizeHint(
+        self,
+        option: QtWidgets.QStyleOptionViewItem,
+        index: QtCore.QModelIndex,
+    ) -> QtCore.QSize:
+        size = super().sizeHint(option, index)
+        if self._needs_separator(index):
+            return QtCore.QSize(
+                size.width(), size.height() + GROUP_SEPARATOR_SPACE
+            )
+        return size
+
+    def paint(
+        self,
+        painter: QtGui.QPainter,
+        option: QtWidgets.QStyleOptionViewItem,
+        index: QtCore.QModelIndex,
+    ) -> None:
+        if self._needs_separator(index):
+            y = option.rect.top() + GROUP_SEPARATOR_SPACE // 2
+            painter.save()
+            divider = QtGui.QColor(get_palette_color(DIVIDER_COLOR))
+            painter.setPen(QtGui.QPen(divider, 1))
+            painter.drawLine(
+                option.rect.left() + CELL_PADDING,
+                y,
+                option.rect.right() - CELL_PADDING,
+                y,
+            )
+            painter.restore()
+            shifted = QtWidgets.QStyleOptionViewItem(option)
+            shifted.rect = option.rect.adjusted(0, GROUP_SEPARATOR_SPACE, 0, 0)
+            super().paint(painter, shifted, index)
+            return
+        super().paint(painter, option, index)
 
 
 def _make_tree_view(parent: QtWidgets.QWidget) -> AYTreeView:
@@ -65,7 +107,7 @@ def _make_tree_view(parent: QtWidgets.QWidget) -> AYTreeView:
     view.setItemsExpandable(True)
     view.setExpandsOnDoubleClick(False)
     view.setAlternatingRowColors(False)
-    view.setUniformRowHeights(True)
+    view.setUniformRowHeights(False)
     view.setHeaderHidden(True)
     view.setSelectionMode(QtWidgets.QAbstractItemView.SingleSelection)
     view.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
@@ -91,19 +133,21 @@ def _make_group_item(label: str) -> QtGui.QStandardItem:
 def _make_preset_item(preset: PlaceholderPresetItem) -> QtGui.QStandardItem:
     """Create a selectable preset leaf item."""
     plugin_label = preset.plugin_label or ""
-    if plugin_label and plugin_label != preset.label:
-        display_label = f"{plugin_label}: {preset.label}"
-    else:
-        display_label = preset.label
-    item = QtGui.QStandardItem(display_label)
+    item = QtGui.QStandardItem(preset.label)
     icon = get_placeholder_icon(preset.icon)
     if icon is not None:
         item.setIcon(icon)
-    tooltip = preset.label
+    title = (
+        f"{plugin_label} \u2014 {preset.label}"
+        if plugin_label and plugin_label != preset.label
+        else preset.label
+    )
     if preset.group and preset.description:
-        tooltip = f"{preset.label}\n{preset.group} \u00b7 {preset.description}"
+        tooltip = f"{title}\n{preset.group} \u00b7 {preset.description}"
     elif preset.description or preset.group:
-        tooltip = f"{preset.label}\n{preset.description or preset.group}"
+        tooltip = f"{title}\n{preset.description or preset.group}"
+    else:
+        tooltip = title
     item.setEditable(False)
     item.setToolTip(tooltip)
     item.setData(preset, PRESET_ITEM_ROLE)
@@ -133,13 +177,12 @@ def _make_custom_item(plugin_item: PlaceholderPluginItem) -> QtGui.QStandardItem
 class CreatePlaceholdersPage(AYContainer):
     """Two-column Create page with grouped presets and created placeholders.
 
-    Left column lists context-discovered presets, curated starter presets,
-    and other/custom placeholder plugins in collapsible groups (omitting empty
-    groups). Right column shows placeholders already created in the scene.
+    Left column lists context-discovered presets and other/custom placeholder
+    plugins in collapsible groups (omitting empty groups). Right column shows
+    placeholders already created in the scene.
     """
 
     preset_create_requested = QtCore.Signal(object)
-    preset_configure_requested = QtCore.Signal(object)
     custom_create_requested = QtCore.Signal(str)
     edit_placeholder_requested = QtCore.Signal(str)
     select_in_scene_requested = QtCore.Signal(str)
@@ -207,13 +250,6 @@ class CreatePlaceholdersPage(AYContainer):
             layout=AYContainer.Layout.HBox,
             layout_spacing=6,
         )
-        configure_btn = AYButton(
-            "Configure...",
-            parent=presets_footer,
-            variant=AYButton.Variants.Surface,
-            icon="tune",
-            tooltip="Open this preset in Settings before creating.",
-        )
         create_btn = AYButton(
             "Create",
             parent=presets_footer,
@@ -221,10 +257,8 @@ class CreatePlaceholdersPage(AYContainer):
             icon=CREATE_ICON,
             tooltip="Create a placeholder from the selected preset.",
         )
-        configure_btn.setEnabled(False)
         create_btn.setEnabled(False)
         presets_footer.addStretch(1)
-        presets_footer.add_widget(configure_btn)
         presets_footer.add_widget(create_btn)
 
         presets_panel.add_widget(presets_header)
@@ -283,7 +317,6 @@ class CreatePlaceholdersPage(AYContainer):
         )
         presets_view.doubleClicked.connect(self._on_preset_double_clicked)
         create_btn.clicked.connect(self._on_create_clicked)
-        configure_btn.clicked.connect(self._on_configure_clicked)
         created_placeholders.selection_changed.connect(
             self._on_created_selection_changed
         )
@@ -305,7 +338,6 @@ class CreatePlaceholdersPage(AYContainer):
         self._presets_loading_label = presets_loading_label
         self._presets_filter = presets_filter
         self._preset_desc_label = preset_desc_label
-        self._configure_btn = configure_btn
         self._create_btn = create_btn
         self._created_placeholders = created_placeholders
         self._edit_settings_btn = edit_settings_btn
@@ -382,7 +414,6 @@ class CreatePlaceholdersPage(AYContainer):
             context_groups: dict[
                 tuple[str, str], list[QtGui.QStandardItem]
             ] = {}
-            starter_groups: dict[str, list[QtGui.QStandardItem]] = {}
             blank_defaults_by_plugin: dict[
                 str, list[PlaceholderPresetItem]
             ] = {}
@@ -391,11 +422,7 @@ class CreatePlaceholdersPage(AYContainer):
                 group = preset.group or "Default"
                 plugin_label = preset.plugin_label or ""
                 if group == "Default":
-                    if preset.data:
-                        starter_groups.setdefault(plugin_label, []).append(
-                            _make_preset_item(preset)
-                        )
-                    else:
+                    if not preset.data:
                         blank_defaults_by_plugin.setdefault(
                             preset.plugin_identifier, []
                         ).append(preset)
@@ -427,14 +454,6 @@ class CreatePlaceholdersPage(AYContainer):
                         f"{plugin_label} \u2014 {group_name}"
                         if plugin_label
                         else group_name
-                    )
-                    sections.append((header, items))
-            for plugin_label, items in starter_groups.items():
-                if items:
-                    header = (
-                        f"{plugin_label} \u2014 {STARTER_PRESETS_GROUP}"
-                        if plugin_label
-                        else STARTER_PRESETS_GROUP
                     )
                     sections.append((header, items))
             if other_items:
@@ -537,41 +556,32 @@ class CreatePlaceholdersPage(AYContainer):
         if is_custom:
             self._create_btn.setText("Create custom...")
             self._create_btn.setEnabled(self._builder_available)
-            self._configure_btn.setEnabled(False)
             self._preset_desc_label.setText(
                 "Create a custom placeholder and configure all options."
             )
         elif preset is not None:
             self._create_btn.setText("Create")
             self._create_btn.setEnabled(self._builder_available)
-            self._configure_btn.setEnabled(self._builder_available)
             self._preset_desc_label.setText(preset.description)
         else:
             self._create_btn.setText("Create")
             self._create_btn.setEnabled(False)
-            self._configure_btn.setEnabled(False)
             self._preset_desc_label.setText("")
 
     def _on_create_clicked(self) -> None:
-        self._trigger_create(configure=False)
-
-    def _on_configure_clicked(self) -> None:
-        self._trigger_create(configure=True)
+        self._trigger_create()
 
     def _on_preset_double_clicked(self, index: QtCore.QModelIndex) -> None:
         if not index.isValid() or bool(index.data(IS_GROUP_ROLE)):
             return
-        self._trigger_create(configure=False)
+        self._trigger_create()
 
-    def _trigger_create(self, configure: bool) -> None:
+    def _trigger_create(self) -> None:
         if not self._builder_available:
             return
         preset, is_custom, custom_plugin_id = self._selected_preset_payload()
         if preset is not None:
-            if configure:
-                self.preset_configure_requested.emit(preset)
-            else:
-                self.preset_create_requested.emit(preset)
+            self.preset_create_requested.emit(preset)
         elif is_custom and custom_plugin_id:
             self.custom_create_requested.emit(custom_plugin_id)
 

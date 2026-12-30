@@ -491,24 +491,23 @@ class WorkfileTemplateBuilderController(BuildResultsMixin):
         )
         return items
 
-    def get_placeholder_loader_args_items(
+    def get_placeholder_loader_option_defs(
         self,
         plugin_identifier: str,
         placeholder_data: dict[str, Any],
-        preserve_existing: bool = False,
-    ) -> Optional[list[dict[str, Any]]]:
-        """Return loader_args enum items exposed by the selected loader."""
+    ) -> Optional[list[AbstractAttrDef]]:
+        """Return typed option definitions exposed by the selected loader."""
         plugin = self._get_plugin(plugin_identifier)
         if plugin is None:
             return None
 
         try:
-            return plugin.get_placeholder_loader_args_items(
-                placeholder_data, preserve_existing=preserve_existing
+            return plugin.get_placeholder_loader_option_defs(
+                placeholder_data
             )
         except Exception:
             self._log.warning(
-                "Failed to collect loader arguments of placeholder plugin"
+                "Failed to collect loader options of placeholder plugin"
                 f" '{plugin_identifier}'.",
                 exc_info=True,
             )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import copy
 import traceback
 from typing import Any, Optional
@@ -47,6 +48,19 @@ OPTIONS_CONTENT_OBJECT_NAME = "PlaceholderOptionsContent"
 
 CREATE_MODE = "create"
 EDIT_MODE = "edit"
+
+
+def _parse_loader_args_dict(raw: Any) -> dict[str, Any]:
+    """Parse a Python dict literal string (or dict) into a dict."""
+    if not raw:
+        return {}
+    if isinstance(raw, dict):
+        return dict(raw)
+    try:
+        parsed = ast.literal_eval(raw)
+    except Exception:
+        return {}
+    return dict(parsed) if isinstance(parsed, dict) else {}
 
 
 def _polish_options(attrs_widget: AttributeDefinitionsWidget) -> None:
@@ -290,6 +304,25 @@ class PlaceholderEditorWidget(AYContainer):
         options_error_widget.setVisible(False)
         attrs_wrapper_layout.insertWidget(0, options_error_widget, 0)
 
+        # Dynamic typed sub-fields for the selected loader's options.
+        loader_args_section = AYContainer(
+            attrs_wrapper,
+            layout=AYContainer.Layout.VBox,
+            layout_margin=0,
+            layout_spacing=6,
+        )
+        loader_args_sep = QtWidgets.QWidget(loader_args_section)
+        loader_args_sep.setObjectName("Separator")
+        loader_args_header = AYLabel(
+            "Loader Arguments",
+            parent=loader_args_section,
+            bold=True,
+        )
+        loader_args_section.add_widget(loader_args_sep)
+        loader_args_section.add_widget(loader_args_header)
+        loader_args_section.setVisible(False)
+        attrs_wrapper_layout.insertWidget(1, loader_args_section, 0)
+
         # --- Preview ---
         preview_widget = PreviewWidget(self)
 
@@ -356,11 +389,15 @@ class PlaceholderEditorWidget(AYContainer):
         self._dynamic_timer = dynamic_timer
         self._options_error_widget = options_error_widget
         self._options_error_label = options_error_label
+        self._loader_args_section = loader_args_section
 
         self._mode = CREATE_MODE
         self._plugin_identifier: Optional[str] = None
         self._scene_identifier: Optional[str] = None
         self._attrs_widget: Optional[AttributeDefinitionsWidget] = None
+        self._loader_args_widget: Optional[AttributeDefinitionsWidget] = None
+        self._loader_args_defaults: dict[str, Any] = {}
+        self._loader_args_extra: dict[str, Any] = {}
         self._original_values: dict[str, Any] = {}
         self._default_values: dict[str, Any] = {}
         self._last_dynamic_values: Optional[dict[str, Any]] = None
@@ -496,8 +533,8 @@ class PlaceholderEditorWidget(AYContainer):
         )
         self._syncing_loader_args = True
         try:
-            self._sync_loader_args(values, preserve_existing=True)
             self._attrs_widget.set_value(copy.deepcopy(values))
+            self._sync_loader_args(values, preserve_existing=True)
         finally:
             self._syncing_loader_args = False
         self._active_product_base_type = values.get("product_base_type")
@@ -670,6 +707,7 @@ class PlaceholderEditorWidget(AYContainer):
         else:
             self._original_values = current_values
 
+        self._sync_loader_args(current_values, preserve_existing=True)
         self._update_confirm_state()
         self._request_dynamic_update()
 
@@ -695,6 +733,7 @@ class PlaceholderEditorWidget(AYContainer):
 
     def _remove_attrs_widget(self) -> None:
         self._hide_options_error()
+        self._remove_loader_args_widget()
         self._active_loader_name = None
         self._active_product_base_type = None
         self._product_base_type_changed = False
@@ -705,6 +744,37 @@ class PlaceholderEditorWidget(AYContainer):
         self._attrs_widget.deleteLater()
         self._attrs_widget = None
         self._original_values = {}
+
+    def _remove_loader_args_widget(self) -> None:
+        """Tear down dynamic loader option sub-fields and hide the section."""
+        self._loader_args_defaults = {}
+        self._loader_args_extra = {}
+        self._loader_args_section.setVisible(False)
+        if self._loader_args_widget is None:
+            return
+        self._loader_args_section.layout().removeWidget(
+            self._loader_args_widget
+        )
+        self._loader_args_widget.setVisible(False)
+        self._loader_args_widget.deleteLater()
+        self._loader_args_widget = None
+
+    def _set_raw_loader_args_row_state(
+        self, visible: bool, enabled: bool = True
+    ) -> None:
+        """Show/hide and enable/disable the raw loader_args TextDef row."""
+        if self._attrs_widget is None:
+            return
+        args_widget = self._attrs_widget.get_attr_widget("loader_args")
+        if args_widget is None:
+            return
+        args_widget.setVisible(visible)
+        label_widget = self._attrs_widget._labels_by_id.get(
+            args_widget.attr_def.id
+        )
+        if label_widget is not None:
+            label_widget.setVisible(visible)
+        self._attrs_widget.set_enabled({"loader_args": enabled})
 
     def _update_confirm_state(self) -> None:
         has_changes = self.has_unsaved_changes()
@@ -755,33 +825,106 @@ class PlaceholderEditorWidget(AYContainer):
         values: dict[str, Any],
         preserve_existing: bool = False,
     ) -> None:
-        """Refresh loader_args enum items and enabled state for loader."""
+        """Render typed sub-fields for the selected loader's options."""
         if (
             self._attrs_widget is None
             or self._plugin_identifier is None
             or self._attrs_widget.get_attr_widget("loader_args") is None
         ):
+            self._remove_loader_args_widget()
             return
 
         self._active_loader_name = values.get("loader")
-        items = self._controller.get_placeholder_loader_args_items(
-            self._plugin_identifier,
-            values,
-            preserve_existing=preserve_existing,
+        option_defs = self._controller.get_placeholder_loader_option_defs(
+            self._plugin_identifier, values
         )
-        if items is None:
+        if option_defs is None:
+            self._remove_loader_args_widget()
             return
 
-        has_options = any(
-            item.get("value") not in (None, "") for item in items
+        self._remove_loader_args_widget()
+        raw_args = values.get("loader_args") or "" if preserve_existing else ""
+        if not preserve_existing and values.get("loader_args"):
+            prev = self._syncing_loader_args
+            self._syncing_loader_args = True
+            try:
+                self._attrs_widget.set_value({"loader_args": ""})
+            finally:
+                self._syncing_loader_args = prev
+
+        value_defs = [opt for opt in option_defs if opt.is_value_def]
+        if not value_defs:
+            self._set_raw_loader_args_row_state(
+                visible=True, enabled=bool(raw_args)
+            )
+            return
+
+        self._set_raw_loader_args_row_state(visible=False, enabled=True)
+        sub_widget = AttributeDefinitionsWidget(
+            option_defs, self._loader_args_section
         )
+        _polish_options(sub_widget)
+        defaults = copy.deepcopy(sub_widget.current_value())
+        parsed = _parse_loader_args_dict(raw_args)
+        known = {k: v for k, v in parsed.items() if k in defaults}
+        extra = {k: v for k, v in parsed.items() if k not in defaults}
+        self._loader_args_defaults = defaults
+        self._loader_args_extra = extra
+
         prev = self._syncing_loader_args
         self._syncing_loader_args = True
         try:
-            self._attrs_widget.set_enum_items({"loader_args": items})
-            self._attrs_widget.set_enabled({"loader_args": has_options})
+            if known:
+                sub_widget.set_value(known)
         finally:
             self._syncing_loader_args = prev
+
+        sub_widget.value_changed.connect(self._on_loader_args_sub_value_change)
+        self._loader_args_section.add_widget(sub_widget)
+        self._loader_args_widget = sub_widget
+        self._loader_args_section.setVisible(True)
+
+    def _on_loader_args_sub_value_change(
+        self, value=None, attr_id=None
+    ) -> None:
+        """Serialize modified loader option sub-fields into loader_args."""
+        if (
+            self._syncing_loader_args
+            or self._attrs_widget is None
+            or self._loader_args_widget is None
+        ):
+            return
+
+        sub_values = self._loader_args_widget.current_value()
+        overrides = copy.deepcopy(self._loader_args_extra)
+        for key, val in sub_values.items():
+            if val != self._loader_args_defaults.get(key):
+                overrides[key] = val
+
+        baseline = (
+            self._default_values
+            if self._mode == CREATE_MODE
+            else self._original_values
+        )
+        if (
+            self._attrs_widget.current_value().get("loader")
+            == baseline.get("loader")
+            and _parse_loader_args_dict(baseline.get("loader_args"))
+            == overrides
+        ):
+            serialized = baseline.get("loader_args") or ""
+        else:
+            serialized = repr(overrides) if overrides else ""
+
+        prev = self._syncing_loader_args
+        self._syncing_loader_args = True
+        try:
+            self._attrs_widget.set_value({"loader_args": serialized})
+        finally:
+            self._syncing_loader_args = prev
+
+        self._update_confirm_state()
+        self._request_dynamic_update()
 
     def _on_dynamic_timer(self) -> None:
         if self._attrs_widget is None or self._plugin_identifier is None:

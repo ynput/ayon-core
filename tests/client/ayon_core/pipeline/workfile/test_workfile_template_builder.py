@@ -1132,17 +1132,14 @@ class TestLoadPlaceholderPresets:
         assert presets[1].data["link_type"] == "generative"
 
         defaults = load_plugin.get_default_placeholder_presets()
-        assert [(d.label, d.group) for d in defaults] == [
-            ("animation (Current folder)", "Default"),
-            ("model (Current folder)", "Default"),
-        ]
+        assert defaults == []
 
         create_plugin = _CreatePlugin(_Builder(None))
         create_defaults = create_plugin.get_default_placeholder_presets()
         assert len(create_defaults) == 1
         assert create_defaults[0].group == "Default"
 
-    def test_load_default_presets_filtered_to_curated_types(
+    def test_load_default_presets_empty(
         self, load_plugin, monkeypatch
     ):
         loaders = {
@@ -1157,11 +1154,7 @@ class TestLoadPlaceholderPresets:
             load_plugin.builder, "get_loaders_by_name", lambda: loaders
         )
 
-        defaults = load_plugin.get_default_placeholder_presets()
-        assert [d.label for d in defaults] == [
-            "camera (Current folder)",
-            "model (Current folder)",
-        ]
+        assert load_plugin.get_default_placeholder_presets() == []
 
 
 class _PlainLoader:
@@ -1243,9 +1236,9 @@ class TestLoaderOptionsDiscovery:
         )
         monkeypatch.setattr(wtb.ayon_api, "get_link_types", lambda _p: [])
 
-        assert load_plugin.get_placeholder_loader_args_items(
+        assert load_plugin.get_placeholder_loader_option_defs(
             {"loader": "PlainLoader"}
-        ) == [{"label": "<No options>", "value": ""}]
+        ) == []
 
         plain_opts = {
             opt.key: opt
@@ -1255,9 +1248,8 @@ class TestLoaderOptionsDiscovery:
             if opt.is_value_def
         }
         plain_args = plain_opts["loader_args"]
-        assert isinstance(plain_args, attribute_definitions.EnumDef)
-        assert not plain_args.enabled
-        assert plain_args.items == [{"label": "<No options>", "value": ""}]
+        assert isinstance(plain_args, attribute_definitions.TextDef)
+        assert plain_args.default == ""
 
         attr_opts = {
             opt.key: opt
@@ -1268,59 +1260,35 @@ class TestLoaderOptionsDiscovery:
             if opt.is_value_def
         }
         attr_args = attr_opts["loader_args"]
-        assert isinstance(attr_args, attribute_definitions.EnumDef)
-        assert attr_args.enabled
-        assert attr_args.default == "{'mode': 'projection'}"
-        assert attr_args.items == [
-            {"label": "<Default>", "value": ""},
-            {"label": "Texture Mode: Texture", "value": "{'mode': 'texture'}"},
-            {
-                "label": "Texture Mode: Projection",
-                "value": "{'mode': 'projection'}",
-            },
-            {"label": "Clean import: True", "value": "{'clean_import': True}"},
-            {
-                "label": "Clean import: False",
-                "value": "{'clean_import': False}",
-            },
+        assert isinstance(attr_args, attribute_definitions.TextDef)
+        assert attr_args.default == '{"mode": "projection"}'
+
+        attr_defs = load_plugin.get_placeholder_loader_option_defs(
+            {"loader": "AttrLoader"}
+        )
+        assert [(d.key, type(d)) for d in attr_defs] == [
+            ("mode", attribute_definitions.EnumDef),
+            ("clean_import", attribute_definitions.BoolDef),
         ]
 
-        # Custom legacy loader_args are preserved on initial open
-        custom_opts = {
-            opt.key: opt
-            for opt in load_plugin.get_placeholder_options(
-                {"loader": "PlainLoader", "loader_args": "{'custom': 1}"}
-            )
-            if opt.is_value_def
-        }
-        assert custom_opts["loader_args"].enabled
-        assert custom_opts["loader_args"].default == "{'custom': 1}"
-        assert custom_opts["loader_args"].items[-1] == {
-            "label": "{'custom': 1}",
-            "value": "{'custom': 1}",
-        }
-
-        fallback_items = load_plugin.get_placeholder_loader_args_items(
+        fallback_defs = load_plugin.get_placeholder_loader_option_defs(
             {"loader": "DynamicLoader"}
         )
-        assert fallback_items == [
-            {"label": "<Default>", "value": ""},
-            {"label": "fallback: True", "value": "{'fallback': True}"},
-            {"label": "fallback: False", "value": "{'fallback': False}"},
+        assert [(d.key, type(d), d.default) for d in fallback_defs] == [
+            ("fallback", attribute_definitions.BoolDef, True),
         ]
 
-        legacy_items = load_plugin.get_placeholder_loader_args_items(
+        legacy_defs = load_plugin.get_placeholder_loader_option_defs(
             {"loader": "LegacyLoader"}
         )
-        assert legacy_items == [
-            {"label": "<Default>", "value": ""},
-            {"label": "Depth: shallow", "value": "{'depth': 'shallow'}"},
-            {"label": "Depth: deep", "value": "{'depth': 'deep'}"},
-            {"label": "Recurse: True", "value": "{'recurse': True}"},
-            {"label": "Recurse: False", "value": "{'recurse': False}"},
-            {"label": "count: 2", "value": "{'count': 2}"},
-            {"label": "tag: hero", "value": "{'tag': 'hero'}"},
+        assert [(d.key, type(d), d.default) for d in legacy_defs] == [
+            ("depth", attribute_definitions.EnumDef, "shallow"),
+            ("recurse", attribute_definitions.BoolDef, True),
+            ("count", attribute_definitions.NumberDef, 2),
+            ("tag", attribute_definitions.TextDef, "hero"),
         ]
+
+        assert load_plugin.get_placeholder_loader_option_defs({}) == []
 
         assert load_plugin.parse_loader_args("") == {}
         assert load_plugin.parse_loader_args({"mode": "projection"}) == {

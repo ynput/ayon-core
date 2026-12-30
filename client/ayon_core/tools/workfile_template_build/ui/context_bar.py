@@ -15,7 +15,7 @@ from .constants import (
     CREATE_VIEW_PAGE,
     SETTINGS_VIEW_PAGE,
 )
-from .utils import RUN_ICON
+from .utils import DIVIDER_COLOR, RUN_ICON, get_palette_color
 
 
 MENU_ARROW_SIZE = 16
@@ -155,9 +155,19 @@ class ContextBarWidget(AYContainer):
 
         icon_label = AYLabel(parent=self, icon="layers", icon_size=20)
         workfile_label = AYLabel(
-            parent=self, bold=True, elide_mode=QtCore.Qt.ElideMiddle
+            parent=self, dim=True, elide_mode=QtCore.Qt.ElideMiddle
+        )
+        workfile_label.setMaximumWidth(260)
+        workfile_label.setSizePolicy(
+            QtWidgets.QSizePolicy.Preferred,
+            QtWidgets.QSizePolicy.Preferred,
         )
         host_label = AYLabel(parent=self, dim=True)
+        workfile_divider = QtWidgets.QWidget(self)
+        workfile_divider.setFixedSize(1, 16)
+        workfile_divider.setStyleSheet(
+            f"background: {get_palette_color(DIVIDER_COLOR)};"
+        )
 
         context_btn = _MenuButton(
             "",
@@ -224,10 +234,12 @@ class ContextBarWidget(AYContainer):
 
         self.add_widget(icon_label)
         self.add_widget(tabs_widget)
-        self.layout().addSpacing(8)
+        self.addStretch(1)
         self.add_widget(workfile_label)
         self.add_widget(host_label)
-        self.addStretch(1)
+        self.layout().addSpacing(2)
+        self.add_widget(workfile_divider)
+        self.layout().addSpacing(2)
         self.add_widget(context_btn)
         self.add_widget(reset_btn)
         self.add_widget(execute_build_btn)
@@ -247,6 +259,7 @@ class ContextBarWidget(AYContainer):
 
         self._workfile_label = workfile_label
         self._host_label = host_label
+        self._workfile_divider = workfile_divider
         self._context_btn = context_btn
         self._reset_btn = reset_btn
         self._execute_build_btn = execute_build_btn
@@ -267,6 +280,9 @@ class ContextBarWidget(AYContainer):
         """Drop secondary labels when the bar is narrow at this font scale."""
         scale = max(1.0, self.fontMetrics().height() / 14.0)
         self._host_label.setVisible(self.width() >= int(520 * scale))
+        show_workfile = self.width() >= int(460 * scale)
+        self._workfile_label.setVisible(show_workfile)
+        self._workfile_divider.setVisible(show_workfile)
 
     def set_workfile(
         self, workfile_name: Optional[str], host_name: str
@@ -312,9 +328,8 @@ class ContextBarWidget(AYContainer):
         self._context_btn.setEnabled(enabled)
 
     def _update_context_visibility(self) -> None:
-        show_context = self._current_page != BUILD_VIEW_PAGE
-        self._context_btn.setVisible(show_context)
-        self._reset_btn.setVisible(show_context and self._is_context_override)
+        self._context_btn.setVisible(True)
+        self._reset_btn.setVisible(self._is_context_override)
 
     def set_execute_build_enabled(
         self, enabled: bool, reason: Optional[str] = None

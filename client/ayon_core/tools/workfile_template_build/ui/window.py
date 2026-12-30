@@ -284,9 +284,6 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         create_page.preset_create_requested.connect(
             self._on_create_preset_immediate
         )
-        create_page.preset_configure_requested.connect(
-            self._on_preset_create_request
-        )
         create_page.custom_create_requested.connect(self._on_create_request)
         create_page.edit_placeholder_requested.connect(
             self.select_placeholder
@@ -297,12 +294,6 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         create_page.run_requested.connect(self._on_run_request)
         create_page.delete_requested.connect(self._on_remove_request)
         create_page.refresh_requested.connect(self._on_refresh_request)
-        template_build_page.context_change_requested.connect(
-            self._on_context_change_request
-        )
-        template_build_page.context_reset_requested.connect(
-            self._on_context_reset_request
-        )
         template_build_page.open_template_requested.connect(
             self._on_open_template_request
         )
@@ -378,6 +369,8 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         self._preset_worker = None
         self._preset_thread_pool = QtCore.QThreadPool.globalInstance()
         self._context_preset_items: list = []
+        self._last_workfile_name: Optional[str] = None
+        self._status_has_report = False
 
         self._setup_shortcuts()
         self._setup_tab_order()
@@ -391,7 +384,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         self._update_loaded_assets_state()
         self._update_build_context()
         self._update_preview_pane()
-        self.set_current_page(CREATE_VIEW_PAGE)
+        self.set_current_page(SETTINGS_VIEW_PAGE)
         self.resize(1250, 720)
 
     def _setup_shortcuts(self):
@@ -515,8 +508,15 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
     # --- Implementation -----------------------------------------------
     def _on_placeholders_refreshed(self):
         try:
+            workfile_name = self._controller.get_workfile_name()
+            if (
+                self._last_workfile_name is not None
+                and workfile_name != self._last_workfile_name
+            ):
+                self._set_status_text("")
+            self._last_workfile_name = workfile_name
             self._context_bar.set_workfile(
-                self._controller.get_workfile_name(),
+                workfile_name,
                 self._controller.get_host_name(),
             )
             self._update_template_path()
@@ -793,40 +793,29 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         if not self._controller.is_builder_available():
             self._create_page.set_preset_items([])
             return
-        combined = list(self._context_preset_items)
-        seen = {
-            (
-                item.plugin_identifier,
+
+        def _preset_key(item):
+            if not item.data:
+                return (item.plugin_identifier, "blank", item.label)
+            load_keys = (
                 item.data.get("builder_type"),
                 item.data.get("link_type"),
                 item.data.get("product_base_type"),
                 item.data.get("representation"),
             )
-            for item in combined
-        }
-        context_current_pbts = {
-            (item.plugin_identifier, item.data.get("product_base_type"))
-            for item in combined
-            if (
-                item.data.get("builder_type") == "context_folder"
-                and item.data.get("product_base_type")
-            )
-        }
-        for item in self._controller.get_default_preset_items():
-            pbt = item.data.get("product_base_type")
-            if (
-                item.data.get("builder_type") == "context_folder"
-                and pbt
-                and (item.plugin_identifier, pbt) in context_current_pbts
-            ):
-                continue
-            key = (
+            if any(load_keys):
+                return (item.plugin_identifier, "load", *load_keys)
+            return (
                 item.plugin_identifier,
-                item.data.get("builder_type"),
-                item.data.get("link_type"),
-                pbt,
-                item.data.get("representation"),
+                "custom",
+                item.label,
+                repr(sorted(item.data.items())),
             )
+
+        combined = list(self._context_preset_items)
+        seen = {_preset_key(item) for item in combined}
+        for item in self._controller.get_default_preset_items():
+            key = _preset_key(item)
             if key not in seen:
                 seen.add(key)
                 combined.append(item)
@@ -987,7 +976,10 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         self._status_bar.setVisible(visible)
 
     def _set_status_text(self, text: str) -> None:
+        self._status_has_report = False
         self._build_status_btn.setText(text)
+        self._build_status_btn.set_icon("check_circle" if text else "")
+        self._build_status_btn.setToolTip("")
         self._build_status_btn.setVisible(bool(text))
         self._update_status_bar_visibility()
 
