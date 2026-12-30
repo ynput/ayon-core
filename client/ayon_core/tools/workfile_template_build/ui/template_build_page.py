@@ -107,20 +107,18 @@ class TemplateBuildPage(AYContainer):
             layout_margin=14,
             layout_spacing=6,
         )
-        header_row = AYContainer(
-            intro_card,
-            layout=AYContainer.Layout.HBox,
-            layout_spacing=10,
-        )
-        header_icon = AYLabel(parent=header_row, icon="build", icon_size=22)
+        header_row = QtWidgets.QHBoxLayout()
+        header_row.setContentsMargins(0, 0, 0, 0)
+        header_row.setSpacing(10)
+        header_icon = AYLabel(parent=intro_card, icon="build", icon_size=22)
         title_label = AYLabel(
             "Workfile Template Build",
-            parent=header_row,
+            parent=intro_card,
             bold=True,
             rel_text_size=3,
         )
-        header_row.add_widget(header_icon, alignment=QtCore.Qt.AlignVCenter)
-        header_row.add_widget(title_label, stretch=1)
+        header_row.addWidget(header_icon, 0, QtCore.Qt.AlignVCenter)
+        header_row.addWidget(title_label, 1)
 
         subtitle_label = AYLabel(
             (
@@ -134,7 +132,7 @@ class TemplateBuildPage(AYContainer):
             flexible=True,
         )
         subtitle_label.setWordWrap(True)
-        intro_card.add_widget(header_row)
+        intro_card.layout().addLayout(header_row)
         intro_card.add_widget(subtitle_label)
 
         details_card = AYContainer(
@@ -145,63 +143,57 @@ class TemplateBuildPage(AYContainer):
             layout_spacing=10,
         )
 
-        context_section = AYContainer(
-            details_card,
-            layout=AYContainer.Layout.VBox,
-            layout_spacing=2,
-        )
+        context_section = QtWidgets.QVBoxLayout()
+        context_section.setContentsMargins(0, 0, 0, 0)
+        context_section.setSpacing(2)
         context_caption = AYLabel(
-            "Context", parent=context_section, dim=True
+            "Context", parent=details_card, dim=True
         )
         context_value_label = AYLabel(
-            "", parent=context_section, bold=True, flexible=True
+            "", parent=details_card, bold=True, flexible=True
         )
         context_value_label.setWordWrap(True)
         context_types_label = AYLabel(
-            "", parent=context_section, dim=True, flexible=True
+            "", parent=details_card, dim=True, flexible=True
         )
         context_types_label.setWordWrap(True)
-        context_section.add_widget(context_caption)
-        context_section.add_widget(context_value_label)
-        context_section.add_widget(context_types_label)
+        context_section.addWidget(context_caption)
+        context_section.addWidget(context_value_label)
+        context_section.addWidget(context_types_label)
 
-        template_section = AYContainer(
-            details_card,
-            layout=AYContainer.Layout.VBox,
-            layout_spacing=2,
-        )
+        template_section = QtWidgets.QVBoxLayout()
+        template_section.setContentsMargins(0, 0, 0, 0)
+        template_section.setSpacing(2)
         template_caption = AYLabel(
-            "Template file", parent=template_section, dim=True
+            "Template file", parent=details_card, dim=True
         )
         template_path_label = AYLabel(
             "",
-            parent=template_section,
+            parent=details_card,
             elide_mode=QtCore.Qt.ElideMiddle,
             copy_text=True,
         )
-        template_section.add_widget(template_caption)
-        template_section.add_widget(template_path_label)
+        template_section.addWidget(template_caption)
+        template_section.addWidget(template_path_label)
 
-        loaded_section = AYContainer(
-            details_card,
-            layout=AYContainer.Layout.VBox,
-            layout_spacing=2,
-        )
+        loaded_section = QtWidgets.QVBoxLayout()
+        loaded_section.setContentsMargins(0, 0, 0, 0)
+        loaded_section.setSpacing(2)
         loaded_caption = AYLabel(
-            "Loaded assets", parent=loaded_section, dim=True
+            "Loaded assets", parent=details_card, dim=True
         )
         loaded_assets_label = AYLabel(
-            "", parent=loaded_section, flexible=True
+            "", parent=details_card, flexible=True
         )
         loaded_assets_label.setWordWrap(True)
-        loaded_section.add_widget(loaded_caption)
-        loaded_section.add_widget(loaded_assets_label)
+        loaded_section.addWidget(loaded_caption)
+        loaded_section.addWidget(loaded_assets_label)
 
-        details_card.add_widget(context_section)
+        details_card.layout().addLayout(context_section)
         details_card.add_widget(_make_divider(details_card))
-        details_card.add_widget(template_section)
+        details_card.layout().addLayout(template_section)
         details_card.add_widget(_make_divider(details_card))
-        details_card.add_widget(loaded_section)
+        details_card.layout().addLayout(loaded_section)
 
         info_column.add_widget(intro_card)
         info_column.add_widget(details_card)
@@ -289,9 +281,5 @@ class TemplateBuildPage(AYContainer):
         reason = "No template is set in settings for the context."
         self._template_path_label.setText(reason)
         self._template_path_label.setToolTip("")
-        self._open_template_btn.setToolTip(
-            "{}\n{}".format(reason, self._open_template_tooltip)
-        )
-        self._build_template_btn.setToolTip(
-            "{}\n{}".format(reason, self._build_template_tooltip)
-        )
+        self._open_template_btn.setToolTip(reason)
+        self._build_template_btn.setToolTip(reason)

@@ -235,6 +235,7 @@ class PlaceholderGuideWidget(AYContainer):
         self,
         parent: Optional[QtWidgets.QWidget] = None,
         show_add_pointer: bool = True,
+        show_go_to_create: bool = True,
     ):
         super().__init__(
             parent,
@@ -343,6 +344,7 @@ class PlaceholderGuideWidget(AYContainer):
         self.add_widget(scroll_area, stretch=1)
 
         self._show_add_pointer = show_add_pointer
+        self._show_go_to_create = show_go_to_create
         self._pointer_widget = pointer_widget
         self._arrow_widget = arrow_widget
         self._go_to_create_btn = go_to_create_btn
@@ -380,7 +382,9 @@ class PlaceholderGuideWidget(AYContainer):
             self._show_add_pointer and not has_placeholders
         )
         self._go_to_create_btn.setVisible(
-            not self._show_add_pointer and not has_placeholders
+            self._show_go_to_create
+            and not self._show_add_pointer
+            and not has_placeholders
         )
         self._steps_widget.setVisible(True)
 

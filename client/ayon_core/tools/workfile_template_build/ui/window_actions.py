@@ -174,10 +174,12 @@ class WindowActionsMixin:
         """
         steps = self._controller.get_build_steps()
         if not steps:
+            self._status_clear_timer.stop()
             self._status_has_report = False
             self._build_status_btn.setVisible(False)
             self._update_status_bar_visibility()
             return
+        self._status_clear_timer.stop()
         self._status_has_report = True
 
         failed = [step for step in steps if step.status == "failed"]
@@ -242,13 +244,39 @@ class WindowActionsMixin:
 
         dialog = ContextDialog(parent=self)
         dialog.setWindowTitle("Context")
-        context_item = self._controller.get_build_context()
-        # Keep the project fixed; preselect the current override so opening
-        #   the dialog again does not silently reset the reviewed context.
-        dialog.set_context(
-            self._controller.get_project_name(),
-            context_item.folder_path if context_item.is_override else None,
+        dialog._ok_btn.setText("Set preview context")
+        dialog._ok_btn.setEnabled(False)
+
+        project_name = self._controller.get_project_name()
+        current_folder_id = self._controller.get_build_context_folder_id()
+
+        def _update_accept_state(_event=None):
+            enabled = bool(
+                dialog._controller.get_selected_folder_id()
+                and dialog._controller.get_selected_task_name()
+            )
+            dialog._ok_btn.setEnabled(enabled)
+
+        dialog._controller.register_event_callback(
+            "selection.folder.changed", _update_accept_state
         )
+        dialog._controller.register_event_callback(
+            "selection.task.changed", _update_accept_state
+        )
+
+        # Keep the project fixed but folders unlocked so users can pick any
+        # folder; preselect the active (current or override) folder.
+        dialog.set_context(project_name, None)
+        if project_name and current_folder_id:
+            def _preselect_current_folder():
+                if not dialog._controller.get_selected_folder_id():
+                    dialog._controller.set_expected_selection(
+                        project_name, current_folder_id
+                    )
+
+            dialog._project_combobox.refreshed.connect(
+                _preselect_current_folder
+            )
         if not dialog.exec_():
             return None
 
@@ -501,8 +529,7 @@ class WindowActionsMixin:
             "Remove all loaded assets?",
             (
                 f"Remove {count_text} from the current scene?\n\n"
-                "Loaded containers will be removed and cannot be undone"
-                " automatically."
+                "Loaded containers will be removed and cannot be undone."
             ),
             QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
             QtWidgets.QMessageBox.No,

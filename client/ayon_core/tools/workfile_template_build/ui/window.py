@@ -27,7 +27,10 @@ from .constants import (
     SETTINGS_VIEW_PAGE,
 )
 from .context_bar import ContextBarWidget
-from .create_page import CreatePlaceholdersPage
+from .create_page import (
+    CREATE_SPLITTER_OBJECT_NAME,
+    CreatePlaceholdersPage,
+)
 from .editor_widget import (
     OPTIONS_CONTENT_OBJECT_NAME,
     OPTIONS_SCROLL_OBJECT_NAME,
@@ -103,6 +106,7 @@ def _get_window_stylesheet() -> str:
     )
     return """
 #{splitter},
+#{create_splitter},
 #{pages},
 #{view_stack},
 #{scroll},
@@ -123,6 +127,7 @@ def _get_window_stylesheet() -> str:
 }}
 """.format(
         splitter=SPLITTER_OBJECT_NAME,
+        create_splitter=CREATE_SPLITTER_OBJECT_NAME,
         pages=PAGES_OBJECT_NAME,
         view_stack=VIEW_STACK_OBJECT_NAME,
         scroll=OPTIONS_SCROLL_OBJECT_NAME,
@@ -362,6 +367,11 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         self._context_preset_items: list = []
         self._last_workfile_name: Optional[str] = None
         self._status_has_report = False
+        status_clear_timer = QtCore.QTimer(self)
+        status_clear_timer.setInterval(4000)
+        status_clear_timer.setSingleShot(True)
+        status_clear_timer.timeout.connect(lambda: self._set_status_text(""))
+        self._status_clear_timer = status_clear_timer
 
         self._setup_shortcuts()
         self._setup_tab_order()
@@ -431,6 +441,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         self._editor_widget.stop_dynamic_timer()
         self._stop_preset_worker()
         self._selection_sync_timer.stop()
+        self._status_clear_timer.stop()
         for callback in self._event_callbacks:
             deregister = getattr(callback, "deregister", None)
             if deregister is not None:
@@ -441,6 +452,7 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
     def hideEvent(self, event):
         # Do not keep a preview/completion timer running while hidden.
         self._selection_sync_timer.stop()
+        self._status_clear_timer.stop()
         self._editor_widget.stop_dynamic_timer()
         self._stop_preset_worker()
         super().hideEvent(event)
@@ -967,12 +979,15 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         self._status_bar.setVisible(visible)
 
     def _set_status_text(self, text: str) -> None:
+        self._status_clear_timer.stop()
         self._status_has_report = False
         self._build_status_btn.setText(text)
         self._build_status_btn.set_icon("check_circle" if text else "")
         self._build_status_btn.setToolTip("")
         self._build_status_btn.setVisible(bool(text))
         self._update_status_bar_visibility()
+        if text:
+            self._status_clear_timer.start()
 
     def _on_build_progress(self, count: int, event_data: dict) -> None:
         """Show progress between populated placeholders."""

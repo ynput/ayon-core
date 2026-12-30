@@ -194,6 +194,19 @@ class WorkfileTemplateBuilderController(BuildResultsMixin):
             return None
         return os.path.basename(filepath)
 
+    def get_build_context_folder_id(self) -> Optional[str]:
+        """Return folder id of the active build context, or None."""
+        if self._builder is None:
+            return None
+        try:
+            folder_entity = self._builder.current_folder_entity
+        except Exception:
+            self._log.debug("Failed to read folder id.", exc_info=True)
+            return None
+        if not folder_entity:
+            return None
+        return folder_entity.get("id")
+
     def get_build_context(self) -> BuildContextItem:
         if self._builder is None:
             return BuildContextItem()

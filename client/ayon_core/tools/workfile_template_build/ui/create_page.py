@@ -21,6 +21,7 @@ from ..abstract import (
     PlaceholderPluginItem,
     PlaceholderPresetItem,
 )
+from .guide_widget import PlaceholderGuideWidget
 from .placeholders_widget import PlaceholdersWidget
 from .utils import (
     CELL_PADDING,
@@ -37,6 +38,7 @@ IS_GROUP_ROLE = QtCore.Qt.UserRole + 4
 
 OTHER_PLACEHOLDERS_GROUP = "Other placeholders"
 GROUP_SEPARATOR_SPACE = 10
+CREATE_SPLITTER_OBJECT_NAME = "CreatePlaceholdersSplitter"
 
 
 class _ListItemDelegate(TreeViewItemDelegate):
@@ -157,15 +159,20 @@ def _make_preset_item(preset: PlaceholderPresetItem) -> QtGui.QStandardItem:
     return item
 
 
-def _make_custom_item(plugin_item: PlaceholderPluginItem) -> QtGui.QStandardItem:
-    """Create a selectable custom-create leaf item for a plugin."""
-    item = QtGui.QStandardItem(f"Custom {plugin_item.label}...")
+def _make_custom_item(
+    plugin_item: PlaceholderPluginItem,
+    label: Optional[str] = None,
+    description: str = "",
+) -> QtGui.QStandardItem:
+    """Create a selectable create-mode leaf item for a plugin."""
+    item = QtGui.QStandardItem(label or f"Custom {plugin_item.label}...")
     icon = get_placeholder_icon(plugin_item.icon)
     if icon is not None:
         item.setIcon(icon)
     item.setEditable(False)
     item.setToolTip(
-        "Create a custom placeholder and configure all options."
+        description
+        or "Configure options and create this placeholder."
     )
     item.setData(None, PRESET_ITEM_ROLE)
     item.setData(True, IS_CUSTOM_ROLE)
@@ -267,21 +274,35 @@ class CreatePlaceholdersPage(AYContainer):
         presets_panel.add_widget(preset_desc_label)
         presets_panel.add_widget(presets_footer)
 
-        # --- Right column: Created placeholders ---
+        # --- Right column: Empty guide or created placeholders ---
         created_panel = AYContainer(
             self,
             layout=AYContainer.Layout.VBox,
             layout_margin=margin,
             layout_spacing=6,
         )
+        created_stack = QtWidgets.QStackedWidget(created_panel)
+        created_guide = PlaceholderGuideWidget(
+            created_stack,
+            show_add_pointer=False,
+            show_go_to_create=False,
+        )
+        created_guide.set_guide(False)
+
+        created_list_panel = AYContainer(
+            created_stack,
+            layout=AYContainer.Layout.VBox,
+            layout_margin=0,
+            layout_spacing=6,
+        )
         created_placeholders = PlaceholdersWidget(
-            created_panel,
+            created_list_panel,
             show_add_button=False,
-            title="Created Placeholders",
+            title="Placeholders",
             double_click_to_select=False,
         )
         created_footer = AYContainer(
-            created_panel,
+            created_list_panel,
             layout=AYContainer.Layout.HBox,
             layout_spacing=6,
         )
@@ -296,11 +317,16 @@ class CreatePlaceholdersPage(AYContainer):
         created_footer.addStretch(1)
         created_footer.add_widget(edit_settings_btn)
 
-        created_panel.add_widget(created_placeholders, stretch=1)
-        created_panel.add_widget(created_footer)
+        created_list_panel.add_widget(created_placeholders, stretch=1)
+        created_list_panel.add_widget(created_footer)
+
+        created_stack.addWidget(created_guide)
+        created_stack.addWidget(created_list_panel)
+        created_panel.add_widget(created_stack, stretch=1)
 
         # --- Two-column splitter ---
         splitter = QtWidgets.QSplitter(QtCore.Qt.Horizontal, self)
+        splitter.setObjectName(CREATE_SPLITTER_OBJECT_NAME)
         splitter.setHandleWidth(splitter_width)
         splitter.setChildrenCollapsible(False)
         splitter.addWidget(presets_panel)
@@ -339,6 +365,9 @@ class CreatePlaceholdersPage(AYContainer):
         self._presets_filter = presets_filter
         self._preset_desc_label = preset_desc_label
         self._create_btn = create_btn
+        self._created_stack = created_stack
+        self._created_guide = created_guide
+        self._created_list_panel = created_list_panel
         self._created_placeholders = created_placeholders
         self._edit_settings_btn = edit_settings_btn
         self._splitter = splitter
@@ -346,8 +375,11 @@ class CreatePlaceholdersPage(AYContainer):
         self._plugin_items: list[PlaceholderPluginItem] = []
         self._preset_items: list[PlaceholderPresetItem] = []
         self._builder_available = True
+        self._has_placeholders = False
+        self._error_message: Optional[str] = None
         self._user_selected_preset = False
         self._restoring_preset_selection = False
+        self._update_created_stack()
 
     def set_plugin_items(
         self, plugin_items: list[PlaceholderPluginItem]
@@ -372,12 +404,23 @@ class CreatePlaceholdersPage(AYContainer):
         self, placeholder_items: list[PlaceholderItemInfo]
     ) -> None:
         """Update right column list of created placeholders."""
+        self._has_placeholders = bool(placeholder_items)
         self._created_placeholders.set_placeholder_items(placeholder_items)
+        self._update_created_stack()
         self._on_created_selection_changed()
 
     def set_error(self, message: Optional[str]) -> None:
         """Show placeholder collection errors in the created list."""
+        self._error_message = message
         self._created_placeholders.set_error(message)
+        self._update_created_stack()
+
+    def _update_created_stack(self) -> None:
+        """Show onboarding guide when there are no placeholders or errors."""
+        show_list = self._has_placeholders or bool(self._error_message)
+        self._created_stack.setCurrentWidget(
+            self._created_list_panel if show_list else self._created_guide
+        )
 
     def set_builder_available(self, available: bool) -> None:
         """Enable or disable creation controls when host builder is missing."""
@@ -438,7 +481,13 @@ class CreatePlaceholdersPage(AYContainer):
                 )
                 if blanks:
                     for preset in blanks:
-                        other_items.append(_make_preset_item(preset))
+                        other_items.append(
+                            _make_custom_item(
+                                plugin_item,
+                                label=preset.label,
+                                description=preset.description,
+                            )
+                        )
                 else:
                     other_items.append(_make_custom_item(plugin_item))
             # Include any remaining blank defaults for plugins not in
@@ -554,10 +603,10 @@ class CreatePlaceholdersPage(AYContainer):
     def _update_action_state(self) -> None:
         preset, is_custom, _custom_id = self._selected_preset_payload()
         if is_custom:
-            self._create_btn.setText("Create custom...")
+            self._create_btn.setText("Create...")
             self._create_btn.setEnabled(self._builder_available)
             self._preset_desc_label.setText(
-                "Create a custom placeholder and configure all options."
+                "Configure options and create this placeholder."
             )
         elif preset is not None:
             self._create_btn.setText("Create")

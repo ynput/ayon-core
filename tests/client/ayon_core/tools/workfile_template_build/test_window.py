@@ -1128,11 +1128,16 @@ class TestThreePageUI:
         assert cp._presets_count_label.text() == "1 of 2"
         cp._presets_filter.setText("")
 
+        # Empty Create page shows guide on the right instead of blank list.
+        assert cp._created_stack.currentWidget() is cp._created_guide
+        assert not cp._created_guide._go_to_create_btn.isVisible()
+
         # Clicking Create creates immediately without leaving Create page.
         cp._create_btn.click()
         assert window._view_stack.currentIndex() == CREATE_VIEW_PAGE
         assert list(builder.nodes) == ["node_1"]
         assert cp._created_placeholders._model.rowCount() == 1
+        assert cp._created_stack.currentWidget() is cp._created_list_panel
 
         # Double-clicking / Edit Settings jumps to Settings editor.
         cp._created_placeholders.select_identifier("node_1")
@@ -1175,6 +1180,15 @@ class TestThreePageUI:
         assert bp._remove_loaded_btn.isEnabled()
         assert "2 loaded assets" in bp._loaded_assets_label.text()
 
+        # Disabled Build buttons show only the reason in their tooltip.
+        bp.set_template_path(None)
+        reason = "No template is set in settings for the context."
+        assert bp._open_template_btn.toolTip() == reason
+        assert bp._build_template_btn.toolTip() == reason
+
+        # Context reset button uses the crosshair icon.
+        assert window._context_bar._reset_btn._icon == "my_location"
+
         answers.queue.append(QtWidgets.QMessageBox.Yes)
         bp._remove_loaded_btn.click()
         assert removed == [True]
@@ -1183,6 +1197,7 @@ class TestThreePageUI:
         self, window, qtbot, monkeypatch
     ):
         from ayon_core.tools.workfile_template_build.ui.constants import (
+            CREATE_VIEW_PAGE,
             SETTINGS_VIEW_PAGE,
         )
 
@@ -1207,10 +1222,20 @@ class TestThreePageUI:
             return groups
 
         # Plugin with a blank Default preset (data={}) must not get a
-        # redundant Custom row (e.g. Run Python Script / Set Context Settings).
+        # redundant Custom row AND must still open create mode so creation-time
+        # options (e.g. Run Python Script nodetype) can be chosen first.
         assert _grouped(cp._presets_model) == [
             ("Other placeholders", ["Fake"])
         ]
+        assert cp._create_btn.isEnabled()
+        assert cp._create_btn.text() == "Create..."
+        cp._create_btn.click()
+        assert window._view_stack.currentIndex() == SETTINGS_VIEW_PAGE
+        assert window._pages_widget.currentIndex() == EDITOR_PAGE
+        assert window._editor_widget.is_create_mode()
+
+        window._on_create_cancelled()
+        window.set_current_page(CREATE_VIEW_PAGE)
 
         # Plugin without a blank Default preset gets a Custom row under
         # "Other placeholders" (no empty groups shown).
@@ -1223,7 +1248,7 @@ class TestThreePageUI:
             ("Other placeholders", ["Custom Fake..."])
         ]
         assert cp._create_btn.isEnabled()
-        assert cp._create_btn.text() == "Create custom..."
+        assert cp._create_btn.text() == "Create..."
         assert not hasattr(cp, "_configure_btn")
 
         cp._create_btn.click()

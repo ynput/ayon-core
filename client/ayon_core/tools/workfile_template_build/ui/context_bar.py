@@ -198,8 +198,8 @@ class ContextBarWidget(AYTabBar):
         reset_btn = AYButton(
             parent=self,
             variant=AYButton.Variants.Surface,
-            icon="undo",
-            tooltip="Reset to the context of the opened scene.",
+            icon="my_location",
+            tooltip="Go to current scene context.",
         )
         reset_btn.setVisible(False)
 
