@@ -6,7 +6,8 @@ from typing import Optional
 
 from qtpy import QtCore, QtGui, QtWidgets
 
-from ayon_core.ui.components import AYContainer, AYLabel
+from ayon_core.ui.components import AYButton, AYContainer, AYLabel
+from ayon_core.ui.components.scroll_area import AYScrollArea
 
 from .utils import (
     HIGHEST_SURFACE_COLOR,
@@ -24,22 +25,25 @@ STEP_DONE = "done"
 # Steps of building a template as (title, explanation)
 GUIDE_STEPS = (
     (
-        "Add a placeholder",
-        "Each one loads or creates something when the template is built.",
-    ),
-    (
-        "Check the preview",
+        "Create placeholders",
         (
-            "Select a placeholder to see what it would load. Use the"
-            " context to try a real asset or shot."
+            "Open the Create tab and double-click a preset or custom"
+            " type to add placeholders to the template."
         ),
     ),
     (
-        "Execute to populate placeholders in the template",
+        "Configure and preview",
         (
-            "Execute button runs every placeholder already in the open"
-            " scene for the context. It does not import a template,"
-            " so you can repeat it while iterating."
+            "Select a placeholder in Settings to adjust its options"
+            " and preview what it will load for the active context."
+        ),
+    ),
+    (
+        "Execute or build",
+        (
+            "Use Execute in the top bar to test placeholders in this"
+            " scene, or open the Build tab to import and build from"
+            " a saved template."
         ),
     ),
 )
@@ -196,7 +200,10 @@ class _StepsWidget(QtWidgets.QWidget):
                 layout.setRowMinimumHeight(row, STEP_SPACING)
                 row += 1
             badge = _StepBadge(number, self)
-            title_label = AYLabel(title, parent=self, bold=True)
+            title_label = AYLabel(
+                title, parent=self, bold=True, flexible=True
+            )
+            title_label.setWordWrap(True)
             text_label = AYLabel(
                 text, parent=self, dim=True, flexible=True
             )
@@ -222,16 +229,45 @@ class _StepsWidget(QtWidgets.QWidget):
 class PlaceholderGuideWidget(AYContainer):
     """Guide through building a template, shown when nothing is edited."""
 
-    def __init__(self, parent: Optional[QtWidgets.QWidget] = None):
+    go_to_create_requested = QtCore.Signal()
+
+    def __init__(
+        self,
+        parent: Optional[QtWidgets.QWidget] = None,
+        show_add_pointer: bool = True,
+        show_go_to_create: bool = True,
+    ):
         super().__init__(
             parent,
             layout=AYContainer.Layout.VBox,
             layout_spacing=0,
         )
 
+        # --- Scroll container ---
+        scroll_area = AYScrollArea(self)
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setHorizontalScrollBarPolicy(
+            QtCore.Qt.ScrollBarAlwaysOff
+        )
+        scroll_area.setFrameShape(QtWidgets.QFrame.NoFrame)
+        scroll_area.setStyleSheet(
+            "QScrollArea, QScrollArea > QWidget,"
+            " QScrollArea > QWidget > QWidget"
+            " { background: transparent; border: none; }"
+        )
+        scroll_body = AYContainer(
+            scroll_area,
+            layout=AYContainer.Layout.VBox,
+            layout_margin=0,
+            layout_spacing=0,
+        )
+        scroll_body.setContentsMargins(
+            0 if show_add_pointer else 10, 0, 8, 8
+        )
+
         # --- Pointer to the "Add" button ---
         pointer_widget = AYContainer(
-            self,
+            scroll_body,
             layout=AYContainer.Layout.HBox,
             layout_spacing=ARROW_SPACING,
         )
@@ -249,18 +285,22 @@ class PlaceholderGuideWidget(AYContainer):
         pointer_widget.addStretch(1)
 
         # --- Guide ---
-        # Texts are aligned with the text next to the arrow
+        # Texts are aligned with the text next to the arrow when shown.
         content_widget = AYContainer(
-            self,
+            scroll_body,
             layout=AYContainer.Layout.VBox,
             layout_spacing=20,
         )
-        content_widget.setContentsMargins(
-            ARROW_SIZE.width() + ARROW_SPACING, 0, 0, 0
-        )
-        content_widget.setMaximumWidth(
-            ARROW_SIZE.width() + ARROW_SPACING + 480
-        )
+        if show_add_pointer:
+            content_widget.setContentsMargins(
+                ARROW_SIZE.width() + ARROW_SPACING, 0, 0, 0
+            )
+            content_widget.setMaximumWidth(
+                ARROW_SIZE.width() + ARROW_SPACING + 480
+            )
+        else:
+            content_widget.setContentsMargins(0, 0, 0, 0)
+            content_widget.setMaximumWidth(520)
 
         header_widget = AYContainer(
             content_widget,
@@ -281,16 +321,33 @@ class PlaceholderGuideWidget(AYContainer):
 
         steps_widget = _StepsWidget(GUIDE_STEPS, content_widget)
 
+        go_to_create_btn = AYButton(
+            "Go to Create",
+            parent=content_widget,
+            variant=AYButton.Variants.Filled,
+            icon="add",
+            tooltip="Open the Create page to add placeholders.",
+        )
+        go_to_create_btn.setVisible(False)
+        go_to_create_btn.clicked.connect(self.go_to_create_requested)
+
         content_widget.add_widget(header_widget)
+        content_widget.add_widget(go_to_create_btn)
         content_widget.add_widget(steps_widget)
 
-        self.add_widget(pointer_widget)
-        self.layout().addSpacing(24)
-        self.add_widget(content_widget)
-        self.addStretch(1)
+        scroll_body.add_widget(pointer_widget)
+        if show_add_pointer:
+            scroll_body.layout().addSpacing(24)
+        scroll_body.add_widget(content_widget)
+        scroll_body.addStretch(1)
+        scroll_area.setWidget(scroll_body)
+        self.add_widget(scroll_area, stretch=1)
 
+        self._show_add_pointer = show_add_pointer
+        self._show_go_to_create = show_go_to_create
         self._pointer_widget = pointer_widget
         self._arrow_widget = arrow_widget
+        self._go_to_create_btn = go_to_create_btn
         self._title_label = title_label
         self._message_label = message_label
         self._steps_widget = steps_widget
@@ -321,7 +378,14 @@ class PlaceholderGuideWidget(AYContainer):
         self._title_label.setText(title)
         self._message_label.setText(message)
         self._steps_widget.set_states(states)
-        self._pointer_widget.setVisible(not has_placeholders)
+        self._pointer_widget.setVisible(
+            self._show_add_pointer and not has_placeholders
+        )
+        self._go_to_create_btn.setVisible(
+            self._show_go_to_create
+            and not self._show_add_pointer
+            and not has_placeholders
+        )
         self._steps_widget.setVisible(True)
 
     def set_unavailable(self, title: str, message: str) -> None:
@@ -335,4 +399,5 @@ class PlaceholderGuideWidget(AYContainer):
         self._title_label.setText(title)
         self._message_label.setText(message)
         self._pointer_widget.setVisible(False)
+        self._go_to_create_btn.setVisible(False)
         self._steps_widget.setVisible(False)

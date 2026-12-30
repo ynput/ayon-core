@@ -14,6 +14,7 @@ from ayon_core.pipeline.workfile.workfile_template_builder import (
     AbstractTemplateBuilder,
     PlaceholderItem,
     PlaceholderPlugin,
+    PlaceholderPreset,
     PlaceholderPreview,
     PlaceholderPreviewItem,
 )
@@ -25,6 +26,7 @@ from ayon_core.tools.workfile_template_build import (
 from ayon_core.tools.workfile_template_build.abstract import (
     BuildStep,
     PlaceholderDynamicData,
+    PlaceholderPresetItem,
 )
 from ayon_core.tools.workfile_template_build.ui.build_report import (
     BuildReportDialog,
@@ -448,8 +450,10 @@ class TestContextAndPages:
             lambda: ("/shots/sh010", "animation"),
         )
         window._on_context_change_request()
-        assert "/shots/sh010" in window._context_bar._context_btn.toolTip()
+        assert "/shots/sh010" in window._context_bar._context_btn._full_text
         assert not window._context_bar._reset_btn.isHidden()
+        bp = window._template_build_page
+        assert "/shots/sh010" in bp._context_value_label.text()
         assert editor._last_dynamic_values is None
         assert editor._dynamic_timer.isActive()
 
@@ -712,6 +716,90 @@ class TestDynamicEnumItems:
         )
         assert [combo.itemData(i) for i in range(combo.count())] == ["", "abc"]
 
+
+class TestCurrentFolderPresets:
+    @staticmethod
+    def _grouped(model):
+        groups = []
+        for r in range(model.rowCount()):
+            g_idx = model.index(r, 0)
+            children = [
+                model.index(c, 0, g_idx).data()
+                for c in range(model.rowCount(g_idx))
+            ]
+            groups.append((g_idx.data(), children))
+        return groups
+
+    def test_create_page_shows_presets_and_creates_immediately(
+        self, window, builder, monkeypatch, qtbot
+    ):
+        preset = PlaceholderPreset(
+            label="model (abc)",
+            data={"name": "preset_model"},
+            description="AbcLoader · 1 product",
+            group="Current folder",
+        )
+        monkeypatch.setattr(
+            _Plugin, "get_placeholder_presets", lambda self: [preset]
+        )
+        window._controller._preset_items_cache = None
+        window._update_presets()
+
+        guide = window._hint_widget
+        assert not hasattr(guide, "_presets_section")
+        assert not hasattr(guide, "_preset_buttons")
+
+        cp = window._create_page
+        qtbot.waitUntil(
+            lambda: any(
+                item.label == "model (abc)"
+                for item in window._context_preset_items
+            )
+        )
+        assert not hasattr(cp, "_configure_btn")
+        assert self._grouped(cp._presets_model) == [
+            ("Fake \u2014 Current folder", ["model (abc)"]),
+            ("Other placeholders", ["Fake"]),
+        ]
+        assert not hasattr(
+            window._placeholders_widget._create_btn, "_preset_items"
+        )
+
+        cp._create_btn.click()
+
+        assert list(builder.nodes) == ["node_1"]
+        assert builder.nodes["node_1"] == {"name": "preset_model"}
+
+    def test_presets_refresh_on_context_change(
+        self, window, monkeypatch, qtbot
+    ):
+        presets = []
+        monkeypatch.setattr(
+            _Plugin, "get_placeholder_presets", lambda self: list(presets)
+        )
+        window._controller._preset_items_cache = None
+        window._update_presets()
+        qtbot.waitUntil(lambda: window._preset_worker is None)
+        assert window._context_preset_items == []
+
+        presets.append(
+            PlaceholderPreset(
+                label="rig (ma)",
+                data={"name": "preset_rig"},
+                group="Current folder",
+            )
+        )
+        window._controller.set_build_context("/shots/sh010", "rigging")
+
+        cp = window._create_page
+        qtbot.waitUntil(lambda: len(window._context_preset_items) == 1)
+        assert self._grouped(cp._presets_model) == [
+            ("Fake \u2014 Current folder", ["rig (ma)"]),
+            ("Other placeholders", ["Fake"]),
+        ]
+
+
+class TestAutoSwitchRepresentation:
     def test_switching_product_base_type_switches_representation(
         self, window, qtbot, monkeypatch
     ):
@@ -824,41 +912,37 @@ class TestDynamicEnumItems:
 
 
 class TestDynamicLoaderOptions:
-    def test_editor_toggles_and_updates_loader_args_dropdown(
+    def test_editor_renders_typed_loader_args_sub_fields(
         self, window, builder, qtbot, monkeypatch
     ):
-        loader_items = {
-            "NoOptsLoader": [{"label": "<No options>", "value": ""}],
+        loader_option_defs = {
+            "NoOptsLoader": [],
             "RichLoader": [
-                {"label": "<Default>", "value": ""},
-                {
-                    "label": "Texture Mode: Texture",
-                    "value": "{'mode': 'texture'}",
-                },
-                {
-                    "label": "Texture Mode: Projection",
-                    "value": "{'mode': 'projection'}",
-                },
-                {
-                    "label": "Clean import: True",
-                    "value": "{'clean_import': True}",
-                },
+                attribute_definitions.NumberDef(
+                    "count", label="Count", default=1, minimum=1, decimals=0
+                ),
+                attribute_definitions.EnumDef(
+                    "mode",
+                    label="Texture Mode",
+                    items=[
+                        {"label": "Texture", "value": "texture"},
+                        {"label": "Projection", "value": "projection"},
+                    ],
+                    default="texture",
+                ),
+                attribute_definitions.BoolDef(
+                    "clean_import", label="Clean import", default=False
+                ),
             ],
         }
 
-        def get_args_items(self, data, preserve_existing=False):
+        def get_loader_defs(self, data):
             loader_name = data.get("loader") or "NoOptsLoader"
-            items = list(loader_items.get(loader_name, []))
-            existing = data.get("loader_args") if preserve_existing else ""
-            if existing and not any(i["value"] == existing for i in items):
-                items.append({"label": existing, "value": existing})
-            return items
+            return list(loader_option_defs.get(loader_name, []))
 
         def get_options(self, options=None):
             options = options or {}
             loader_name = options.get("loader") or "NoOptsLoader"
-            items = get_args_items(self, options, preserve_existing=True)
-            has_opts = any(i["value"] for i in items)
             return [
                 attribute_definitions.EnumDef(
                     "loader",
@@ -869,91 +953,482 @@ class TestDynamicLoaderOptions:
                         {"label": "Rich", "value": "RichLoader"},
                     ],
                 ),
-                attribute_definitions.EnumDef(
+                attribute_definitions.TextDef(
                     "loader_args",
                     label="Loader Arguments",
                     default=options.get("loader_args") or "",
-                    items=items,
-                    enabled=has_opts,
                 ),
             ]
 
         monkeypatch.setattr(_Plugin, "get_placeholder_options", get_options)
         monkeypatch.setattr(
-            _Plugin, "get_placeholder_loader_args_items", get_args_items
+            _Plugin,
+            "get_placeholder_loader_option_defs",
+            get_loader_defs,
         )
 
-        # 1. Loader with cls.options = [] disables loader_args dropdown/label.
+        # 1. Loader with no options hides sub-fields and disables raw TextDef.
         window._on_create_request()
         editor = window._editor_widget
         args_widget = editor._attrs_widget.get_attr_widget("loader_args")
         args_label = editor._attrs_widget._labels_by_id[
             args_widget.attr_def.id
         ]
-        combo = args_widget._input_widget
+        assert editor._loader_args_section.isHidden()
+        assert not args_widget.isHidden()
+        assert not args_label.isHidden()
         assert not args_widget.isEnabled()
         assert not args_label.isEnabled()
-        assert [combo.itemText(i) for i in range(combo.count())] == [
-            "<No options>"
-        ]
 
-        # 2. Switching to a loader with options populates & enables dropdown.
+        # 2. Switching to RichLoader shows typed sub-fields & hides raw row.
         editor._attrs_widget.set_value({"loader": "RichLoader"})
-        assert args_widget.isEnabled()
-        assert args_label.isEnabled()
-        assert [combo.itemData(i) for i in range(combo.count())] == [
-            "",
-            "{'mode': 'texture'}",
-            "{'mode': 'projection'}",
-            "{'clean_import': True}",
-        ]
+        assert not editor._loader_args_section.isHidden()
+        assert editor._loader_args_widget is not None
+        assert args_widget.isHidden()
+        assert args_label.isHidden()
 
-        editor._attrs_widget.set_value(
-            {"loader_args": "{'mode': 'projection'}"}
+        # Modifying multiple typed options serializes a combined dict literal.
+        editor._loader_args_widget.set_value(
+            {"count": 2, "clean_import": True}
         )
         assert editor.has_unsaved_changes()
         assert (
             wtb.PlaceholderLoadMixin.parse_loader_args(
                 None, editor._attrs_widget.current_value()["loader_args"]
             )
-            == {"mode": "projection"}
+            == {"count": 2, "clean_import": True}
         )
 
-        # Switching back to NoOptsLoader resets & disables dropdown.
+        # Switching back to NoOptsLoader clears args & hides sub-fields.
         editor._attrs_widget.set_value({"loader": "NoOptsLoader"})
+        assert editor._loader_args_section.isHidden()
+        assert editor._loader_args_widget is None
+        assert not args_widget.isHidden()
         assert not args_widget.isEnabled()
-        assert not args_label.isEnabled()
         assert editor._attrs_widget.current_value()["loader_args"] == ""
-        assert [combo.itemText(i) for i in range(combo.count())] == [
-            "<No options>"
-        ]
 
-        # 3. Saved placeholder opens on its option and reverts cleanly.
+        # 3. Saved placeholder with JSON double-quoted args opens cleanly,
+        # preserves unknown extra keys, and tracks dirty/revert accurately.
         builder.nodes["node_saved"] = {
             "loader": "RichLoader",
-            "loader_args": "{'mode': 'projection'}",
+            "loader_args": '{"count": 2, "mode": "projection", "extra": 9}',
         }
         window.refresh()
         window._placeholders_widget.select_identifier("node_saved")
         args_widget = editor._attrs_widget.get_attr_widget("loader_args")
-        args_label = editor._attrs_widget._labels_by_id[
-            args_widget.attr_def.id
-        ]
-        assert args_widget.isEnabled()
-        assert args_label.isEnabled()
+        assert not editor._loader_args_section.isHidden()
+        assert args_widget.isHidden()
         assert not editor.has_unsaved_changes()
+        assert editor._loader_args_widget.current_value() == {
+            "count": 2,
+            "mode": "projection",
+            "clean_import": False,
+        }
+
+        editor._loader_args_widget.set_value({"count": 3})
+        assert editor.has_unsaved_changes()
         assert (
-            editor._attrs_widget.current_value()["loader_args"]
-            == "{'mode': 'projection'}"
+            wtb.PlaceholderLoadMixin.parse_loader_args(
+                None, editor._attrs_widget.current_value()["loader_args"]
+            )
+            == {"count": 3, "mode": "projection", "extra": 9}
         )
 
+        editor._loader_args_widget.set_value({"count": 2})
+        assert not editor.has_unsaved_changes()
+
         editor._attrs_widget.set_value({"loader": "NoOptsLoader"})
-        assert not args_widget.isEnabled()
         assert editor.has_unsaved_changes()
+        assert editor._loader_args_section.isHidden()
         editor.revert_to_original()
         assert not editor.has_unsaved_changes()
-        assert args_widget.isEnabled()
-        assert editor._attrs_widget.current_value() == {
-            "loader": "RichLoader",
-            "loader_args": "{'mode': 'projection'}",
+        assert not editor._loader_args_section.isHidden()
+        assert editor._loader_args_widget.current_value() == {
+            "count": 2,
+            "mode": "projection",
+            "clean_import": False,
         }
+        assert (
+            editor._attrs_widget.current_value()["loader_args"]
+            == '{"count": 2, "mode": "projection", "extra": 9}'
+        )
+
+
+class TestThreePageUI:
+    def test_tabs_settings_no_add_create_columns_and_build_page(
+        self, window, builder, qtbot, monkeypatch, answers
+    ):
+        from ayon_core.tools.workfile_template_build.abstract import (
+            BuildContextItem,
+        )
+        from ayon_core.tools.workfile_template_build.ui.constants import (
+            BUILD_VIEW_PAGE,
+            CREATE_VIEW_PAGE,
+            SETTINGS_VIEW_PAGE,
+        )
+
+        from ayon_core.ui.components import AYTabBar
+
+        # Starts on Settings guide; nav tabs switch; Settings hides Add.
+        assert isinstance(window._context_bar, AYTabBar)
+        assert window._context_bar.current_tab() == "settings"
+        assert window._view_stack.currentIndex() == SETTINGS_VIEW_PAGE
+        assert window._pages_widget.currentIndex() == HINT_PAGE
+        assert not window._placeholders_widget._create_btn.isVisible()
+        assert not window._hint_widget._pointer_widget.isVisible()
+        assert window._hint_widget._go_to_create_btn.isVisible()
+        assert not window._context_bar._execute_build_btn.isHidden()
+
+        window._hint_widget._go_to_create_btn.click()
+        assert window._view_stack.currentIndex() == CREATE_VIEW_PAGE
+        assert window._context_bar.current_tab() == "create"
+
+        # Create page uses a 2-column layout: grouped Create items (left)
+        # and created placeholders (right).
+        preset = PlaceholderPreset(
+            label="camera (abc)",
+            data={"name": "cam_preset"},
+            description="AbcLoader · 1 product",
+            group="Current folder",
+        )
+        monkeypatch.setattr(
+            _Plugin, "get_placeholder_presets", lambda self: [preset]
+        )
+        window._controller._preset_items_cache = None
+        window._update_presets()
+        cp = window._create_page
+        qtbot.waitUntil(lambda: len(window._context_preset_items) == 1)
+
+        def _grouped(model):
+            groups = []
+            for r in range(model.rowCount()):
+                g_idx = model.index(r, 0)
+                children = [
+                    model.index(c, 0, g_idx).data()
+                    for c in range(model.rowCount(g_idx))
+                ]
+                groups.append((g_idx.data(), children))
+            return groups
+
+        assert cp._splitter.count() == 2
+        assert not hasattr(cp, "_configure_btn")
+        groups = _grouped(cp._presets_model)
+        assert all(children for _label, children in groups)
+        assert groups[0] == (
+            "Fake \u2014 Current folder",
+            ["camera (abc)"],
+        )
+        assert groups[1] == ("Other placeholders", ["Fake"])
+
+        # Recursive filtering keeps matching group header and hides others.
+        cp._presets_filter.setText("camera")
+        assert _grouped(cp._presets_proxy) == [
+            ("Fake \u2014 Current folder", ["camera (abc)"])
+        ]
+        assert cp._presets_count_label.text() == "1 of 2"
+        cp._presets_filter.setText("")
+
+        # Empty Create page shows guide on the right instead of blank list.
+        assert cp._created_stack.currentWidget() is cp._created_guide
+        assert not cp._created_guide._go_to_create_btn.isVisible()
+
+        # Clicking Create creates immediately without leaving Create page.
+        cp._create_btn.click()
+        assert window._view_stack.currentIndex() == CREATE_VIEW_PAGE
+        assert list(builder.nodes) == ["node_1"]
+        assert cp._created_placeholders._model.rowCount() == 1
+        assert cp._created_stack.currentWidget() is cp._created_list_panel
+
+        # Double-clicking / Edit Settings jumps to Settings editor.
+        cp._created_placeholders.select_identifier("node_1")
+        cp._edit_settings_btn.click()
+        assert window._view_stack.currentIndex() == SETTINGS_VIEW_PAGE
+        assert window._pages_widget.currentIndex() == EDITOR_PAGE
+
+        # Build page displays folder & task types, switches context, and
+        # removes all loaded assets.
+        window._context_bar._build_page_btn.click()
+        assert window._view_stack.currentIndex() == BUILD_VIEW_PAGE
+        assert window._context_bar.current_tab() == "build"
+        assert window._context_bar._execute_build_btn.isHidden()
+
+        bp = window._template_build_page
+        bp.set_build_context(
+            BuildContextItem(
+                folder_path="/assets/hero",
+                task_name="lookdev",
+                folder_type="Asset",
+                task_type="Lookdev",
+            )
+        )
+        assert "Folder type: Asset" in bp._context_types_label.text()
+        assert "Task type: Lookdev" in bp._context_types_label.text()
+
+        removed = []
+        monkeypatch.setattr(
+            window._controller, "supports_remove_loaded_assets", lambda: True
+        )
+        monkeypatch.setattr(
+            window._controller, "get_loaded_containers_count", lambda: 2
+        )
+        monkeypatch.setattr(
+            window._controller,
+            "remove_loaded_assets",
+            lambda: removed.append(True) or ActionResult(success=True),
+        )
+        window._update_loaded_assets_state()
+        assert bp._remove_loaded_btn.isEnabled()
+        assert "2 loaded assets" in bp._loaded_assets_label.text()
+
+        # Disabled Build buttons show only the reason in their tooltip.
+        bp.set_template_path(None)
+        reason = "No template is set in settings for the context."
+        assert bp._open_template_btn.toolTip() == reason
+        assert bp._build_template_btn.toolTip() == reason
+
+        # Context reset button uses the crosshair icon.
+        assert window._context_bar._reset_btn._icon == "my_location"
+
+        answers.queue.append(QtWidgets.QMessageBox.Yes)
+        bp._remove_loaded_btn.click()
+        assert removed == [True]
+
+    def test_custom_row_opens_blank_editor_and_disables_configure(
+        self, window, qtbot, monkeypatch
+    ):
+        from ayon_core.tools.workfile_template_build.ui.constants import (
+            CREATE_VIEW_PAGE,
+            SETTINGS_VIEW_PAGE,
+        )
+
+        monkeypatch.setattr(
+            _Plugin, "get_placeholder_presets", lambda self: []
+        )
+        window._controller._preset_items_cache = None
+        window._update_presets()
+        qtbot.waitUntil(lambda: window._preset_worker is None)
+
+        cp = window._create_page
+
+        def _grouped(model):
+            groups = []
+            for r in range(model.rowCount()):
+                g_idx = model.index(r, 0)
+                children = [
+                    model.index(c, 0, g_idx).data()
+                    for c in range(model.rowCount(g_idx))
+                ]
+                groups.append((g_idx.data(), children))
+            return groups
+
+        # Plugin with a blank Default preset (data={}) must not get a
+        # redundant Custom row AND must still open create mode so creation-time
+        # options (e.g. Run Python Script nodetype) can be chosen first.
+        assert _grouped(cp._presets_model) == [
+            ("Other placeholders", ["Fake"])
+        ]
+        assert cp._create_btn.isEnabled()
+        assert cp._create_btn.text() == "Create..."
+        cp._create_btn.click()
+        assert window._view_stack.currentIndex() == SETTINGS_VIEW_PAGE
+        assert window._pages_widget.currentIndex() == EDITOR_PAGE
+        assert window._editor_widget.is_create_mode()
+
+        window._on_create_cancelled()
+        window.set_current_page(CREATE_VIEW_PAGE)
+
+        # Plugin without a blank Default preset gets a Custom row under
+        # "Other placeholders" (no empty groups shown).
+        monkeypatch.setattr(
+            window._controller, "get_default_preset_items", lambda: []
+        )
+        window._update_presets()
+        qtbot.waitUntil(lambda: window._preset_worker is None)
+        assert _grouped(cp._presets_model) == [
+            ("Other placeholders", ["Custom Fake..."])
+        ]
+        assert cp._create_btn.isEnabled()
+        assert cp._create_btn.text() == "Create..."
+        assert not hasattr(cp, "_configure_btn")
+
+        cp._create_btn.click()
+        assert window._view_stack.currentIndex() == SETTINGS_VIEW_PAGE
+        assert window._pages_widget.currentIndex() == EDITOR_PAGE
+        assert window._editor_widget.is_create_mode()
+
+    def test_shared_status_bar_visible_across_all_pages(self, window):
+        from ayon_core.tools.workfile_template_build.ui.constants import (
+            BUILD_VIEW_PAGE,
+            CREATE_VIEW_PAGE,
+            SETTINGS_VIEW_PAGE,
+        )
+
+        assert window._status_bar.parent() is window
+        assert window._status_bar.isHidden()
+
+        window._set_status_text("Created 'model (abc)'")
+        for page in (CREATE_VIEW_PAGE, SETTINGS_VIEW_PAGE, BUILD_VIEW_PAGE):
+            window.set_current_page(page)
+            assert not window._status_bar.isHidden()
+            assert not window._build_status_btn.isHidden()
+
+        window._set_busy(True, "Working...")
+        assert not window._status_bar.isHidden()
+        assert not window._build_progress_bar.isHidden()
+        window._set_busy(False)
+        assert window._build_progress_bar.isHidden()
+        assert not window._status_bar.isHidden()
+
+    def test_context_bar_visible_on_all_pages_and_synced(self, window):
+        from ayon_core.tools.workfile_template_build.ui.constants import (
+            BUILD_VIEW_PAGE,
+            CREATE_VIEW_PAGE,
+            SETTINGS_VIEW_PAGE,
+        )
+
+        window.set_current_page(CREATE_VIEW_PAGE)
+        assert not window._context_bar._context_btn.isHidden()
+        window.set_current_page(SETTINGS_VIEW_PAGE)
+        assert not window._context_bar._context_btn.isHidden()
+        window.set_current_page(BUILD_VIEW_PAGE)
+        assert not window._context_bar._context_btn.isHidden()
+        assert window._context_bar._reset_btn.isHidden()
+
+        window._controller.set_build_context("/shots/sh020", "lighting")
+        assert not window._context_bar._reset_btn.isHidden()
+        window.set_current_page(CREATE_VIEW_PAGE)
+        assert not window._context_bar._context_btn.isHidden()
+        assert not window._context_bar._reset_btn.isHidden()
+
+    def test_transient_status_clears_on_workfile_change_and_no_report(
+        self, window, monkeypatch
+    ):
+        workfile = {"name": "a.ma"}
+        monkeypatch.setattr(
+            window._controller,
+            "get_workfile_name",
+            lambda: workfile["name"],
+        )
+        window.refresh()
+        window._set_status_text("Created 'model (abc)'")
+        assert not window._status_bar.isHidden()
+        assert not window._status_has_report
+
+        window._on_show_build_report()
+        assert getattr(window, "_build_report_dialog", None) is None
+
+        workfile["name"] = "b.ma"
+        window.refresh()
+        assert window._status_bar.isHidden()
+        assert window._build_status_btn.text() == ""
+
+    def test_no_starter_presets_and_selection_preserved_on_async_load(
+        self, window, qtbot, monkeypatch
+    ):
+        context_presets = [
+            PlaceholderPresetItem(
+                plugin_identifier="fake",
+                plugin_label="Fake",
+                label="model (abc)",
+                data={
+                    "builder_type": "context_folder",
+                    "product_base_type": "model",
+                    "representation": "abc",
+                },
+                group="Current folder",
+            ),
+            PlaceholderPresetItem(
+                plugin_identifier="fake",
+                plugin_label="Fake",
+                label="rig (ma)",
+                data={
+                    "builder_type": "context_folder",
+                    "product_base_type": "rig",
+                    "representation": "ma",
+                },
+                group="Current folder",
+            ),
+        ]
+        default_presets = [
+            PlaceholderPresetItem(
+                plugin_identifier="fake",
+                plugin_label="Fake",
+                label="model (Current folder)",
+                data={
+                    "builder_type": "context_folder",
+                    "product_base_type": "model",
+                    "representation": "",
+                },
+                group="Default",
+            ),
+        ]
+        monkeypatch.setattr(
+            window._controller,
+            "get_default_preset_items",
+            lambda: list(default_presets),
+        )
+
+        def _grouped(model):
+            groups = []
+            for r in range(model.rowCount()):
+                g_idx = model.index(r, 0)
+                children = [
+                    model.index(c, 0, g_idx).data()
+                    for c in range(model.rowCount(g_idx))
+                ]
+                groups.append((g_idx.data(), children))
+            return groups
+
+        cp = window._create_page
+        window._context_preset_items = []
+        window._sync_create_page_presets()
+        # Non-blank Default presets are ignored (no Starter presets group).
+        assert _grouped(cp._presets_proxy) == [
+            ("Other placeholders", ["Custom Fake..."]),
+        ]
+
+        window._create_page.set_presets_loading(True)
+        assert not cp._presets_loading_label.isHidden()
+        window._on_presets_loaded(window._preset_generation, context_presets)
+        assert cp._presets_loading_label.isHidden()
+
+        assert _grouped(cp._presets_model) == [
+            (
+                "Fake \u2014 Current folder",
+                ["model (abc)", "rig (ma)"],
+            ),
+            ("Other placeholders", ["Custom Fake..."]),
+        ]
+        rig_idx = cp._presets_proxy.index(1, 0, cp._presets_proxy.index(0, 0))
+        cp._presets_view.setCurrentIndex(rig_idx)
+        window._on_presets_loaded(window._preset_generation, context_presets)
+        assert cp._presets_view.currentIndex().data() == "rig (ma)"
+
+    def test_switching_page_guards_unsaved_changes_and_pending_create(
+        self, window, answers
+    ):
+        from ayon_core.tools.workfile_template_build.ui.constants import (
+            CREATE_VIEW_PAGE,
+            SETTINGS_VIEW_PAGE,
+        )
+
+        window._on_create_request("fake")
+        assert window._view_stack.currentIndex() == SETTINGS_VIEW_PAGE
+        assert window._editor_widget.is_create_mode()
+        window._editor_widget._attrs_widget.set_value({"name": "draft"})
+        assert window._editor_widget.has_unsaved_changes()
+
+        # Cancel keeps user on Settings with pending draft intact.
+        answers.queue.append(QtWidgets.QMessageBox.Cancel)
+        window.set_current_page(CREATE_VIEW_PAGE)
+        assert window._view_stack.currentIndex() == SETTINGS_VIEW_PAGE
+        assert window._context_bar._settings_page_btn.isChecked()
+        assert window._editor_widget.is_create_mode()
+
+        # Discard switches to Create and clears pending create mode.
+        answers.queue.append(QtWidgets.QMessageBox.Discard)
+        window.set_current_page(CREATE_VIEW_PAGE)
+        assert window._view_stack.currentIndex() == CREATE_VIEW_PAGE
+        assert window._pages_widget.currentIndex() == HINT_PAGE
+        assert not window._editor_widget.has_unsaved_changes()
+        assert window._placeholders_widget._pending_plugin_item is None

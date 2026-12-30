@@ -1,4 +1,4 @@
-"""Bar with the opened workfile and the context used to test it."""
+"""Bar with navigation tabs, opened workfile, context, and execute build."""
 
 from __future__ import annotations
 
@@ -7,11 +7,25 @@ from typing import Optional
 from qtpy import QtCore, QtGui, QtWidgets
 
 from ayon_core.tools.utils import get_qt_icon
-from ayon_core.ui.components import AYButton, AYContainer, AYLabel
+from ayon_core.ui.components import AYButton, AYLabel, AYTabBar
 
 from ..abstract import BuildContextItem
-from .constants import PLACEHOLDERS_VIEW_PAGE, TEMPLATE_BUILD_VIEW_PAGE
-from .utils import RUN_ICON
+from .constants import (
+    BUILD_VIEW_PAGE,
+    CREATE_VIEW_PAGE,
+    SETTINGS_VIEW_PAGE,
+)
+from .utils import DIVIDER_COLOR, RUN_ICON, get_palette_color
+
+_CREATE_TAB_ID = "create"
+_SETTINGS_TAB_ID = "settings"
+_BUILD_TAB_ID = "build"
+_TAB_ID_BY_PAGE = {
+    CREATE_VIEW_PAGE: _CREATE_TAB_ID,
+    SETTINGS_VIEW_PAGE: _SETTINGS_TAB_ID,
+    BUILD_VIEW_PAGE: _BUILD_TAB_ID,
+}
+_PAGE_BY_TAB_ID = {tab_id: page for page, tab_id in _TAB_ID_BY_PAGE.items()}
 
 
 MENU_ARROW_SIZE = 16
@@ -122,15 +136,14 @@ class _MenuButton(AYButton):
         painter.end()
 
 
-class ContextBarWidget(AYContainer):
-    """Opened workfile, the context to preview and test it in and a test
-    build.
+class ContextBarWidget(AYTabBar):
+    """Navigation tabs, opened workfile info, context pill, and execute.
 
     Signals:
         context_change_requested: User wants to choose a different context.
         context_reset_requested: User wants to use the context of the scene.
         execute_build_requested: User wants to populate all placeholders.
-        page_changed: User switched between Placeholders and Template Build.
+        page_changed: User switched between Create, Settings, and Build.
 
     """
     context_change_requested = QtCore.Signal()
@@ -143,41 +156,53 @@ class ContextBarWidget(AYContainer):
         margin: int,
         parent: Optional[QtWidgets.QWidget] = None,
     ):
-        super().__init__(
-            parent,
-            layout=AYContainer.Layout.HBox,
-            layout_margin=margin,
-            layout_spacing=6,
+        super().__init__(parent, variant=AYTabBar.Variants.Underline)
+
+        # Add tabs first: AYTabBar.add_tab inserts at the tab count index.
+        create_page_btn = self.add_tab("Create", _CREATE_TAB_ID)
+        create_page_btn.setToolTip(
+            "Create placeholders from categories and default presets."
+        )
+        settings_page_btn = self.add_tab("Settings", _SETTINGS_TAB_ID)
+        settings_page_btn.setToolTip(
+            "Adjust settings of created placeholders."
+        )
+        build_page_btn = self.add_tab("Build", _BUILD_TAB_ID)
+        build_page_btn.setToolTip(
+            "Switch context, build from template, or clean loaded assets."
         )
 
         icon_label = AYLabel(parent=self, icon="layers", icon_size=20)
         workfile_label = AYLabel(
-            parent=self, bold=True, elide_mode=QtCore.Qt.ElideMiddle
+            parent=self, dim=True, elide_mode=QtCore.Qt.ElideMiddle
+        )
+        workfile_label.setMaximumWidth(260)
+        workfile_label.setSizePolicy(
+            QtWidgets.QSizePolicy.Preferred,
+            QtWidgets.QSizePolicy.Preferred,
         )
         host_label = AYLabel(parent=self, dim=True)
+        workfile_divider = QtWidgets.QWidget(self)
+        workfile_divider.setFixedSize(1, 16)
+        workfile_divider.setStyleSheet(
+            f"background: {get_palette_color(DIVIDER_COLOR)};"
+        )
 
-        context_label = AYLabel("Context", parent=self, dim=True)
         context_btn = _MenuButton(
             "",
             parent=self,
             variant=AYButton.Variants.Surface,
             icon="folder",
-            tooltip=(
-                "Context: previews and executions use this folder and"
-                " task.\n"
-                "Click to choose a different context."
-            ),
+            tooltip="Context used for presets, previews, and execution.",
         )
-        # Icon only, so the bar still fits a narrow window
         reset_btn = AYButton(
             parent=self,
             variant=AYButton.Variants.Surface,
-            icon="undo",
-            tooltip=(
-                "Reset: preview and run in the context of the scene again"
-            ),
+            icon="my_location",
+            tooltip="Go to current scene context.",
         )
         reset_btn.setVisible(False)
+
         execute_build_btn = AYButton(
             "Execute",
             parent=self,
@@ -189,66 +214,49 @@ class ContextBarWidget(AYContainer):
             ),
         )
         execute_build_btn.setEnabled(False)
-        placeholders_page_btn = AYButton(
-            "Placeholders",
-            parent=self,
-            variant=AYButton.Variants.Filled,
-            icon="layers",
-            tooltip="Manage and execute placeholders in the current scene.",
-        )
-        template_page_btn = AYButton(
-            "Workfile Template",
-            parent=self,
-            variant=AYButton.Variants.Surface,
-            icon="build",
-            tooltip=(
-                "Open or build the scene from the configured workfile"
-                " template."
-            ),
-        )
 
-        # Actions are grouped as: page switcher, context, then execute
-        #   placeholders for the active context.
-        controls_widget = AYContainer(
-            self,
-            layout=AYContainer.Layout.HBox,
-            layout_spacing=6,
-        )
-        controls_widget.add_widget(placeholders_page_btn)
-        controls_widget.add_widget(template_page_btn)
-        controls_widget.layout().addSpacing(6)
-        controls_widget.add_widget(context_label)
-        controls_widget.add_widget(context_btn)
-        controls_widget.add_widget(reset_btn)
-        controls_widget.layout().addSpacing(6)
-        controls_widget.add_widget(execute_build_btn)
-
-        self.add_widget(icon_label)
-        self.add_widget(workfile_label)
-        self.add_widget(host_label)
-        self.addStretch(1)
-        self.add_widget(controls_widget)
+        # Match Publisher header: icon before tabs, everything inside the
+        # tab bar so its bottom underline spans the full window width.
+        header_layout = self.layout()
+        header_layout.setContentsMargins(margin + 2, 8, margin, 4)
+        header_layout.insertWidget(0, icon_label, 0)
+        header_layout.insertSpacing(1, 8)
+        self.add_corner_widget(workfile_label)
+        self.add_corner_widget(host_label)
+        header_layout.addSpacing(2)
+        self.add_corner_widget(workfile_divider)
+        header_layout.addSpacing(2)
+        self.add_corner_widget(context_btn)
+        self.add_corner_widget(reset_btn)
+        self.add_corner_widget(execute_build_btn)
 
         context_btn.clicked.connect(self.context_change_requested)
         reset_btn.clicked.connect(self.context_reset_requested)
         execute_build_btn.clicked.connect(self.execute_build_requested)
-        placeholders_page_btn.clicked.connect(
-            lambda: self.page_changed.emit(PLACEHOLDERS_VIEW_PAGE)
-        )
-        template_page_btn.clicked.connect(
-            lambda: self.page_changed.emit(TEMPLATE_BUILD_VIEW_PAGE)
-        )
+        self.tab_changed.connect(self._on_tab_changed)
 
         self._workfile_label = workfile_label
         self._host_label = host_label
-        self._context_label = context_label
+        self._workfile_divider = workfile_divider
         self._context_btn = context_btn
         self._reset_btn = reset_btn
-        self._controls_widget = controls_widget
         self._execute_build_btn = execute_build_btn
         self._execute_build_tooltip = execute_build_btn.toolTip()
-        self._placeholders_page_btn = placeholders_page_btn
-        self._template_page_btn = template_page_btn
+        self._create_page_btn = create_page_btn
+        self._settings_page_btn = settings_page_btn
+        self._build_page_btn = build_page_btn
+        self._placeholders_page_btn = settings_page_btn
+        self._template_page_btn = build_page_btn
+        self._current_page = CREATE_VIEW_PAGE
+        self._is_context_override = False
+        self._updating_page = False
+
+    def _on_tab_changed(self, _old_id: str, new_id: str) -> None:
+        if self._updating_page:
+            return
+        page_index = _PAGE_BY_TAB_ID.get(new_id)
+        if page_index is not None:
+            self.page_changed.emit(page_index)
 
     def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
         super().resizeEvent(event)
@@ -257,9 +265,10 @@ class ContextBarWidget(AYContainer):
     def _update_responsive_state(self) -> None:
         """Drop secondary labels when the bar is narrow at this font scale."""
         scale = max(1.0, self.fontMetrics().height() / 14.0)
-        width = self.width()
-        self._host_label.setVisible(width >= int(520 * scale))
-        self._context_label.setVisible(width >= int(640 * scale))
+        self._host_label.setVisible(self.width() >= int(520 * scale))
+        show_workfile = self.width() >= int(460 * scale)
+        self._workfile_label.setVisible(show_workfile)
+        self._workfile_divider.setVisible(show_workfile)
 
     def set_workfile(
         self, workfile_name: Optional[str], host_name: str
@@ -278,30 +287,35 @@ class ContextBarWidget(AYContainer):
         self._host_label.setText(host_name)
 
     def set_build_context(self, context_item: BuildContextItem) -> None:
-        """Show the context placeholders are previewed and built in.
+        """Show the context used for presets, previews, and execution.
 
         Args:
-            context_item (BuildContextItem): The context.
+            context_item (BuildContextItem): The active context.
 
         """
+        self._is_context_override = context_item.is_override
         self._context_btn.setText(context_item.label)
-        # A different context changes what all previews and runs do, so
-        #   it uses the accent color until it is reset.
+        # Highlight overridden context so users immediately notice presets,
+        # previews, and runs are not targeting the opened scene context.
         self._context_btn.set_variant(
             AYButton.Variants.Filled
             if context_item.is_override
             else AYButton.Variants.Surface
         )
-        self._reset_btn.setVisible(context_item.is_override)
+        self._update_context_visibility()
 
     def set_context_enabled(self, enabled: bool) -> None:
-        """Allow to choose a different context.
+        """Allow choosing a different context.
 
         Args:
             enabled (bool): Context can be changed.
 
         """
         self._context_btn.setEnabled(enabled)
+
+    def _update_context_visibility(self) -> None:
+        self._context_btn.setVisible(True)
+        self._reset_btn.setVisible(self._is_context_override)
 
     def set_execute_build_enabled(
         self, enabled: bool, reason: Optional[str] = None
@@ -320,16 +334,14 @@ class ContextBarWidget(AYContainer):
         )
 
     def set_current_page(self, page_index: int) -> None:
-        """Update switcher button highlights and page-specific actions."""
-        is_placeholders = page_index == PLACEHOLDERS_VIEW_PAGE
-        self._placeholders_page_btn.set_variant(
-            AYButton.Variants.Filled
-            if is_placeholders
-            else AYButton.Variants.Surface
-        )
-        self._template_page_btn.set_variant(
-            AYButton.Variants.Surface
-            if is_placeholders
-            else AYButton.Variants.Filled
-        )
-        self._execute_build_btn.setVisible(is_placeholders)
+        """Update switcher tab highlights and page-specific actions."""
+        self._current_page = page_index
+        tab_id = _TAB_ID_BY_PAGE.get(page_index)
+        if tab_id is not None:
+            self._updating_page = True
+            try:
+                self.set_current_tab(tab_id)
+            finally:
+                self._updating_page = False
+        self._execute_build_btn.setVisible(page_index != BUILD_VIEW_PAGE)
+        self._update_context_visibility()

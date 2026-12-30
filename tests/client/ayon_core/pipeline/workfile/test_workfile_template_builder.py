@@ -146,7 +146,10 @@ def load_plugin(monkeypatch):
         return {pid: VERSION_ENTITIES[pid] for pid in product_ids}
 
     def get_representations(
-        project_name, representation_names=None, version_ids=None
+        project_name,
+        representation_names=None,
+        version_ids=None,
+        fields=None,
     ):
         return [
             r for r in REPRE_ENTITIES
@@ -646,14 +649,27 @@ class TestPlaceholderLabels:
 
 
 class TestRepresentationAndLoaderFiltering:
+    @staticmethod
+    def _make_loader(
+        name, label, extensions, product_base_types=None
+    ):
+        types = product_base_types or {"model"}
+        return type(
+            name,
+            (_HostLoader,),
+            {
+                "label": label,
+                "hosts": ["maya"],
+                "product_base_types": types,
+                "product_types": types,
+                "extensions": extensions,
+            },
+        )
+
     @classmethod
     def _set_loaders(cls, load_plugin, monkeypatch, loader_exts):
         loaders = {
-            name: type(
-                name,
-                (_HostLoader,),
-                {"label": name, "hosts": ["maya"], "extensions": exts},
-            )
+            name: cls._make_loader(name, name, exts)
             for name, exts in loader_exts.items()
         }
         monkeypatch.setattr(
@@ -858,6 +874,289 @@ class TestRepresentationAndLoaderFiltering:
         assert [i["value"] for i in unfiltered["loader"]] == ["usd_loader"]
 
 
+class TestLoadPlaceholderPresets:
+    def test_discovers_presets_for_current_folder(
+        self, load_plugin, monkeypatch
+    ):
+        monkeypatch.setattr(
+            wtb,
+            "get_products",
+            lambda project_name, folder_ids=None, **kw: [
+                {
+                    "id": "p1",
+                    "name": "modelMain",
+                    "folderId": "f1",
+                    "productBaseType": "model",
+                },
+                {
+                    "id": "p2",
+                    "name": "modelProxy",
+                    "folderId": "f1",
+                    "productBaseType": "model",
+                },
+                {
+                    "id": "p3",
+                    "name": "rigMain",
+                    "folderId": "f1",
+                    "productBaseType": "rig",
+                },
+            ],
+        )
+        loaders = {
+            "AbcLoader": TestRepresentationAndLoaderFiltering._make_loader(
+                "AbcLoader", "Alembic Loader", {"abc"}, {"model"}
+            ),
+            "MaLoader": TestRepresentationAndLoaderFiltering._make_loader(
+                "MaLoader", "Maya Loader", {"ma"}, {"model", "rig"}
+            ),
+        }
+        monkeypatch.setattr(
+            load_plugin.builder, "get_loaders_by_name", lambda: loaders
+        )
+
+        presets = load_plugin.get_placeholder_presets()
+        # Only one curated extension per product_base_type is emitted,
+        # picking the highest-priority compatible loader (Alembic Loader
+        # sorts before Maya Loader).
+        assert len(presets) == 1
+        assert [(p.label, p.data["loader"]) for p in presets] == [
+            ("model (abc)", "AbcLoader"),
+        ]
+        assert presets[0].description == "Alembic Loader \u00b7 1 product"
+        assert presets[0].data["builder_type"] == "context_folder"
+        assert presets[0].data["product_base_type"] == "model"
+        assert presets[0].data["representation"] == "abc"
+
+    def test_returns_empty_without_folder_or_products(
+        self, load_plugin, monkeypatch
+    ):
+        monkeypatch.setattr(
+            wtb, "get_products", lambda project_name, **kw: []
+        )
+        assert load_plugin.get_placeholder_presets() == []
+
+        monkeypatch.setattr(
+            type(load_plugin.builder),
+            "current_folder_entity",
+            property(lambda self: None),
+        )
+        assert load_plugin.get_placeholder_presets() == []
+
+    def test_create_plugin_has_no_presets(self):
+        plugin = _CreatePlugin(_Builder(None))
+        assert plugin.get_placeholder_presets() == []
+
+    def test_presets_cache_reuses_scan_and_clears_on_context_change(
+        self, load_plugin, monkeypatch
+    ):
+        repre_calls = []
+        product_calls = []
+
+        def fake_get_products(project_name, folder_ids=None, **kw):
+            product_calls.append(folder_ids)
+            return [
+                {
+                    "id": "p1",
+                    "name": "modelMain",
+                    "folderId": "f1",
+                    "productBaseType": "model",
+                }
+            ]
+
+        def fake_get_repres(
+            project_name,
+            representation_names=None,
+            version_ids=None,
+            fields=None,
+        ):
+            repre_calls.append(fields)
+            return [
+                {
+                    "id": "r1",
+                    "name": "abc",
+                    "versionId": "v1",
+                    "context": {"ext": "abc"},
+                }
+            ]
+
+        monkeypatch.setattr(wtb, "get_products", fake_get_products)
+        monkeypatch.setattr(wtb, "get_representations", fake_get_repres)
+        monkeypatch.setattr(
+            wtb,
+            "get_folder_by_path",
+            lambda project, path: {"id": "f2", "path": path},
+        )
+        loaders = {
+            "AbcLoader": TestRepresentationAndLoaderFiltering._make_loader(
+                "AbcLoader", "Alembic Loader", {"abc"}, {"model"}
+            ),
+        }
+        monkeypatch.setattr(
+            load_plugin.builder, "get_loaders_by_name", lambda: loaders
+        )
+
+        first = load_plugin.get_placeholder_presets()
+        second = load_plugin.get_placeholder_presets()
+        assert first == second
+        assert len(product_calls) == 1
+        assert repre_calls == [wtb._LOAD_PREVIEW_REPRE_FIELDS]
+
+        load_plugin.builder.set_context_override("/assets/jim", "modeling")
+        load_plugin.get_placeholder_presets()
+        assert len(product_calls) == 2
+
+    def test_dynamic_data_runs_single_query(self, load_plugin, monkeypatch):
+        query_calls = []
+        orig_query = load_plugin._query_load_options
+
+        def tracked_query(*args, **kwargs):
+            query_calls.append(kwargs)
+            return orig_query(*args, **kwargs)
+
+        monkeypatch.setattr(load_plugin, "_query_load_options", tracked_query)
+        loaders = {
+            "MaLoader": TestRepresentationAndLoaderFiltering._make_loader(
+                "MaLoader", "Ma Loader", {"ma"}, {"model"}
+            ),
+        }
+        monkeypatch.setattr(
+            load_plugin.builder, "get_loaders_by_name", lambda: loaders
+        )
+
+        completions, enum_items, preview = (
+            load_plugin.get_load_placeholder_dynamic_data({
+                "builder_type": "context_folder",
+                "product_base_type": "model",
+                "representation": "ma",
+                "product_name": "modelP.*",
+                "loader": "MaLoader",
+            })
+        )
+
+        assert len(query_calls) == 1
+        assert query_calls[0]["representation_fields"] == (
+            wtb._LOAD_PREVIEW_REPRE_FIELDS
+        )
+        assert completions["representation"] == ["abc", "ma"]
+        assert enum_items["loader"] == [
+            {"value": "MaLoader", "label": "Ma Loader"}
+        ]
+        assert len(preview.items) == 1
+        assert preview.items[0].label == "/assets/bob/modelProxy"
+
+    def test_discovers_linked_folder_and_default_presets(
+        self, load_plugin, monkeypatch
+    ):
+        monkeypatch.setattr(
+            wtb.ayon_api,
+            "get_link_types",
+            lambda _p: [{
+                "name": "Generative",
+                "linkType": "generative",
+                "inputType": "folder",
+                "outputType": "folder",
+            }],
+        )
+        monkeypatch.setattr(
+            wtb,
+            "get_folder_links",
+            lambda _p, fid, link_types=None, **kw: (
+                [{"entityId": "f2", "entityType": "folder"}]
+                if fid == "f1" and link_types == ["generative"]
+                else []
+            ),
+        )
+        monkeypatch.setattr(
+            wtb,
+            "get_products",
+            lambda project_name, folder_ids=None, **kw: [
+                {
+                    "id": "p1",
+                    "name": "modelMain",
+                    "folderId": "f1",
+                    "productBaseType": "model",
+                }
+                for _ in [1] if "f1" in folder_ids
+            ] + [
+                {
+                    "id": "p3",
+                    "name": "animMain",
+                    "folderId": "f2",
+                    "productBaseType": "animation",
+                }
+                for _ in [1] if "f2" in folder_ids
+            ],
+        )
+        monkeypatch.setattr(
+            wtb,
+            "get_last_versions",
+            lambda project_name, product_ids, **kw: {
+                pid: {"id": f"v_{pid}", "productId": pid}
+                for pid in product_ids
+            },
+        )
+        monkeypatch.setattr(
+            wtb,
+            "get_representations",
+            lambda project_name, version_ids=None, **kw: [
+                {
+                    "id": f"r_{vid}",
+                    "name": "abc",
+                    "versionId": vid,
+                    "context": {"ext": "abc"},
+                }
+                for vid in version_ids
+            ],
+        )
+        loaders = {
+            "AbcLoader": TestRepresentationAndLoaderFiltering._make_loader(
+                "AbcLoader", "Alembic Loader", {"abc"}, {"model", "animation"}
+            ),
+        }
+        monkeypatch.setattr(
+            load_plugin.builder, "get_loaders_by_name", lambda: loaders
+        )
+
+        presets = load_plugin.get_placeholder_presets()
+        preset_summary = [
+            (p.label, p.group, p.data["builder_type"]) for p in presets
+        ]
+        assert preset_summary == [
+            ("model (abc)", "Current folder", "context_folder"),
+            (
+                "animation (abc)",
+                "Linked folders (Generative)",
+                "linked_folders",
+            ),
+        ]
+        assert presets[1].data["link_type"] == "generative"
+
+        defaults = load_plugin.get_default_placeholder_presets()
+        assert defaults == []
+
+        create_plugin = _CreatePlugin(_Builder(None))
+        create_defaults = create_plugin.get_default_placeholder_presets()
+        assert len(create_defaults) == 1
+        assert create_defaults[0].group == "Default"
+
+    def test_load_default_presets_empty(
+        self, load_plugin, monkeypatch
+    ):
+        loaders = {
+            "MultiLoader": TestRepresentationAndLoaderFiltering._make_loader(
+                "MultiLoader",
+                "Multi Loader",
+                {"abc"},
+                {"model", "camera", "yetiRig", "vrayproxy", "xgen"},
+            ),
+        }
+        monkeypatch.setattr(
+            load_plugin.builder, "get_loaders_by_name", lambda: loaders
+        )
+
+        assert load_plugin.get_default_placeholder_presets() == []
+
+
 class _PlainLoader:
     label = "Plain Loader"
     product_base_types = {"model"}
@@ -937,9 +1236,9 @@ class TestLoaderOptionsDiscovery:
         )
         monkeypatch.setattr(wtb.ayon_api, "get_link_types", lambda _p: [])
 
-        assert load_plugin.get_placeholder_loader_args_items(
+        assert load_plugin.get_placeholder_loader_option_defs(
             {"loader": "PlainLoader"}
-        ) == [{"label": "<No options>", "value": ""}]
+        ) == []
 
         plain_opts = {
             opt.key: opt
@@ -949,9 +1248,8 @@ class TestLoaderOptionsDiscovery:
             if opt.is_value_def
         }
         plain_args = plain_opts["loader_args"]
-        assert isinstance(plain_args, attribute_definitions.EnumDef)
-        assert not plain_args.enabled
-        assert plain_args.items == [{"label": "<No options>", "value": ""}]
+        assert isinstance(plain_args, attribute_definitions.TextDef)
+        assert plain_args.default == ""
 
         attr_opts = {
             opt.key: opt
@@ -962,59 +1260,35 @@ class TestLoaderOptionsDiscovery:
             if opt.is_value_def
         }
         attr_args = attr_opts["loader_args"]
-        assert isinstance(attr_args, attribute_definitions.EnumDef)
-        assert attr_args.enabled
-        assert attr_args.default == "{'mode': 'projection'}"
-        assert attr_args.items == [
-            {"label": "<Default>", "value": ""},
-            {"label": "Texture Mode: Texture", "value": "{'mode': 'texture'}"},
-            {
-                "label": "Texture Mode: Projection",
-                "value": "{'mode': 'projection'}",
-            },
-            {"label": "Clean import: True", "value": "{'clean_import': True}"},
-            {
-                "label": "Clean import: False",
-                "value": "{'clean_import': False}",
-            },
+        assert isinstance(attr_args, attribute_definitions.TextDef)
+        assert attr_args.default == '{"mode": "projection"}'
+
+        attr_defs = load_plugin.get_placeholder_loader_option_defs(
+            {"loader": "AttrLoader"}
+        )
+        assert [(d.key, type(d)) for d in attr_defs] == [
+            ("mode", attribute_definitions.EnumDef),
+            ("clean_import", attribute_definitions.BoolDef),
         ]
 
-        # Custom legacy loader_args are preserved on initial open
-        custom_opts = {
-            opt.key: opt
-            for opt in load_plugin.get_placeholder_options(
-                {"loader": "PlainLoader", "loader_args": "{'custom': 1}"}
-            )
-            if opt.is_value_def
-        }
-        assert custom_opts["loader_args"].enabled
-        assert custom_opts["loader_args"].default == "{'custom': 1}"
-        assert custom_opts["loader_args"].items[-1] == {
-            "label": "{'custom': 1}",
-            "value": "{'custom': 1}",
-        }
-
-        fallback_items = load_plugin.get_placeholder_loader_args_items(
+        fallback_defs = load_plugin.get_placeholder_loader_option_defs(
             {"loader": "DynamicLoader"}
         )
-        assert fallback_items == [
-            {"label": "<Default>", "value": ""},
-            {"label": "fallback: True", "value": "{'fallback': True}"},
-            {"label": "fallback: False", "value": "{'fallback': False}"},
+        assert [(d.key, type(d), d.default) for d in fallback_defs] == [
+            ("fallback", attribute_definitions.BoolDef, True),
         ]
 
-        legacy_items = load_plugin.get_placeholder_loader_args_items(
+        legacy_defs = load_plugin.get_placeholder_loader_option_defs(
             {"loader": "LegacyLoader"}
         )
-        assert legacy_items == [
-            {"label": "<Default>", "value": ""},
-            {"label": "Depth: shallow", "value": "{'depth': 'shallow'}"},
-            {"label": "Depth: deep", "value": "{'depth': 'deep'}"},
-            {"label": "Recurse: True", "value": "{'recurse': True}"},
-            {"label": "Recurse: False", "value": "{'recurse': False}"},
-            {"label": "count: 2", "value": "{'count': 2}"},
-            {"label": "tag: hero", "value": "{'tag': 'hero'}"},
+        assert [(d.key, type(d), d.default) for d in legacy_defs] == [
+            ("depth", attribute_definitions.EnumDef, "shallow"),
+            ("recurse", attribute_definitions.BoolDef, True),
+            ("count", attribute_definitions.NumberDef, 2),
+            ("tag", attribute_definitions.TextDef, "hero"),
         ]
+
+        assert load_plugin.get_placeholder_loader_option_defs({}) == []
 
         assert load_plugin.parse_loader_args("") == {}
         assert load_plugin.parse_loader_args({"mode": "projection"}) == {
