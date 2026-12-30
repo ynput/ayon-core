@@ -48,7 +48,6 @@ from .utils import (
 SPLITTER_OBJECT_NAME = "WorkfileTemplateBuilderSplitter"
 PAGES_OBJECT_NAME = "WorkfileTemplateBuilderPages"
 VIEW_STACK_OBJECT_NAME = "WorkfileTemplateBuilderViewStack"
-DIVIDER_OBJECT_NAME = "WorkfileTemplateBuilderDivider"
 
 # Margin inside of the panels
 PANEL_MARGIN = 10
@@ -111,11 +110,8 @@ def _get_window_stylesheet() -> str:
 {content} {{
     background: transparent;
 }}
-#{divider},
 {content} #Separator {{
     background: {divider_color};
-}}
-{content} #Separator {{
     min-height: 1px;
     max-height: 1px;
 }}
@@ -131,7 +127,6 @@ def _get_window_stylesheet() -> str:
         view_stack=VIEW_STACK_OBJECT_NAME,
         scroll=OPTIONS_SCROLL_OBJECT_NAME,
         content=content,
-        divider=DIVIDER_OBJECT_NAME,
         divider_color=get_palette_color(DIVIDER_COLOR),
         inputs_selector=inputs_selector,
         input_color=get_palette_color(INPUT_COLOR),
@@ -169,9 +164,6 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
 
         # --- Workfile and context ---
         context_bar = ContextBarWidget(PANEL_MARGIN, self)
-        divider_widget = QtWidgets.QWidget(self)
-        divider_widget.setObjectName(DIVIDER_OBJECT_NAME)
-        divider_widget.setFixedHeight(1)
 
         # --- Placeholders panel ---
         placeholders_panel = AYContainer(
@@ -267,7 +259,6 @@ class WorkfileTemplateBuilderWindow(WindowActionsMixin, AYContainer):
         status_bar.setVisible(False)
 
         self.add_widget(context_bar)
-        self.add_widget(divider_widget)
         self.add_widget(view_stack, stretch=1)
         self.add_widget(status_bar)
 

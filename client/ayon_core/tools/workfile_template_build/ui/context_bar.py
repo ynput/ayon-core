@@ -7,7 +7,7 @@ from typing import Optional
 from qtpy import QtCore, QtGui, QtWidgets
 
 from ayon_core.tools.utils import get_qt_icon
-from ayon_core.ui.components import AYButton, AYContainer, AYLabel
+from ayon_core.ui.components import AYButton, AYLabel, AYTabBar
 
 from ..abstract import BuildContextItem
 from .constants import (
@@ -16,6 +16,16 @@ from .constants import (
     SETTINGS_VIEW_PAGE,
 )
 from .utils import DIVIDER_COLOR, RUN_ICON, get_palette_color
+
+_CREATE_TAB_ID = "create"
+_SETTINGS_TAB_ID = "settings"
+_BUILD_TAB_ID = "build"
+_TAB_ID_BY_PAGE = {
+    CREATE_VIEW_PAGE: _CREATE_TAB_ID,
+    SETTINGS_VIEW_PAGE: _SETTINGS_TAB_ID,
+    BUILD_VIEW_PAGE: _BUILD_TAB_ID,
+}
+_PAGE_BY_TAB_ID = {tab_id: page for page, tab_id in _TAB_ID_BY_PAGE.items()}
 
 
 MENU_ARROW_SIZE = 16
@@ -126,7 +136,7 @@ class _MenuButton(AYButton):
         painter.end()
 
 
-class ContextBarWidget(AYContainer):
+class ContextBarWidget(AYTabBar):
     """Navigation tabs, opened workfile info, context pill, and execute.
 
     Signals:
@@ -146,11 +156,20 @@ class ContextBarWidget(AYContainer):
         margin: int,
         parent: Optional[QtWidgets.QWidget] = None,
     ):
-        super().__init__(
-            parent,
-            layout=AYContainer.Layout.HBox,
-            layout_margin=margin,
-            layout_spacing=6,
+        super().__init__(parent, variant=AYTabBar.Variants.Underline)
+
+        # Add tabs first: AYTabBar.add_tab inserts at the tab count index.
+        create_page_btn = self.add_tab("Create", _CREATE_TAB_ID)
+        create_page_btn.setToolTip(
+            "Create placeholders from categories and default presets."
+        )
+        settings_page_btn = self.add_tab("Settings", _SETTINGS_TAB_ID)
+        settings_page_btn.setToolTip(
+            "Adjust settings of created placeholders."
+        )
+        build_page_btn = self.add_tab("Build", _BUILD_TAB_ID)
+        build_page_btn.setToolTip(
+            "Switch context, build from template, or clean loaded assets."
         )
 
         icon_label = AYLabel(parent=self, icon="layers", icon_size=20)
@@ -195,67 +214,26 @@ class ContextBarWidget(AYContainer):
             ),
         )
         execute_build_btn.setEnabled(False)
-        create_page_btn = AYButton(
-            "Create",
-            parent=self,
-            variant=AYButton.Variants.Nav,
-            checkable=True,
-            tooltip=(
-                "Create placeholders from categories and default presets."
-            ),
-        )
-        settings_page_btn = AYButton(
-            "Settings",
-            parent=self,
-            variant=AYButton.Variants.Nav,
-            checkable=True,
-            tooltip="Adjust settings of created placeholders.",
-        )
-        build_page_btn = AYButton(
-            "Build",
-            parent=self,
-            variant=AYButton.Variants.Nav,
-            checkable=True,
-            tooltip=(
-                "Switch context, build from template, or clean loaded assets."
-            ),
-        )
 
-        # Navigation tabs sit on the left beside the tool title like
-        #   Publisher; context and execute sit on the right.
-        tabs_widget = AYContainer(
-            self,
-            layout=AYContainer.Layout.HBox,
-            layout_spacing=4,
-        )
-        tabs_widget.add_widget(create_page_btn)
-        tabs_widget.add_widget(settings_page_btn)
-        tabs_widget.add_widget(build_page_btn)
-
-        self.add_widget(icon_label)
-        self.add_widget(tabs_widget)
-        self.addStretch(1)
-        self.add_widget(workfile_label)
-        self.add_widget(host_label)
-        self.layout().addSpacing(2)
-        self.add_widget(workfile_divider)
-        self.layout().addSpacing(2)
-        self.add_widget(context_btn)
-        self.add_widget(reset_btn)
-        self.add_widget(execute_build_btn)
+        # Match Publisher header: icon before tabs, everything inside the
+        # tab bar so its bottom underline spans the full window width.
+        header_layout = self.layout()
+        header_layout.setContentsMargins(margin + 2, 8, margin, 4)
+        header_layout.insertWidget(0, icon_label, 0)
+        header_layout.insertSpacing(1, 8)
+        self.add_corner_widget(workfile_label)
+        self.add_corner_widget(host_label)
+        header_layout.addSpacing(2)
+        self.add_corner_widget(workfile_divider)
+        header_layout.addSpacing(2)
+        self.add_corner_widget(context_btn)
+        self.add_corner_widget(reset_btn)
+        self.add_corner_widget(execute_build_btn)
 
         context_btn.clicked.connect(self.context_change_requested)
         reset_btn.clicked.connect(self.context_reset_requested)
         execute_build_btn.clicked.connect(self.execute_build_requested)
-        create_page_btn.clicked.connect(
-            lambda: self.page_changed.emit(CREATE_VIEW_PAGE)
-        )
-        settings_page_btn.clicked.connect(
-            lambda: self.page_changed.emit(SETTINGS_VIEW_PAGE)
-        )
-        build_page_btn.clicked.connect(
-            lambda: self.page_changed.emit(BUILD_VIEW_PAGE)
-        )
+        self.tab_changed.connect(self._on_tab_changed)
 
         self._workfile_label = workfile_label
         self._host_label = host_label
@@ -271,6 +249,14 @@ class ContextBarWidget(AYContainer):
         self._template_page_btn = build_page_btn
         self._current_page = CREATE_VIEW_PAGE
         self._is_context_override = False
+        self._updating_page = False
+
+    def _on_tab_changed(self, _old_id: str, new_id: str) -> None:
+        if self._updating_page:
+            return
+        page_index = _PAGE_BY_TAB_ID.get(new_id)
+        if page_index is not None:
+            self.page_changed.emit(page_index)
 
     def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
         super().resizeEvent(event)
@@ -350,8 +336,12 @@ class ContextBarWidget(AYContainer):
     def set_current_page(self, page_index: int) -> None:
         """Update switcher tab highlights and page-specific actions."""
         self._current_page = page_index
-        self._create_page_btn.setChecked(page_index == CREATE_VIEW_PAGE)
-        self._settings_page_btn.setChecked(page_index == SETTINGS_VIEW_PAGE)
-        self._build_page_btn.setChecked(page_index == BUILD_VIEW_PAGE)
+        tab_id = _TAB_ID_BY_PAGE.get(page_index)
+        if tab_id is not None:
+            self._updating_page = True
+            try:
+                self.set_current_tab(tab_id)
+            finally:
+                self._updating_page = False
         self._execute_build_btn.setVisible(page_index != BUILD_VIEW_PAGE)
         self._update_context_visibility()

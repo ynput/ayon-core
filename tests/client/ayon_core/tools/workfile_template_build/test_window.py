@@ -1067,7 +1067,11 @@ class TestThreePageUI:
             SETTINGS_VIEW_PAGE,
         )
 
+        from ayon_core.ui.components import AYTabBar
+
         # Starts on Settings guide; nav tabs switch; Settings hides Add.
+        assert isinstance(window._context_bar, AYTabBar)
+        assert window._context_bar.current_tab() == "settings"
         assert window._view_stack.currentIndex() == SETTINGS_VIEW_PAGE
         assert window._pages_widget.currentIndex() == HINT_PAGE
         assert not window._placeholders_widget._create_btn.isVisible()
@@ -1077,6 +1081,7 @@ class TestThreePageUI:
 
         window._hint_widget._go_to_create_btn.click()
         assert window._view_stack.currentIndex() == CREATE_VIEW_PAGE
+        assert window._context_bar.current_tab() == "create"
 
         # Create page uses a 2-column layout: grouped Create items (left)
         # and created placeholders (right).
@@ -1139,6 +1144,7 @@ class TestThreePageUI:
         # removes all loaded assets.
         window._context_bar._build_page_btn.click()
         assert window._view_stack.currentIndex() == BUILD_VIEW_PAGE
+        assert window._context_bar.current_tab() == "build"
         assert window._context_bar._execute_build_btn.isHidden()
 
         bp = window._template_build_page
