@@ -142,7 +142,7 @@ QPushButton {
     border-radius: 0.2em;
     padding: 3px 5px 3px 5px;
     background: {color:bg-buttons};
-    min-width: 0px; /* Substance Painter fix */
+    min-width: -1px; /* Unset width from host stylesheet (Substance Painter); 0px would let buttons shrink below their text */
 }
 
 QPushButton:hover {
