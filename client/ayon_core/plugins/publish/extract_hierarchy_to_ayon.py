@@ -1,11 +1,18 @@
+from __future__ import annotations
+
 import collections
 import copy
 import json
 import uuid
 import pyblish.api
 
-from ayon_api import slugify_string, get_folders, get_tasks
-from ayon_api.entity_hub import EntityHub
+from ayon_api import (
+    get_default_fields_for_type,
+    get_folders,
+    get_tasks,
+    slugify_string,
+)
+from ayon_api.entity_hub import UNKNOWN_VALUE, BaseEntity, EntityHub
 
 from ayon_core.pipeline.template_data import (
     get_folder_template_data,
@@ -136,6 +143,18 @@ class ExtractHierarchyToAYON(pyblish.api.ContextPlugin):
             if not tasks_info and not children_info:
                 continue
 
+            # The queue holds the rest of this hierarchy level, so fetch
+            #   children for the whole level at once
+            if entity.get_children_ids(allow_fetch=False) is UNKNOWN_VALUE:
+                self._fetch_children(entity_hub, [
+                    entity,
+                    *(
+                        queued_entity
+                        for queued_entity, info in hierarchy_match_queue
+                        if info["tasks"] or info["children"]
+                    )
+                ])
+
             # Prepare children by lowered name to easily find matching entities
             children_by_low_name = {
                 child.name.lower(): child
@@ -195,6 +214,55 @@ class ExtractHierarchyToAYON(pyblish.api.ContextPlugin):
                 hierarchy_match_queue.append((child_entity, child_info))
 
         entity_hub.commit_changes()
+
+    def _fetch_children(
+        self, entity_hub: EntityHub, entities: list[BaseEntity]
+    ) -> None:
+        """Fetch children of multiple folders at once.
+
+        Entity hub on its own does fetch children of each folder separately.
+
+        Args:
+            entity_hub (EntityHub): Entity hub to add the children to.
+            entities (list[BaseEntity]): Entities to fetch children for.
+                Children of a project are left to the entity hub.
+
+        """
+        folders_by_id = {
+            entity.id: entity
+            for entity in entities
+            if (
+                entity.entity_type == "folder"
+                and entity.get_children_ids(allow_fetch=False) is UNKNOWN_VALUE
+            )
+        }
+        if not folders_by_id:
+            return
+
+        # Mark children as known, they are filled when added to entity hub
+        for folder_entity in folders_by_id.values():
+            folder_entity.fill_children_ids([])
+
+        folder_fields = set(get_default_fields_for_type("folder"))
+        folder_fields |= {"hasProducts", "data"}
+        for folder in get_folders(
+            entity_hub.project_name,
+            parent_ids=folders_by_id.keys(),
+            fields=folder_fields,
+            own_attributes=True,
+            active=None,
+        ):
+            folder_entity = entity_hub.add_folder(folder)
+            folder_entity.has_published_content = folder["hasProducts"]
+
+        for task in get_tasks(
+            entity_hub.project_name,
+            folder_ids=folders_by_id.keys(),
+            fields=set(get_default_fields_for_type("task")),
+            own_attributes=True,
+            active=None,
+        ):
+            entity_hub.add_task(task)
 
     def _filter_hierarchy(self, context):
         """Filter hierarchy context by active folder names.
