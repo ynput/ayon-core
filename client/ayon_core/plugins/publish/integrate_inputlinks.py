@@ -1,5 +1,5 @@
 import collections
-from typing import Any, Optional, Union
+from typing import Any, Iterable, Optional, Union
 
 import pyblish.api
 
@@ -11,6 +11,34 @@ from ayon_core.pipeline.publish.input_versions import (
 
 
 LinksByType = dict[str, list[LinkPayload]]
+
+_INPUT_LINKS_QUERY = """
+query InputLinks(
+    $projectName: String!
+    $versionIds: [String!]!
+    $versionsCount: Int!
+    $linkTypes: [String!]!
+) {
+    project(name: $projectName) {
+        versions(ids: $versionIds, first: $versionsCount) {
+            edges {
+                node {
+                    id
+                    links(linkTypes: $linkTypes, direction: "in", first: 300) {
+                        pageInfo {
+                            hasNextPage
+                        }
+                        edges {
+                            linkType
+                            entityId
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+"""
 
 
 def create_links_bulk(
@@ -215,32 +243,62 @@ class IntegrateInputLinksAYON(pyblish.api.ContextPlugin):
                     data=input_version.data,
                 )
 
-    def _get_existing_links(self, project_name, link_type, entity_ids):
-        """Find all existing links for given version ids.
+    def _get_existing_links(
+        self,
+        project_name: str,
+        link_types: Iterable[str],
+        output_ids: set[str],
+    ) -> set[tuple[str, str, str]]:
+        """Find existing links to the inputs of given versions.
+
+        Looks for the inputs of the published versions, because those have
+        few links or none yet. The input versions may be used by any number
+        of other versions.
 
         Args:
             project_name (str): Name of project.
-            link_type (str): Type of link.
-            entity_ids (set[str]): Set of version ids.
+            link_types (Iterable[str]): Types of links.
+            output_ids (set[str]): Ids of versions to find input links for.
 
         Returns:
-            dict[str, set[str]]: Existing links by version id.
+            set[tuple[str, str, str]]: Link type, input version id and output
+                version id of each existing link.
         """
-
-        output = collections.defaultdict(set)
-        if not entity_ids:
-            return output
-
-        existing_in_links = ayon_api.get_versions_links(
-            project_name, entity_ids, [link_type], "out"
+        # NOTE: 'ayon_api.get_versions_links' sends a request per version
+        response = ayon_api.query_graphql(
+            _INPUT_LINKS_QUERY,
+            {
+                "projectName": project_name,
+                "versionIds": list(output_ids),
+                "versionsCount": len(output_ids),
+                "linkTypes": list(link_types),
+            }
         )
+        if response.errors:
+            raise RuntimeError(
+                f"Failed to query existing links: {response.errors}"
+            )
 
-        for entity_id, links in existing_in_links.items():
-            if not links:
-                continue
-            for link in links:
-                output[entity_id].add(link["entityId"])
-        return output
+        links_by_output_id = {}
+        incomplete_ids = set()
+        for edge in response.data["data"]["project"]["versions"]["edges"]:
+            version = edge["node"]
+            links = version["links"]
+            if links["pageInfo"]["hasNextPage"]:
+                incomplete_ids.add(version["id"])
+            else:
+                links_by_output_id[version["id"]] = links["edges"]
+
+        if incomplete_ids:
+            links_by_output_id.update(ayon_api.get_versions_links(
+                project_name, incomplete_ids, link_types, "in"
+            ))
+
+        return {
+            (link["linkType"], link["entityId"], output_id)
+            for output_id, links in links_by_output_id.items()
+            for link in links
+        }
 
     def create_links_on_server(
         self,
@@ -259,6 +317,16 @@ class IntegrateInputLinksAYON(pyblish.api.ContextPlugin):
                 project_name, link_type, "version", "version"
             )
 
+        existing_links = self._get_existing_links(
+            project_name,
+            new_links.keys(),
+            {
+                link_payload.output_id
+                for link_payloads in new_links.values()
+                for link_payload in link_payloads
+            },
+        )
+
         # Define new links to create
         links_to_create = []
         for link_type, link_payloads in new_links.items():
@@ -271,17 +339,11 @@ class IntegrateInputLinksAYON(pyblish.api.ContextPlugin):
                 connection = (link_payload.input_id, link_payload.output_id)
                 mapping[connection].update(link_payload.data)
 
-            in_ids = {payload.input_id for payload in link_payloads}
-            existing_links_by_in_id = self._get_existing_links(
-                project_name, link_type, in_ids
-            )
-
             for (input_id, output_id), data in mapping.items():
-                existing_links = existing_links_by_in_id[input_id]
                 # Skip creation of link if already exists
                 # NOTE: AYON server does not support
                 #     to have same links
-                if output_id in existing_links:
+                if (link_type, input_id, output_id) in existing_links:
                     continue
 
                 links_to_create.append(
