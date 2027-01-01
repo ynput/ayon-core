@@ -890,6 +890,12 @@ LogLevelsComboBox {
 #PublishDetailViews::item:selected:hover {
     background: {color:bg-view-selection-hover};
 }
+#CrashedPluginsView, #CrashedPluginsView::branch {
+    background: transparent;
+}
+#CrashedPluginsView::item {
+    margin: 1px 0px 1px 0px;
+}
 #ProductTypeIconLabel {
     font-size: 10pt;
 }
@@ -897,10 +903,6 @@ LogLevelsComboBox {
     background: transparent;
 }
 
-#PluginDetailsContent {
-    background: {color:bg-inputs};
-    border-radius: 0.2em;
-}
 #PluginDetailsContent #PluginLabel {
     font-size: 14pt;
     font-weight: bold;
