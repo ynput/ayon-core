@@ -7,11 +7,13 @@ import copy
 import json
 import itertools
 import shutil
-import contextlib
-from typing import TYPE_CHECKING, Any, Generator, Iterable, Optional
+from collections import defaultdict
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Iterable, Optional
 
 import clique
 import pyblish.api
+import pyblish.logic
 import ayon_api
 from ayon_api.operations import (
     OperationsSession,
@@ -40,11 +42,13 @@ from ayon_core.pipeline.traits import (
 )
 
 if TYPE_CHECKING:
+    from ayon_core.lib import BoolDef
     from ayon_core.pipeline import Anatomy
     from ayon_core.pipeline.anatomy.templates import (
         TemplateItem as AnatomyTemplateItem,
         AnatomyStringTemplate
     )
+    from ayon_core.pipeline.create import CreateContext, CreatedInstance
 
 
 def prepare_changes(
@@ -84,13 +88,35 @@ def prepare_changes(
     return changes
 
 
+@dataclass
+class HeroItem:
+    """Instance to integrate a hero version for.
+
+    Args:
+        instance (pyblish.api.Instance): Instance to integrate.
+        template_key (str): Name of the hero template.
+        src_version_entity (dict[str, Any]): Published version entity.
+        published_repres (Optional[dict[str, dict[str, Any]]]): Published
+            legacy representations info by representation id. Is 'None' for
+            an instance using representations with traits.
+
+    """
+    instance: pyblish.api.Instance
+    template_key: str
+    src_version_entity: dict[str, Any]
+    published_repres: Optional[dict[str, dict[str, Any]]] = None
+
+
 class IntegrateHeroVersion(
-    OptionalPyblishPluginMixin, pyblish.api.InstancePlugin
+    OptionalPyblishPluginMixin, pyblish.api.ContextPlugin
 ):
-    """Integrate hero version of the published version.
+    """Integrate hero versions of the published versions.
 
     Instances with representations with traits are integrated using the
     traits workflow, all other instances use the legacy representations.
+
+    Entities of all instances are queried and committed together. If one of
+    the instances fails then none of the hero versions is changed.
     """
     label = "Integrate Hero Version"
     # Must happen after IntegrateNew
@@ -129,15 +155,53 @@ class IntegrateHeroVersion(
 
     use_hardlinks = False
 
-    def process(self, instance: pyblish.api.Instance) -> None:
-        if not self.is_active(instance.data):
-            return
+    @classmethod
+    def get_attr_defs_for_context(
+        cls, create_context: CreateContext
+    ) -> list[BoolDef]:
+        # Plugin is optional per instance
+        return []
 
-        self.log.debug(
-            "Integrating Hero version for product `{}`.".format(
-                instance.data["productName"]
+    @classmethod
+    def get_attr_defs_for_instance(
+        cls, create_context: CreateContext, instance: CreatedInstance
+    ) -> list[BoolDef]:
+        families = [instance.product_base_type, *instance.families]
+        if not pyblish.logic.plugins_by_families([cls], families):
+            return []
+        return cls.get_attribute_defs()
+
+    def process(self, context: pyblish.api.Context) -> None:
+        items = []
+        for instance in pyblish.api.instances_by_plugin(context, self):
+            if (
+                instance.data.get("publish") is False
+                or not self.is_active(instance.data)
+            ):
+                continue
+
+            self.log.debug(
+                "Integrating Hero version for product `{}`.".format(
+                    instance.data["productName"]
+                )
             )
-        )
+            item = self._prepare_item(instance)
+            if item is not None:
+                items.append(item)
+
+        if items:
+            self._integrate_items(context.data["anatomy"].project_name, items)
+
+    def _prepare_item(
+        self, instance: pyblish.api.Instance
+    ) -> Optional[HeroItem]:
+        """Prepare instance for integration.
+
+        Returns:
+            Optional[HeroItem]: Item to integrate or 'None' if hero version
+                should not be created for the instance.
+
+        """
         use_traits = has_trait_representations(instance)
         if use_traits:
             # Skip instances that 'IntegrateTraits' did not integrate.
@@ -147,13 +211,13 @@ class IntegrateHeroVersion(
                 self.log.debug(
                     "*** Instance is marked to skip integrating."
                 )
-                return
+                return None
 
             if instance.data.get("farm"):
                 self.log.debug(
                     "*** Instance is marked to be processed on farm."
                 )
-                return
+                return None
 
             # 'IntegrateTraits' only integrates persistent representations
             if not any(
@@ -164,7 +228,7 @@ class IntegrateHeroVersion(
                     "*** Instance has no persistent representations with "
                     "traits."
                 )
-                return
+                return None
 
             # Don't allow both representations with traits and standard
             #   representations
@@ -180,7 +244,7 @@ class IntegrateHeroVersion(
             self.log.debug(
                 "*** There are no published representations on the instance."
             )
-            return
+            return None
 
         anatomy = instance.context.data["anatomy"]
         project_name = anatomy.project_name
@@ -197,76 +261,174 @@ class IntegrateHeroVersion(
                 "!!! Anatomy of project \"{}\" does not have"
                 " \"{}\" template key set!"
             ).format(project_name, template_key))
-            return
+            return None
 
         self.log.debug("`hero` template check was successful. `{}`".format(
             hero_template
         ))
 
+        published_repres = None
+        src_version_entity = instance.data.get("versionEntity")
         if use_traits:
-            self.integrate_instance_with_traits(
-                instance, project_name, template_key
-            )
+            if src_version_entity is None:
+                msg = (
+                    f"Instance '{instance.name}' does not have"
+                    " 'versionEntity' data. It has to go through the product"
+                    " integrator first."
+                )
+                self.log.error(msg)
+                raise PublishError(msg)
+
         else:
-            self.integrate_instance(
-                instance, project_name, template_key, hero_template
+            published_repres = {}
+            for repre_id, repre_info in (
+                instance.data["published_representations"].items()
+            ):
+                repre_name = repre_info["representation"]["name"]
+                if self._is_ignored_representation(repre_name):
+                    self.log.debug(
+                        "Filtering representation with name:"
+                        f" `{repre_name.lower()}`"
+                    )
+                    continue
+                published_repres[repre_id] = repre_info
+
+            if not published_repres:
+                self.log.debug(
+                    "*** All published representations were filtered by name."
+                )
+                return None
+
+            if src_version_entity is None:
+                self.log.debug((
+                    "Published version entity was not sent in representation"
+                    " data. Querying entity from database."
+                ))
+                src_version_entity = self.version_from_representations(
+                    project_name, published_repres
+                )
+
+            if not src_version_entity:
+                self.log.warning((
+                    "!!! Can't find origin version in database."
+                    " Skipping hero version publish."
+                ))
+                return None
+
+        if src_version_entity["version"] == 0:
+            self.log.debug("Version 0 cannot have hero version. Skipping.")
+            return None
+
+        return HeroItem(
+            instance, template_key, src_version_entity, published_repres
+        )
+
+    def _integrate_items(
+        self, project_name: str, items: list[HeroItem]
+    ) -> None:
+        """Integrate hero versions of all items with a single commit."""
+        hero_versions_by_product_id = {
+            version_entity["productId"]: version_entity
+            for version_entity in ayon_api.get_hero_versions(
+                project_name,
+                product_ids={
+                    item.src_version_entity["productId"] for item in items
+                },
             )
+        }
+        version_ids = {
+            version_entity["id"]
+            for version_entity in hero_versions_by_product_id.values()
+        }
+        # Hero of representations with traits is based on the representations
+        #   of the published version
+        version_ids.update(
+            item.src_version_entity["id"]
+            for item in items
+            if item.published_repres is None
+        )
+        repres_by_version_id = defaultdict(list)
+        if version_ids:
+            for repre_entity in ayon_api.get_representations(
+                project_name, version_ids=version_ids
+            ):
+                repres_by_version_id[repre_entity["versionId"]].append(
+                    repre_entity
+                )
+
+        op_session = OperationsSession()
+        backup_dirs: dict[str, Optional[str]] = {}
+        try:
+            for item in items:
+                hero_publish_dir = self.get_publish_dir(
+                    item.instance, item.template_key
+                )
+                if hero_publish_dir not in backup_dirs:
+                    backup_dirs[hero_publish_dir] = (
+                        self._backup_hero_version_dir(hero_publish_dir)
+                    )
+
+                old_version = hero_versions_by_product_id.get(
+                    item.src_version_entity["productId"]
+                )
+                old_repres = []
+                if old_version:
+                    old_repres = repres_by_version_id[old_version["id"]]
+
+                new_hero_version = self._prepare_hero_version(
+                    item.instance,
+                    project_name,
+                    op_session,
+                    item.src_version_entity,
+                    old_version,
+                )
+                if item.published_repres is None:
+                    self.integrate_instance_with_traits(
+                        item,
+                        project_name,
+                        op_session,
+                        new_hero_version,
+                        old_repres,
+                        repres_by_version_id[item.src_version_entity["id"]],
+                    )
+                else:
+                    self.integrate_instance(
+                        item,
+                        project_name,
+                        op_session,
+                        new_hero_version,
+                        old_repres,
+                        hero_publish_dir,
+                    )
+
+            op_session.commit()
+
+        except Exception:
+            self.log.error((
+                "!!! Creating of hero versions failed."
+                " Previous hero versions may have lost some data!"
+            ))
+            self._restore_backup_dirs(backup_dirs)
+            raise
+
+        # Remove backups of previous hero versions
+        for backup_dir in backup_dirs.values():
+            if backup_dir is not None and os.path.exists(backup_dir):
+                shutil.rmtree(backup_dir)
 
     def integrate_instance(
         self,
-        instance: pyblish.api.Instance,
+        item: HeroItem,
         project_name: str,
-        template_key: str,
-        hero_template: AnatomyStringTemplate,
+        op_session: OperationsSession,
+        new_hero_version: dict[str, Any],
+        old_repres: list[dict[str, Any]],
+        hero_publish_dir: str,
     ) -> None:
         """Integrate hero version using legacy representations."""
+        instance = item.instance
+        published_repres = item.published_repres
         anatomy = instance.context.data["anatomy"]
-        # Copy to not remove filtered representations from instance data
-        published_repres = dict(instance.data["published_representations"])
-        hero_publish_dir = self.get_publish_dir(instance, template_key)
-
-        src_version_entity = instance.data.get("versionEntity")
-        filtered_repre_ids = []
-        for repre_id, repre_info in published_repres.items():
-            repre = repre_info["representation"]
-            if self._is_ignored_representation(repre["name"]):
-                self.log.debug(
-                    "Filtering representation with name: `{}`".format(
-                        repre["name"].lower()
-                    )
-                )
-                filtered_repre_ids.append(repre_id)
-
-        for repre_id in filtered_repre_ids:
-            published_repres.pop(repre_id, None)
-
-        if not published_repres:
-            self.log.debug(
-                "*** All published representations were filtered by name."
-            )
-            return
-
-        if src_version_entity is None:
-            self.log.debug((
-                "Published version entity was not sent in representation data."
-                " Querying entity from database."
-            ))
-            src_version_entity = self.version_from_representations(
-                project_name, published_repres
-            )
-
-        if not src_version_entity:
-            self.log.warning((
-                "!!! Can't find origin version in database."
-                " Skipping hero version publish."
-            ))
-            return
-
-        if src_version_entity["version"] == 0:
-            self.log.debug(
-                "Version 0 cannot have hero version. Skipping."
-            )
-            return
 
         all_copied_files = []
         transfers = instance.data.get("transfers", list())
@@ -308,17 +470,8 @@ class IntegrateHeroVersion(
             )
             other_file_paths_mapping.append((file_path, dst_filepath))
 
-        # Current version
-        old_version, old_repres = self.current_hero_entities(
-            project_name, src_version_entity
-        )
         old_repres_by_name, inactive_old_repres_by_name = (
             self._split_repres_by_active(old_repres)
-        )
-
-        op_session = OperationsSession()
-        new_hero_version = self._prepare_hero_version(
-            instance, project_name, op_session, src_version_entity, old_version
         )
 
         # Separate old representations into `to replace` and `to delete`
@@ -335,162 +488,159 @@ class IntegrateHeroVersion(
         if old_repres_by_name:
             old_repres_to_delete = old_repres_by_name
 
-        with self._backup_hero_publish_dir(hero_publish_dir):
-            src_to_dst_file_paths = []
-            repre_integrate_data = []
-            path_template_obj = anatomy.get_template_item(
-                "hero", template_key, "path"
+        src_to_dst_file_paths = []
+        repre_integrate_data = []
+        path_template_obj = anatomy.get_template_item(
+            "hero", item.template_key, "path"
+        )
+        for repre_info in published_repres.values():
+
+            # Skip if new repre does not have published repre files
+            published_files = repre_info["published_files"]
+            if len(published_files) == 0:
+                continue
+
+            # Prepare anatomy data
+            anatomy_data = copy.deepcopy(repre_info["anatomy_data"])
+            anatomy_data.pop("version", None)
+
+            # Get filled path to repre context
+            template_filled = path_template_obj.format_strict(
+                anatomy_data
             )
-            for repre_info in published_repres.values():
+            repre_context = template_filled.used_values
+            for key in self.db_representation_context_keys:
+                value = anatomy_data.get(key)
+                if value is not None:
+                    repre_context[key] = value
 
-                # Skip if new repre does not have published repre files
-                published_files = repre_info["published_files"]
-                if len(published_files) == 0:
-                    continue
-
-                # Prepare anatomy data
-                anatomy_data = copy.deepcopy(repre_info["anatomy_data"])
-                anatomy_data.pop("version", None)
-
-                # Get filled path to repre context
-                template_filled = path_template_obj.format_strict(
-                    anatomy_data
-                )
-                repre_context = template_filled.used_values
-                for key in self.db_representation_context_keys:
-                    value = anatomy_data.get(key)
-                    if value is not None:
-                        repre_context[key] = value
-
-                # Keep only username
-                # NOTE This is to avoid storing all user attributes and data
-                #   to representation
-                if "user" not in repre_context:
-                    repre_context["user"] = {
-                        "name": anatomy_data["user"]["name"]
-                    }
-
-                # Prepare new repre
-                repre_entity = copy.deepcopy(repre_info["representation"])
-                repre_entity.pop("id", None)
-                repre_entity["versionId"] = new_hero_version["id"]
-                repre_entity["context"] = repre_context
-                repre_entity["attrib"] = {
-                    "path": str(template_filled),
-                    "template": hero_template.template
+            # Keep only username
+            # NOTE This is to avoid storing all user attributes and data
+            #   to representation
+            if "user" not in repre_context:
+                repre_context["user"] = {
+                    "name": anatomy_data["user"]["name"]
                 }
 
-                dst_paths = []
-                is_udim = bool(repre_context.get("udim"))
-                # Prepare paths of source and destination files
-                if len(published_files) == 1:
-                    dst_paths.append(str(template_filled))
-                    src_to_dst_file_paths.append(
-                        (published_files[0], template_filled)
-                    )
+            # Prepare new repre
+            repre_entity = copy.deepcopy(repre_info["representation"])
+            repre_entity.pop("id", None)
+            repre_entity["versionId"] = new_hero_version["id"]
+            repre_entity["context"] = repre_context
+            repre_entity["attrib"] = {
+                "path": str(template_filled),
+                "template": path_template_obj.template
+            }
+
+            dst_paths = []
+            is_udim = bool(repre_context.get("udim"))
+            # Prepare paths of source and destination files
+            if len(published_files) == 1:
+                dst_paths.append(str(template_filled))
+                src_to_dst_file_paths.append(
+                    (published_files[0], template_filled)
+                )
+            else:
+                collections, remainders = clique.assemble(published_files)
+                if remainders or not collections or len(collections) > 1:
+                    raise Exception((
+                        "Integrity error. Files of published"
+                        " representation are a combination of frame"
+                        " collections and single files. Collections:"
+                        " `{}` Single files: `{}`"
+                    ).format(str(collections), str(remainders)))
+
+                src_col = collections[0]
+
+                # Get head and tail for collection
+                frame_splitter = "_-_FRAME_SPLIT_-_"
+                if is_udim:
+                    anatomy_data["udim"] = frame_splitter
                 else:
-                    collections, remainders = clique.assemble(published_files)
-                    if remainders or not collections or len(collections) > 1:
-                        raise Exception((
-                            "Integrity error. Files of published"
-                            " representation are a combination of frame"
-                            " collections and single files. Collections:"
-                            " `{}` Single files: `{}`"
-                        ).format(str(collections), str(remainders)))
-
-                    src_col = collections[0]
-
-                    # Get head and tail for collection
-                    frame_splitter = "_-_FRAME_SPLIT_-_"
-                    if is_udim:
-                        anatomy_data["udim"] = frame_splitter
-                    else:
-                        anatomy_data["frame"] = frame_splitter
-                    _template_filled = path_template_obj.format_strict(
-                        anatomy_data
-                    )
-                    head, tail = _template_filled.split(frame_splitter)
-                    padding = anatomy.templates_obj.frame_padding
-
-                    dst_col = clique.Collection(
-                        head=head, padding=padding, tail=tail
-                    )
-                    dst_col.indexes.clear()
-                    dst_col.indexes.update(src_col.indexes)
-                    for src_file, dst_file in zip(src_col, dst_col):
-                        src_to_dst_file_paths.append(
-                            (src_file, dst_file)
-                        )
-                        dst_paths.append(dst_file)
-
-                repre_integrate_data.append(
-                    (repre_entity, dst_paths)
+                    anatomy_data["frame"] = frame_splitter
+                _template_filled = path_template_obj.format_strict(
+                    anatomy_data
                 )
+                head, tail = _template_filled.split(frame_splitter)
+                padding = anatomy.templates_obj.frame_padding
 
-            self._transfer_files(
-                itertools.chain(
-                    src_to_dst_file_paths,
-                    other_file_paths_mapping
+                dst_col = clique.Collection(
+                    head=head, padding=padding, tail=tail
                 )
+                dst_col.indexes.clear()
+                dst_col.indexes.update(src_col.indexes)
+                for src_file, dst_file in zip(src_col, dst_col):
+                    src_to_dst_file_paths.append(
+                        (src_file, dst_file)
+                    )
+                    dst_paths.append(dst_file)
+
+            repre_integrate_data.append(
+                (repre_entity, dst_paths)
             )
 
-            # Update prepared representation etity data with files
-            #   and integrate it to server.
-            # NOTE: This must happen with existing files on disk because of
-            #   file hash.
-            for repre_entity, dst_paths in repre_integrate_data:
-                repre_files = self.get_files_info(dst_paths, anatomy)
-                repre_entity["files"] = repre_files
+        self._transfer_files(
+            itertools.chain(
+                src_to_dst_file_paths,
+                other_file_paths_mapping
+            )
+        )
 
-                repre_name_low = repre_entity["name"].lower()
-                # Replace current representation
-                if repre_name_low in old_repres_to_replace:
-                    old_repre = old_repres_to_replace.pop(repre_name_low)
+        # Update prepared representation etity data with files
+        #   and integrate it to server.
+        # NOTE: This must happen with existing files on disk because of
+        #   file hash.
+        for repre_entity, dst_paths in repre_integrate_data:
+            repre_files = self.get_files_info(dst_paths, anatomy)
+            repre_entity["files"] = repre_files
 
-                    repre_entity["id"] = old_repre["id"]
-                    update_data = prepare_changes(old_repre, repre_entity)
+            repre_name_low = repre_entity["name"].lower()
+            # Replace current representation
+            if repre_name_low in old_repres_to_replace:
+                old_repre = old_repres_to_replace.pop(repre_name_low)
 
-                    op_session.update_entity(
-                        project_name,
-                        "representation",
-                        old_repre["id"],
-                        update_data
-                    )
+                repre_entity["id"] = old_repre["id"]
+                update_data = prepare_changes(old_repre, repre_entity)
 
-                # Activate representation
-                elif repre_name_low in inactive_old_repres_by_name:
-                    inactive_repre = inactive_old_repres_by_name.pop(
-                        repre_name_low
-                    )
-                    repre_entity["id"] = inactive_repre["id"]
-                    update_data = prepare_changes(
-                        inactive_repre, repre_entity
-                    )
-                    op_session.update_entity(
-                        project_name,
-                        "representation",
-                        inactive_repre["id"],
-                        update_data
-                    )
-
-                # Create representation
-                else:
-                    op_session.create_entity(
-                        project_name,
-                        "representation",
-                        repre_entity
-                    )
-
-            # Deactivate not replaced representations
-            for repre in old_repres_to_delete.values():
                 op_session.update_entity(
                     project_name,
                     "representation",
-                    repre["id"],
-                    {"active": False}
+                    old_repre["id"],
+                    update_data
                 )
 
-            op_session.commit()
+            # Activate representation
+            elif repre_name_low in inactive_old_repres_by_name:
+                inactive_repre = inactive_old_repres_by_name.pop(
+                    repre_name_low
+                )
+                repre_entity["id"] = inactive_repre["id"]
+                update_data = prepare_changes(
+                    inactive_repre, repre_entity
+                )
+                op_session.update_entity(
+                    project_name,
+                    "representation",
+                    inactive_repre["id"],
+                    update_data
+                )
+
+            # Create representation
+            else:
+                op_session.create_entity(
+                    project_name,
+                    "representation",
+                    repre_entity
+                )
+
+        # Deactivate not replaced representations
+        for repre in old_repres_to_delete.values():
+            op_session.update_entity(
+                project_name,
+                "representation",
+                repre["id"],
+                {"active": False}
+            )
 
         self.log.debug((
             "Hero version integration for product `{}` finished."
@@ -500,46 +650,19 @@ class IntegrateHeroVersion(
 
     def integrate_instance_with_traits(
         self,
-        instance: pyblish.api.Instance,
+        item: HeroItem,
         project_name: str,
-        template_key: str,
+        op_session: OperationsSession,
+        new_hero_version: dict[str, Any],
+        old_repres: list[dict[str, Any]],
+        repre_entities: list[dict[str, Any]],
     ) -> None:
         """Integrate hero version using representations with traits."""
+        instance = item.instance
+        src_version_entity = item.src_version_entity
         anatomy: Anatomy = instance.context.data["anatomy"]
         hero_template: AnatomyTemplateItem = anatomy.get_template_item(
-            "hero", template_key)
-        hero_publish_dir = self.get_publish_dir(instance, template_key)
-
-        src_version_entity = instance.data.get("versionEntity")
-        if src_version_entity is None:
-            msg = (
-                f"Instance '{instance.name}' does not have 'versionEntity' "
-                "data. It has to go through the product integrator first."
-            )
-            self.log.error(msg)
-            raise PublishError(msg)
-
-        if src_version_entity["version"] == 0:
-            self.log.warning("Version 0 cannot have hero version. Skipping.")
-            return
-
-        # Current hero version data
-        # - old representations are coming from already existing hero version
-        # - new representations are coming from current version that is
-        #   being published
-        old_version, old_repres = self.current_hero_entities(
-            project_name, src_version_entity
-        )
-
-        op_session = OperationsSession()
-        new_hero_version = self._prepare_hero_version(
-            instance, project_name, op_session, src_version_entity, old_version
-        )
-
-        # get published representations with traits for the version
-        repre_entities = list(ayon_api.get_representations(
-            project_name=project_name,
-            version_ids={src_version_entity["id"]}))
+            "hero", item.template_key)
 
         self.log.debug(
             f"Found {len(repre_entities)} representations for hero version."
@@ -565,82 +688,80 @@ class IntegrateHeroVersion(
                     active=False
                 )
 
-        with self._backup_hero_publish_dir(hero_publish_dir):
-            # prepare new representation entities for hero version
-            new_repre_entities = []
-            representations: list[Representation] = []
-            repre_id_map = {}
+        # prepare new representation entities for hero version
+        new_repre_entities = []
+        representations: list[Representation] = []
+        repre_id_map = {}
 
-            for repre in repre_entities:
-                if (
-                    repre["active"] is False
-                    or self._is_ignored_representation(repre["name"])
-                    or not repre["traits"]
-                ):
-                    continue
+        for repre in repre_entities:
+            if (
+                repre["active"] is False
+                or self._is_ignored_representation(repre["name"])
+                or not repre["traits"]
+            ):
+                continue
 
-                representation = Representation.from_dict(
-                    name=repre["name"],
-                    representation_id=None,
-                    trait_data=json.loads(repre["traits"])
-                )
-                repre_id_map[representation.representation_id] = (
-                    representation
-                )
-                representations.append(representation)
-                new_repre = copy.deepcopy(repre)
-                new_repre["versionId"] = new_hero_version["id"]
-                new_repre["id"] = representation.representation_id
-                new_repre["traits"] = representation.traits_as_dict()
-                new_repre_entities.append(new_repre)
-
-            self.log.debug(
-                "Prepared representations for hero version: %s",
-                [repre.name for repre in representations]
+            representation = Representation.from_dict(
+                name=repre["name"],
+                representation_id=None,
+                trait_data=json.loads(repre["traits"])
             )
-            self.log.debug(f"Hero template: {hero_template['path']}")
+            repre_id_map[representation.representation_id] = (
+                representation
+            )
+            representations.append(representation)
+            new_repre = copy.deepcopy(repre)
+            new_repre["versionId"] = new_hero_version["id"]
+            new_repre["id"] = representation.representation_id
+            new_repre["traits"] = representation.traits_as_dict()
+            new_repre_entities.append(new_repre)
 
-            transfers = get_transfers_from_representations(
-                instance,
-                template=hero_template,
-                representations=representations)
+        self.log.debug(
+            "Prepared representations for hero version: %s",
+            [repre.name for repre in representations]
+        )
+        self.log.debug(f"Hero template: {hero_template['path']}")
 
-            self.log.debug(f"got {len(transfers)} file transfers to "
-                           "process for hero version.")
-            self._transfer_files(
-                (
-                    transfer.source.as_posix(),
-                    transfer.destination.as_posix(),
-                )
+        transfers = get_transfers_from_representations(
+            instance,
+            template=hero_template,
+            representations=representations)
+
+        self.log.debug(f"got {len(transfers)} file transfers to "
+                       "process for hero version.")
+        self._transfer_files(
+            (
+                transfer.source.as_posix(),
+                transfer.destination.as_posix(),
+            )
+            for transfer in transfers
+        )
+
+        # create new representation entities and prepare legacy file
+        #   attrib
+        for new_repre in new_repre_entities:
+            representation = repre_id_map[new_repre["id"]]
+            transfer_items = [
+                transfer
                 for transfer in transfers
+                if getattr(
+                    transfer, "representation", None
+                ) is representation
+            ]
+            files = get_legacy_files_for_representation(
+                transfer_items=transfer_items,
+                representation=representation,
+                anatomy=anatomy,
             )
+            new_repre["files"] = files
 
-            # create new representation entities and prepare legacy file
-            #   attrib
-            for new_repre in new_repre_entities:
-                representation = repre_id_map[new_repre["id"]]
-                transfer_items = [
-                    transfer
-                    for transfer in transfers
-                    if getattr(
-                        transfer, "representation", None
-                    ) is representation
-                ]
-                files = get_legacy_files_for_representation(
-                    transfer_items=transfer_items,
-                    representation=representation,
-                    anatomy=anatomy,
-                )
-                new_repre["files"] = files
+            # replace original paths with the destination
+            # in representation entity
+            replace_paths_in_representation(new_repre, transfers)
 
-                # replace original paths with the destination
-                # in representation entity
-                replace_paths_in_representation(new_repre, transfers)
-
-                op_session.create_entity(
-                    project_name, "representation", new_repre
-                )
-            op_session.commit()
+            op_session.create_entity(
+                project_name, "representation", new_repre
+            )
 
         self.log.debug(
             "Hero version integration with representations traits for product"
@@ -727,51 +848,39 @@ class IntegrateHeroVersion(
         instance.data["heroVersionEntity"] = new_hero_version
         return new_hero_version
 
-    @contextlib.contextmanager
-    def _backup_hero_publish_dir(
-        self, hero_publish_dir: str
-    ) -> Generator[None, None, None]:
-        """Backup current hero publish directory during integration.
+    def _restore_backup_dirs(
+        self, backup_dirs: dict[str, Optional[str]]
+    ) -> None:
+        """Restore hero publish directories from their backups.
 
-        If the wrapped code fails the backup is restored, otherwise the
-        backup is removed.
+        Directories without a backup did not exist before, so they are
+        removed.
 
         Args:
-            hero_publish_dir (str): The path to current hero
-                version publish directory.
+            backup_dirs (dict[str, Optional[str]]): Backup directory by hero
+                publish directory. Is 'None' if there was nothing to backup.
 
         """
-        backup_hero_publish_dir = None
-        if os.path.exists(hero_publish_dir):
-            backup_hero_publish_dir = self._backup_hero_version_dir(
-                hero_publish_dir
-            )
+        for hero_publish_dir, backup_dir in backup_dirs.items():
+            if backup_dir is not None and not os.path.exists(backup_dir):
+                continue
 
-        try:
-            yield
-
-        except Exception:
-            if (
-                backup_hero_publish_dir is not None and
-                os.path.exists(backup_hero_publish_dir)
-            ):
+            # Failed directory should not stop the others from being restored
+            try:
                 if os.path.exists(hero_publish_dir):
                     shutil.rmtree(hero_publish_dir)
-                os.rename(backup_hero_publish_dir, hero_publish_dir)
-            self.log.error((
-                "!!! Creating of hero version failed."
-                " Previous hero version may have lost some data!"
-            ))
-            raise
+                if backup_dir is not None:
+                    os.rename(backup_dir, hero_publish_dir)
+            except OSError:
+                self.log.error(
+                    f'Failed to restore "{hero_publish_dir}"'
+                    f' from backup "{backup_dir}"',
+                    exc_info=True,
+                )
 
-        # Remove backuped previous hero
-        if (
-            backup_hero_publish_dir is not None and
-            os.path.exists(backup_hero_publish_dir)
-        ):
-            shutil.rmtree(backup_hero_publish_dir)
-
-    def _backup_hero_version_dir(self, hero_publish_dir: str) -> str:
+    def _backup_hero_version_dir(
+        self, hero_publish_dir: str
+    ) -> Optional[str]:
         """Move current hero version publish directory to backup location.
 
         Args:
@@ -779,9 +888,13 @@ class IntegrateHeroVersion(
                 version publish directory.
 
         Returns:
-            str: The path to backup directory.
+            Optional[str]: The path to backup directory or 'None' if hero
+                version publish directory does not exist yet.
 
         """
+        if not os.path.exists(hero_publish_dir):
+            return None
+
         backup_hero_publish_dir = f"{hero_publish_dir}.BACKUP"
         # max backup dirs present
         max_idx = 10
@@ -999,32 +1112,3 @@ class IntegrateHeroVersion(
             if version:
                 return version
         return None
-
-    @staticmethod
-    def current_hero_entities(
-        project_name: str,
-        version: dict[str, Any],
-    ) -> tuple[Optional[dict[str, Any]], list[dict[str, Any]]]:
-        """Get current hero version and representations.
-
-        Args:
-            project_name (str): The name of the project.
-            version (dict): The version entity to find hero version for.
-
-        Returns:
-            tuple[Optional[dict], list[dict]]: The hero version entity and list
-                of its representations. If hero version is not found, returns
-                (None, []).
-
-        """
-        hero_version = ayon_api.get_hero_version_by_product_id(
-            project_name, version["productId"]
-        )
-
-        if not hero_version:
-            return None, []
-
-        hero_repres = list(ayon_api.get_representations(
-            project_name, version_ids={hero_version["id"]}
-        ))
-        return hero_version, hero_repres
