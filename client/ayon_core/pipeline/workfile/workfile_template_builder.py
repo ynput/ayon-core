@@ -134,7 +134,9 @@ class TemplatePreset:
         execute_on_new_file (bool): Whether to execute template build on
             new file creation.
         profile (dict): Defensive copy of the matched profile from project
-            settings.
+            settings. Set by 'get_template_preset', 'None' for presets
+            created directly. Read-only metadata for integrations, building
+            a template uses only the attributes above.
     """
     path: str | None = None
     keep_placeholder: bool = False
@@ -669,12 +671,7 @@ class AbstractTemplateBuilder(ABC):
 
         """
         if preset is None:
-            preset = self.get_template_preset()
-
-        if not preset.profile:
-            raise TemplateProfileNotFound(
-                "No matching profile found for current context."
-            )
+            preset = self._get_matched_template_preset()
 
         if not preset.has_valid_path():
             raise TemplateLoadFailed(
@@ -736,15 +733,7 @@ class AbstractTemplateBuilder(ABC):
             or keep_placeholders is None
             or create_first_version is None
         ):
-            preset = self.get_template_preset()
-            # Path may e.g. be none if there's no active workfile template
-            # set for current context, which would indicate it's just disabled.
-            # In that case, do nothing
-
-            if not preset.profile:
-                raise TemplateProfileNotFound(
-                    "No matching profile found for current context."
-                )
+            preset = self._get_matched_template_preset()
 
             if template_path is None:
                 if not preset.has_valid_path():
@@ -1157,10 +1146,8 @@ class AbstractTemplateBuilder(ABC):
                     settings, while `path` contains the resolved filesystem
                     path.
 
-        Raises:
-            TemplateProfileNotFound: When profiles are not filled.
-            TemplateLoadFailed: Profile was found but path is not set.
-            TemplateNotFound: Path was set but file does not exist.
+            When no profile matches the current context, an empty
+            `TemplatePreset` is returned (`profile` and `path` are `None`).
         """
         build_profiles = self._get_build_profiles()
         if not build_profiles:
@@ -1216,6 +1203,26 @@ class AbstractTemplateBuilder(ABC):
             execute_on_new_file=profile.get("execute_on_new_file", False),
             profile=copy.deepcopy(profile)
         )
+
+    def _get_matched_template_preset(self) -> TemplatePreset:
+        """Get template preset for current context from settings.
+
+        Whether a settings profile matched is only known here, so a preset
+        passed in by the caller is never checked for a profile.
+
+        Returns:
+            TemplatePreset: Template preset of the matched profile.
+
+        Raises:
+            TemplateProfileNotFound: No profile matches the current context.
+
+        """
+        preset = self.get_template_preset()
+        if not preset.profile:
+            raise TemplateProfileNotFound(
+                "No matching profile found for current context."
+            )
+        return preset
 
     def resolve_template_path(self, path, fill_data=None) -> str:
         """Resolve the template path.
