@@ -157,10 +157,14 @@ class AttributeDefinitionsWidget(QtWidgets.QWidget):
     Widget can't handle multiselection values.
     """
 
+    # Type 'object' may not work with older PySide versions
+    value_changed = QtCore.Signal(object, str)
+
     def __init__(self, attr_defs=None, parent=None):
         super().__init__(parent)
 
         self._widgets_by_id = {}
+        self._widgets_by_key = {}
         self._labels_by_id = {}
         self._current_keys = set()
 
@@ -169,6 +173,7 @@ class AttributeDefinitionsWidget(QtWidgets.QWidget):
     def clear_attr_defs(self):
         """Remove all existing widgets and reset layout if needed."""
         self._widgets_by_id = {}
+        self._widgets_by_key = {}
         self._labels_by_id = {}
         self._current_keys = set()
 
@@ -214,6 +219,8 @@ class AttributeDefinitionsWidget(QtWidgets.QWidget):
                 self._current_keys.add(attr_def.key)
             widget = create_widget_for_attr_def(attr_def, self)
             self._widgets_by_id[attr_def.id] = widget
+            if attr_def.is_value_def:
+                self._widgets_by_key[attr_def.key] = widget
 
             if not attr_def.visible:
                 continue
@@ -237,6 +244,8 @@ class AttributeDefinitionsWidget(QtWidgets.QWidget):
                 label_widget.revert_to_default_requested.connect(
                     self._on_revert_request
                 )
+                if not attr_def.enabled:
+                    label_widget.setEnabled(False)
                 self._labels_by_id[attr_def.id] = label_widget
                 tooltip = attr_def.tooltip
                 if tooltip:
@@ -286,13 +295,54 @@ class AttributeDefinitionsWidget(QtWidgets.QWidget):
         if widget is not None:
             widget.set_value(widget.attr_def.default)
 
+    def set_completions(self, completions_by_key):
+        """Set completion suggestions of text inputs.
+
+        Suggestions are only hints for the user, they don't limit what can
+        be filled in. Keys that don't have a matching widget are ignored.
+
+        Args:
+            completions_by_key (dict[str, list[str]]): Completion values by
+                attribute definition key.
+
+        """
+        for key, completions in completions_by_key.items():
+            widget = self._widgets_by_key.get(key)
+            if widget is not None:
+                widget.set_completions(completions)
+
+    def set_enum_items(self, items_by_key):
+        """Update available items on enum widgets by attribute key."""
+        for key, items in items_by_key.items():
+            widget = self._widgets_by_key.get(key)
+            if widget is not None:
+                widget.set_items(items)
+
+    def get_attr_widget(self, key):
+        """Return input widget for attribute key, or None."""
+        return self._widgets_by_key.get(key)
+
+    def set_enabled(self, enabled_by_key):
+        """Enable or disable input widgets and labels by attribute key."""
+        for key, enabled in enabled_by_key.items():
+            widget = self._widgets_by_key.get(key)
+            if widget is None:
+                continue
+            widget.setEnabled(bool(enabled))
+            label = self._labels_by_id.get(widget.attr_def.id)
+            if label is not None:
+                label.setEnabled(bool(enabled))
+
     def _on_value_change(self, value, attr_id):
         widget = self._widgets_by_id.get(attr_id)
         if widget is None:
             return
+
         label = self._labels_by_id.get(attr_id)
         if label is not None:
             label.set_overridden(value != widget.attr_def.default)
+
+        self.value_changed.emit(value, attr_id)
 
 
 class BaseAttrDefWidget(QtWidgets.QWidget):
@@ -348,6 +398,22 @@ class BaseAttrDefWidget(QtWidgets.QWidget):
                 self.__class__.__name__
             )
         )
+
+    def set_completions(self, completions):
+        """Change completion suggestions of the input.
+
+        Only implemented by widgets with free text input, other widgets
+        ignore the call.
+
+        Args:
+            completions (Optional[list[str]]): Suggested values.
+
+        """
+        pass
+
+    def set_items(self, items):
+        """Replace selectable items on enum inputs (no-op on others)."""
+        pass
 
 
 class SeparatorAttrWidget(BaseAttrDefWidget):
@@ -545,6 +611,9 @@ class TextAttrWidget(BaseAttrDefWidget):
         # TODO Solve how to handle regex
         # self.attr_def.regex
 
+        self._completer = None
+        self._completer_model = None
+
         self.multiline = self.attr_def.multiline
         if self.multiline and self.attr_def.syntax:
             input_widget = CodePlainTextEdit(self, self.attr_def.syntax)
@@ -576,6 +645,35 @@ class TextAttrWidget(BaseAttrDefWidget):
         self._input_widget = input_widget
 
         self.main_layout.addWidget(input_widget, 0)
+
+        self.set_completions(self.attr_def.completions)
+
+    def set_completions(self, completions):
+        # Completer can be attached only to single line inputs
+        if self.multiline:
+            return
+
+        if not completions:
+            if self._completer is not None:
+                self._input_widget.setCompleter(None)
+                self._completer = None
+                self._completer_model = None
+            return
+
+        if self._completer is None:
+            model = QtCore.QStringListModel(self)
+            completer = QtWidgets.QCompleter(model, self)
+            completer.setCaseSensitivity(QtCore.Qt.CaseInsensitive)
+            completer.setFilterMode(QtCore.Qt.MatchContains)
+            completer.setCompletionMode(
+                QtWidgets.QCompleter.PopupCompletion
+            )
+            self._completer_model = model
+            self._completer = completer
+            self._input_widget.setCompleter(completer)
+
+        if self._completer_model.stringList() != list(completions):
+            self._completer_model.setStringList(list(completions))
 
     def _input_widget_context_event(self, event):
         menu = self._input_widget.createStandardContextMenu()
@@ -702,32 +800,7 @@ class EnumAttrWidget(BaseAttrDefWidget):
         if self.attr_def.tooltip:
             input_widget.setToolTip(self.attr_def.tooltip)
 
-        # Use transparent icon for items without icon to keep labels aligned
-        #   if any item has an icon
-        # - multiselection combobox handles the alignment in its delegate
-        has_icons = any(item.get("icon") for item in self.attr_def.items)
-        empty_icon = None
-        if has_icons and not self.multiselection:
-            empty_icon = get_qt_icon(TransparentIcon())
-        for item in self.attr_def.items:
-            icon_def = item.get("icon")
-            if icon_def:
-                icon = get_qt_icon(icon_def)
-            else:
-                icon = empty_icon
-            if icon is not None:
-                input_widget.addItem(icon, item["label"], item["value"])
-            else:
-                input_widget.addItem(item["label"], item["value"])
-
-            tooltip = item.get("tooltip")
-            if tooltip:
-                input_widget.setItemData(
-                    input_widget.count() - 1, tooltip, QtCore.Qt.ToolTipRole
-                )
-
-        if not self.attr_def.items:
-            self._add_empty_item(input_widget)
+        self._populate_items(input_widget, self.attr_def.items)
 
         idx = input_widget.findData(self.attr_def.default)
         if idx >= 0:
@@ -744,6 +817,64 @@ class EnumAttrWidget(BaseAttrDefWidget):
 
         input_widget.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
         input_widget.customContextMenuRequested.connect(self._on_context_menu)
+
+    def _populate_items(self, input_widget, items):
+        # Use transparent icon for items without icon to keep labels aligned
+        #   if any item has an icon
+        # - multiselection combobox handles the alignment in its delegate
+        has_icons = any(item.get("icon") for item in items)
+        empty_icon = None
+        if has_icons and not self.multiselection:
+            empty_icon = get_qt_icon(TransparentIcon())
+        for item in items:
+            icon_def = item.get("icon")
+            if icon_def:
+                icon = get_qt_icon(icon_def)
+            else:
+                icon = empty_icon
+            if icon is not None:
+                input_widget.addItem(icon, item["label"], item["value"])
+            else:
+                input_widget.addItem(item["label"], item["value"])
+
+            tooltip = item.get("tooltip")
+            if tooltip:
+                input_widget.setItemData(
+                    input_widget.count() - 1, tooltip, QtCore.Qt.ToolTipRole
+                )
+
+        if not items:
+            self._add_empty_item(input_widget)
+
+    def set_items(self, items):
+        normalized = EnumDef.prepare_enum_items(items)
+        if normalized == self.attr_def.items:
+            return
+
+        previous_value = self.current_value()
+        self.attr_def.items = normalized
+
+        input_widget = self._input_widget
+        input_widget.blockSignals(True)
+        try:
+            input_widget.clear()
+            self._populate_items(input_widget, normalized)
+            if self.multiselection:
+                valid = {item["value"] for item in normalized}
+                input_widget.set_value(
+                    [v for v in (previous_value or ()) if v in valid]
+                )
+            else:
+                idx = input_widget.findData(previous_value)
+                if idx >= 0:
+                    input_widget.setCurrentIndex(idx)
+                elif input_widget.count() > 0:
+                    input_widget.setCurrentIndex(0)
+        finally:
+            input_widget.blockSignals(False)
+
+        if self.current_value() != previous_value:
+            self._on_value_change()
 
     def _add_empty_item(self, input_widget):
         model = input_widget.model()
